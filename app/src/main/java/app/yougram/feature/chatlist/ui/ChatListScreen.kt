@@ -2,7 +2,9 @@ package app.yougram.feature.chatlist.ui
 
 import app.yougram.core.i18n.tr
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import app.yougram.core.ui.rememberReduceMotion
 import app.yougram.core.settings.SwipeAction
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.positionChange
@@ -103,7 +105,9 @@ fun ChatListScreen(
     onSwipeAction: (SwipeAction) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val all by viewModel.chats.collectAsState()
+    val allChats by viewModel.chats.collectAsState()
+    val hiddenIds by app.yougram.feature.extras.HiddenChatsStore.get(context).ids.collectAsState()
+    val all = remember(allChats, hiddenIds) { if (hiddenIds.isEmpty()) allChats else allChats.filter { it.id !in hiddenIds } }
     val folders by viewModel.folders.collectAsState()
     val selection by viewModel.selected.collectAsState()
     val error by viewModel.error.collectAsState()
@@ -124,6 +128,8 @@ fun ChatListScreen(
     val listState = rememberLazyListState()
     val motion = MaterialTheme.motionScheme
     val lowTier = rememberDeviceTier() == DeviceTier.Low
+    val reduceMotion = rememberReduceMotion()
+    val fancy = !lowTier && !reduceMotion
     val plates = LocalPlates.current
     val plateStamps by ChatPlateStore.get(context).stamps.collectAsState()
     // Подгружаем следующую порцию, когда дошли почти до конца списка (или он короткий и всё влезло).
@@ -181,9 +187,25 @@ fun ChatListScreen(
                 val armed by rememberUpdatedState(selected && swipeAction != SwipeAction.Off)
                 val swipeNow by rememberUpdatedState(swipeAction)
                 val swipeHandler by rememberUpdatedState(onSwipeAction)
+                // Появление строки при прокрутке: снизу вверх (или сверху вниз при прокрутке назад) + fade + лёгкий scale.
+                val appear = remember { Animatable(if (fancy && listState.isScrollInProgress) 0f else 1f) }
+                val appearDir = remember { if (listState.lastScrolledForward) 1f else -1f }
+                LaunchedEffect(Unit) {
+                    if (appear.value < 1f) appear.animateTo(1f, motion.defaultEffectsSpec())
+                }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .graphicsLayer {
+                            val t = appear.value
+                            if (t < 1f) {
+                                alpha = t
+                                translationY = (1f - t) * 28.dp.toPx() * appearDir
+                                val sc = 0.94f + 0.06f * t
+                                scaleX = sc
+                                scaleY = sc
+                            }
+                        }
                         .graphicsLayer { translationX = shownX }
                         .swipeAfterLongPress(
                             armed = { armed },

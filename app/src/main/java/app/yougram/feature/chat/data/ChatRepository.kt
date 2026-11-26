@@ -1169,6 +1169,9 @@ class ChatRepository(
         else -> tr("что-то делает")
     }
 
+    /** Личный чат с ботом (для автоответчика и подобных функций). */
+    suspend fun isBotChat(chatId: Long): Boolean = chatMeta(chatId).isBot
+
     private suspend fun chatMeta(chatId: Long): ChatMeta {
         metaCache[chatId]?.let { return it }
         val meta = runCatching {

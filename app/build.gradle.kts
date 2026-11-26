@@ -1,4 +1,4 @@
-﻿import java.util.Properties
+import java.util.Properties
 import com.android.build.api.instrumentation.FramesComputationMode
 import com.android.build.api.instrumentation.InstrumentationScope
 
@@ -33,8 +33,8 @@ android {
         targetSdk = 36
 
         // Суффикс версии: -b — бета, -r — релиз.
-        val appVersion = "1.4.3-r"
-        versionCode = 44
+        val appVersion = "1.4.4-r"
+        versionCode = 45
         versionName = appVersion
         buildConfigField("String", "RELEASE_TYPE", "\"${if (appVersion.endsWith("-r")) "release" else "beta"}\"")
 
@@ -53,12 +53,6 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
-
-        buildConfigField(
-            "String",
-            "OTA_URL",
-            "\"${(localProps.getProperty("OTA_URL") ?: "").trim().trimEnd('/')}\""
-        )
 
         // Шаблон чата локальной ИИ-модели: gemma | chatml (должен совпадать с файлом модели).
         // Меняется в local.properties без правки кода; по умолчанию gemma.
@@ -138,6 +132,7 @@ dependencies {
     implementation(project(":voip"))
     implementation(project(":navbar"))
     implementation(project(":ota"))
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

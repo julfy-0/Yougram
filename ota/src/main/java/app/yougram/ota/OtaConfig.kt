@@ -5,8 +5,8 @@ package app.yougram.ota
  * поэтому приложение передаёт эти данные при создании [AppUpdater].
  */
 data class OtaConfig(
-    /** Адрес OTA-сервера (https, без «/» в конце), например https://yougram-ota.<аккаунт>.workers.dev. */
-    val serverUrl: String,
+    /** Репозиторий GitHub «owner/repo», в чьих Releases лежат обновления (теги v1.4.4-r / v1.4.4-b1). */
+    val githubRepo: String,
     /** versionCode установленной сборки: обновлением считается только более высокий. */
     val versionCode: Int,
     /** versionName установленной сборки — для User-Agent и сообщений об ошибках. */

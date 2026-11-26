@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Link
@@ -150,6 +151,9 @@ fun MessageMenu(
     onCopyLink: (() -> Unit)? = null,
     /** Пожаловаться; null — пункта нет. */
     onReport: (() -> Unit)? = null,
+    /** Личная заметка к сообщению (только на этом устройстве); null — пункта нет. */
+    onNote: (() -> Unit)? = null,
+    hasNote: Boolean = false,
     /** Чат сообщения: передаётся пунктам плагинов в событии action. */
     chatId: Long = 0L,
     /** Снимок и позиция сообщения: если задан, сообщение остаётся чётким, а всё остальное размывается. */
@@ -167,6 +171,7 @@ fun MessageMenu(
         if (onCopyLink != null) add(MenuAction(Icons.Filled.Link, tr("Копировать ссылку")) { onCopyLink() })
         if (canSave && app.yougram.plugin.PluginUi.MENU_SAVE !in hidden) add(MenuAction(Icons.Filled.Download, tr("Сохранить в галерею")) { onSave() })
         if (canSave && onExport != null && app.yougram.plugin.PluginUi.MENU_EXPORT !in hidden) add(MenuAction(Icons.Filled.FolderOpen, tr("Сохранить в файлы")) { onExport() })
+        if (onNote != null) add(MenuAction(Icons.Filled.Bookmark, tr(if (hasNote) "Заметка (есть)" else "Добавить заметку")) { onNote() })
         if (app.yougram.plugin.PluginUi.MENU_FORWARD !in hidden) add(MenuAction(Icons.AutoMirrored.Filled.Send, tr("Переслать")) { onForward() })
         if (app.yougram.plugin.PluginUi.MENU_PIN !in hidden) add(MenuAction(Icons.Filled.PushPin, if (isPinned) "Открепить" else "Закрепить") { onPin() })
         if (canEdit && app.yougram.plugin.PluginUi.MENU_EDIT !in hidden) add(MenuAction(Icons.Filled.Edit, tr("Изменить")) { onEdit() })

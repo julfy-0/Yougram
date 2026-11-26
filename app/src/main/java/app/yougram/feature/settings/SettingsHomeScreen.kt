@@ -162,6 +162,9 @@ enum class SettingsPage(val title: String) {
     Extras("Настройки клиента"),
     Ghost("Режим призрака"),
     Spy("Шпион"),
+    HiddenChats("Скрытые чаты"),
+    MessageNotes("Заметки к сообщениям"),
+    AutoReply("Автоответчик"),
     MessageFilters("Фильтры сообщений"),
     SharedFilters("Общие фильтры"),
     ShadowBan("Теневой бан"),
@@ -181,7 +184,7 @@ enum class SettingsPage(val title: String) {
             NotificationExceptions -> Notifications
             DataStorage, NetworkUsage, Stickers, Language, PowerSaving -> SystemHub
             CreateGroup, CreateChannel -> CreateHub
-            Ghost, Spy, MessageFilters -> Extras
+            Ghost, Spy, MessageFilters, HiddenChats, MessageNotes, AutoReply -> Extras
             SharedFilters, ShadowBan -> MessageFilters
             Premium, Stars, Business -> TelegramHub
             Update -> Home

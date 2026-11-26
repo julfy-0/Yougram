@@ -359,6 +359,34 @@ data/SpyStore.kt
 data/MessageFilters.kt
 ```
 
+## Скрытые чаты
+
+Чат можно спрятать: долгое нажатие в списке → «Ещё» → «Скрыть чат». Скрытый чат пропадает из общего списка и не присылает уведомления.
+Открыть список скрытых чатов можно в «Настройки клиента → Скрытые чаты» — по коду приложения или биометрии (если они включены в «Безопасности»).
+
+```text
+feature/extras/HiddenChatsStore.kt
+```
+
+## Заметки к сообщениям
+
+Долгое нажатие на сообщение → «Добавить заметку». Заметки видны только вам, хранятся на устройстве; все они собраны в «Настройки клиента → Заметки к сообщениям».
+
+```text
+feature/extras/MessageNotesStore.kt
+feature/extras/NoteDialog.kt
+```
+
+## Автоответчик
+
+Отвечает заготовленным текстом на входящие сообщения в личных чатах (не боты, не группы, не «Заметки») не чаще заданного интервала.
+Настраивается в «Настройки клиента → Автоответчик».
+
+```text
+feature/extras/AutoReplyStore.kt
+feature/extras/AutoReplyManager.kt
+```
+
 ## Фильтры
 
 Система фильтров позволяет управлять обработкой сообщений и отдельными событиями.
@@ -720,7 +748,6 @@ sdk.dir=/path/to/Android/Sdk
 TG_API_ID=12345678
 TG_API_HASH=your_api_hash
 
-OTA_URL=https://yougram-ota.your-account.workers.dev
 ```
 
 `local.properties` не должен попадать в Git.
@@ -736,7 +763,6 @@ OTA_URL=https://yougram-ota.your-account.workers.dev
 | `sdk.dir` | путь к Android SDK |
 | `TG_API_ID` | Telegram API ID |
 | `TG_API_HASH` | Telegram API Hash |
-| `OTA_URL` | адрес OTA-сервера обновлений (Cloudflare Worker), без `/` в конце |
 | `KS_PASS` | пароль release keystore |
 
 Значения Telegram API передаются в `BuildConfig`.
@@ -960,33 +986,49 @@ host->notify(...)
 
 # Обновление приложения
 
-Yougram обновляется «по воздуху» (OTA) с собственного сервера на Cloudflare: Worker + R2.
-Сервер и инструменты публикации живут в отдельном репозитории
-[Yougram-ota](https://github.com/julfy-0/Yougram-ota); GitHub приложением для обновлений не используется.
+Обновления берутся из **GitHub Releases** репозитория [julfy-0/Yougram](https://github.com/julfy-0/Yougram).
+Каждая сборка — отдельный релиз с тегом `v<версия>-r` (стабильная) или `v<версия>-b<N>` (бета):
 
-```text
-APK ──скрипт публикации──▶ Cloudflare R2 ◀── Worker ◀── приложение
-                           (apk, manifest)   /v1/check, /v1/apk
-```
+| Канал | Тег | Файлы релиза |
+|---|---|---|
+| релиз | `v1.4.4-r` | `Yougram-v1.4.4-r.apk`, `Update-v1.4.4-r.json` |
+| бета | `v1.4.4-b1` | `Yougram-v1.4.4-b1.apk`, `Update-v1.4.4-b1.json` |
 
-Адрес сервера задаётся в `local.properties`:
+Дополнительно можно приложить `Banner-<тег>.png` (баннер 1000×400) и, вместо APK, ZIP `Yougram-<тег>.zip` с APK внутри (`"zip": true` в json).
 
-```properties
-OTA_URL=https://yougram-ota.your-account.workers.dev
+Формат `Update-<тег>.json`:
+
+```json
+{
+  "versionName": "1.4.4",
+  "versionCode": 45,
+  "beta": 0,
+  "notes": "- Что нового",
+  "size": 123456789,
+  "sha256": "…",
+  "rollout": 100
+}
 ```
 
 Как это работает в приложении:
 
-1. `GET {OTA_URL}/v1/check?channel=release|beta&code=<versionCode>` — сервер отвечает, есть ли сборка новее;
-2. APK качается с того же сервера с докачкой (HTTP Range) в `cache/updates`;
+1. `GET api.github.com/repos/julfy-0/Yougram/releases` — выбирается самый свежий тег подходящего канала, у которого есть и `Update-*.json`, и файл сборки;
+2. APK качается с докачкой (HTTP Range) в `cache/updates`;
 3. проверяются размер, `sha256`, имя пакета и подпись (должна совпадать с установленной);
 4. пользователь запускает установку через системный установщик (`FileProvider`).
 
-Каналы: `release` (стабильные) и `beta` (получает самую свежую сборку из обоих каналов).
-Канал сборки определяется суффиксом версии в `app/build.gradle.kts`: `-bN` — бета №N, `-r` — релиз.
-Сервер поддерживает поэтапную раздачу (`-Rollout 10` — только ~10% устройств).
+Каналы: `release` (только `-r`) и `beta` (самая свежая сборка из обоих). Канал по умолчанию определяется суффиксом версии
+в `app/build.gradle.kts`: `-bN` — бета №N, `-r` — релиз. Обновлением считается только более высокий `versionCode`.
 
-Настройка сервера и публикация релизов — в README репозитория Yougram-ota.
+Публикация одной командой (нужны Node 18+ и GitHub CLI с `gh auth login`):
+
+```powershell
+.\tools\ota-release.ps1                 # последний собранный APK, заметки из notes.txt
+.\tools\ota-release.ps1 -Rollout 10     # раздать ~10% устройств
+```
+
+или `node tools/ota-publish.mjs app.apk --notes notes.txt`. Скрипт сам берёт версию из APK, создаёт релиз
+(для беты — как pre-release) и загружает `Yougram-<тег>.apk` и `Update-<тег>.json`.
 
 Код клиента вынесен в отдельный Gradle-модуль [`:ota`](ota/README.md) (пакет `app.yougram.ota`);
 экраны и диалог обновления остаются в приложении и используют `AppUpdater` из модуля.

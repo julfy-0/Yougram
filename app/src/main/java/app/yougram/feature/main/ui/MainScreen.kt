@@ -677,6 +677,11 @@ fun MainScreen(
                 onArchiveSelected = chatListViewModel::archiveSelected,
                 onDeleteSelected = { confirmDelete = true },
                 onPinSelected = chatListViewModel::pinSelected,
+                onHideSelected = {
+                    val ids = selection.toList()
+                    app.yougram.feature.extras.HiddenChatsStore.get(plateContext).hide(ids)
+                    chatListViewModel.clearSelection()
+                },
                 plateAvailable = plateChatId != null,
                 plateHasImage = plateChatId != null && plateStamps.containsKey(plateChatId),
                 onPickPlate = {
@@ -872,6 +877,7 @@ private fun GlassTopBar(
     onArchiveSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
     onPinSelected: () -> Unit,
+    onHideSelected: () -> Unit = {},
     plateAvailable: Boolean,
     plateHasImage: Boolean,
     onPickPlate: () -> Unit,
@@ -997,6 +1003,13 @@ private fun GlassTopBar(
                                     onClick = {
                                         moreOpen = false
                                         onPinSelected()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(tr("Скрыть чат")) },
+                                    onClick = {
+                                        moreOpen = false
+                                        onHideSelected()
                                     },
                                 )
                                 if (plateAvailable) {

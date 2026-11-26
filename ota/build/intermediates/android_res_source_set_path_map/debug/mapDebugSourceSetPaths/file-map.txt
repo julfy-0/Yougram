@@ -1,0 +1,9 @@
+app.yougram.ota-pngs-0 C:\Users\sdc99\StudioProjects\Yougram\ota\build\generated\res\pngs\debug
+app.yougram.ota-resValues-1 C:\Users\sdc99\StudioProjects\Yougram\ota\build\generated\res\resValues\debug
+app.yougram.ota-updated_navigation_xml-2 C:\Users\sdc99\StudioProjects\Yougram\ota\build\generated\updated_navigation_xml\debug
+app.yougram.ota-mergeDebugResources-3 C:\Users\sdc99\StudioProjects\Yougram\ota\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
+app.yougram.ota-mergeDebugResources-4 C:\Users\sdc99\StudioProjects\Yougram\ota\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
+app.yougram.ota-debug-5 C:\Users\sdc99\StudioProjects\Yougram\ota\build\intermediates\merged_res\debug\mergeDebugResources
+app.yougram.ota-debug-6 C:\Users\sdc99\StudioProjects\Yougram\ota\build\intermediates\packaged_res\debug\packageDebugResources
+app.yougram.ota-debug-7 C:\Users\sdc99\StudioProjects\Yougram\ota\src\debug\res
+app.yougram.ota-main-8 C:\Users\sdc99\StudioProjects\Yougram\ota\src\main\res

@@ -38,6 +38,8 @@ class YougramApp : Application() {
         containerState = mutableContainer.asStateFlow()
         first.accountManager.onReload = ::reloadContainer
         first.start()
+        app.yougram.feature.update.UpdateCheckWorker.schedule(this)
+        app.yougram.feature.update.UpdatePoller.start(this)
     }
 
     /**

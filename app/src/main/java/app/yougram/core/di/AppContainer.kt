@@ -84,6 +84,7 @@ class AppContainer(private val context: Context, previous: AppContainer? = null)
     val groupAdmin = GroupAdminRepository(telegram)
     val chatRepository = ChatRepository(telegram, appScope, settings, spy, context.applicationContext, plugins)
     val wallpaperSync = app.yougram.feature.chat.data.WallpaperSync(telegram, appScope, settings, context.applicationContext)
+    val autoReply = app.yougram.feature.extras.AutoReplyManager(context.applicationContext, appScope, chatRepository)
 
     /** API плагинов: команды, пункты меню, хуки. UI читает pluginApi.commands / pluginApi.actions. */
     val pluginApi = PluginApi(context.applicationContext, telegram, chatRepository, plugins)
@@ -119,6 +120,7 @@ class AppContainer(private val context: Context, previous: AppContainer? = null)
                 .collect { runCatching { telegram.applyProxy(settings.dataPrefs.value) } }
         }
         chatRepository.start()
+        autoReply.start()
         wallpaperSync.start()
         notificationCenter.start()
         callManager.start()

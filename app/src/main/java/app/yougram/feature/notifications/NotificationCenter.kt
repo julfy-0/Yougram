@@ -131,6 +131,11 @@ class NotificationCenter(
     }
 
     private suspend fun apply(groupId: Int, chatId: Long, added: List<TdNotification>, removed: Set<Int>, alert: Boolean) {
+        // Скрытые чаты не присылают уведомлений.
+        if (app.yougram.feature.extras.HiddenChatsStore.get(context).isHidden(chatId)) {
+            dropGroup(groupId)
+            return
+        }
         val prefs = settings.notifications.value
         val g = groups[groupId] ?: Group(
             id = groupId,

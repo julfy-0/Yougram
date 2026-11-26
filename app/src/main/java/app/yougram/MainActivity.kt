@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import app.yougram.core.ui.component.LocalOwnCustomBanner
+import app.yougram.core.ui.globalMotionBlur
 import app.yougram.core.ui.component.OwnCustomBanner
 import app.yougram.core.ui.glass.LocalGlass
 import app.yougram.core.ui.glass.LocalPlates
@@ -173,7 +174,7 @@ class MainActivity : ComponentActivity() {
                             if (ownUserId != 0L && customBannerVersion > 0L) OwnCustomBanner(ownUserId, customBannerVersion) else null,
                     LocalBadgeChecker provides container.chatRepository::checkBadge,
                 ) {
-                    Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().globalMotionBlur()) {
                         LockGate(container.appLock, promptEnabled = !showSplash) {
                             // Смена аккаунта: новое поколение контейнера сбрасывает навигацию, rememberSaveable и ViewModel.
                             val storesOwner = remember(container.generation) { accountStores.ownerFor(container.generation) }

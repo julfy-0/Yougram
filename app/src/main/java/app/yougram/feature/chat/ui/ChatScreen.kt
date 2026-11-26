@@ -281,6 +281,7 @@ fun ChatScreen(
     }
     val hashtagScope = rememberCoroutineScope()
     var menuFor by remember { mutableStateOf<ChatEntry?>(null) }
+    var noteFor by remember { mutableStateOf<MessageItem?>(null) }
     var menuAnchor by remember { mutableStateOf<MessageAnchor?>(null) }
     LaunchedEffect(menuFor) { if (menuFor == null) menuAnchor = null }
     var attachOpen by remember { mutableStateOf(false) }
@@ -932,8 +933,22 @@ fun ChatScreen(
                     else Toast.makeText(context, tr("Ссылка недоступна"), Toast.LENGTH_SHORT).show()
                 }
             },
+            onNote = { noteFor = m; menuFor = null },
+            hasNote = app.yougram.feature.extras.MessageNotesStore.get(context).get(viewModel.chatId, m.id) != null,
             chatId = viewModel.chatId,
             anchor = menuAnchor,
+        )
+    }
+
+    noteFor?.let { m ->
+        val notes = app.yougram.feature.extras.MessageNotesStore.get(context)
+        val existing = notes.get(viewModel.chatId, m.id)
+        app.yougram.feature.extras.MessageNoteDialog(
+            messagePreview = m.summary.ifBlank { m.text },
+            initial = existing?.text.orEmpty(),
+            onSave = { notes.set(viewModel.chatId, m.id, it, m.summary.ifBlank { m.text }); noteFor = null },
+            onDelete = if (existing != null) ({ notes.remove(viewModel.chatId, m.id); noteFor = null }) else null,
+            onDismiss = { noteFor = null },
         )
     }
 }

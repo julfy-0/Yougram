@@ -3,9 +3,6 @@
 sdk.dir=/path/to/Android/Sdk
 TG_API_ID=0
 TG_API_HASH=
-# Адрес OTA-сервера обновлений (Cloudflare Worker из репозитория Yougram-ota), без слэша в конце
-OTA_URL=https://yougram-ota.julfy67.workers.dev/
-
 GOOGLE_FONTS_API_KEY=
 
 # Шаблон запроса локальной ИИ-модели: gemma (Gemma 3 1B/270M) или chatml (Qwen2.5).

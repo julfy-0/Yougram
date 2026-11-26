@@ -15,11 +15,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Обновление изнутри клиента (OTA). Источник — OTA-сервер на Cloudflare (Worker + R2), адрес в [OtaConfig.serverUrl]:
- *  - GET {serverUrl}/v1/check?channel=…&code=… → есть ли сборка новее установленной (сервер сам выбирает лучшую для канала);
- *  - APK скачивается с того же сервера с докачкой (Range), проверяется размер, sha256, пакет и подпись;
- *  - «что нового» и баннер приходят вместе с ответом проверки.
- * Сервер и публикация релизов — в отдельном репозитории Yougram-ota.
+ * Обновление изнутри клиента (OTA). Источник — GitHub Releases репозитория [OtaConfig.githubRepo]:
+ *  - релиз `v1.4.4-r` или бета `v1.4.4-b2`, в нём `Yougram-<тег>.apk` и `Update-<тег>.json`;
+ *  - канал Release видит только релизы, Beta — самую свежую сборку из обоих;
+ *  - APK скачивается с докачкой (Range), проверяется размер, sha256, пакет и подпись.
  *
  * Внутри: [OtaClient] — сеть, [ApkVerifier] — проверка файла, [ApkInstaller] — установка; здесь только состояние.
  */
@@ -82,7 +81,7 @@ class AppUpdater(
                 withContext(Dispatchers.IO) { client.fetchLatest(_channel.value, installId()) }
             }.fold(
                 onSuccess = {
-                    if (it != null && it.versionCode > config.versionCode) UpdateState.Available(it)
+                    if (it != null && it.isNewerThan(config)) UpdateState.Available(it)
                     else UpdateState.UpToDate
                 },
                 onFailure = {
@@ -90,6 +89,11 @@ class AppUpdater(
                 },
             )
         }
+    }
+
+    /** Для фонового воркера: не трогает [state]. null — обновления нет или не удалось проверить. */
+    suspend fun peek(): UpdateInfo? = withContext(Dispatchers.IO) {
+        runCatching { client.fetchLatest(_channel.value, installId()) }.getOrNull()?.takeIf { it.isNewerThan(config) }
     }
 
     fun download() {
@@ -133,9 +137,10 @@ class AppUpdater(
 
     private suspend fun downloadApk(info: UpdateInfo): File {
         dir.mkdirs()
-        val target = File(dir, "yougram-${info.versionCode}.apk")
-        val tmp = File(dir, "yougram-${info.versionCode}.part") // APK или ZIP — как лежит на сервере
-        val unpacked = File(dir, "yougram-${info.versionCode}.apk.tmp")
+        val id = info.versionName.replace(Regex("[^A-Za-z0-9.-]"), "_")
+        val target = File(dir, "yougram-$id.apk")
+        val tmp = File(dir, "yougram-$id.part") // APK или ZIP — как лежит на сервере
+        val unpacked = File(dir, "yougram-$id.apk.tmp")
         // Чужие версии убираем, а свою недокачанную часть оставляем — докачаем с места обрыва.
         dir.listFiles()?.forEach { if (it != target && it != tmp) it.delete() }
 

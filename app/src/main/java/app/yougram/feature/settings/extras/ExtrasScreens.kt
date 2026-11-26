@@ -74,6 +74,30 @@ fun ExtrasScreen(settings: SettingsRepository, contentPadding: PaddingValues, on
             }
             item {
                 SettingRow(
+                    "Скрытые чаты",
+                    subtitle = "Чаты вне общего списка, открываются по коду",
+                    icon = Icons.Filled.VisibilityOff,
+                    onClick = { onNavigate(SettingsPage.HiddenChats) },
+                )
+            }
+            item {
+                SettingRow(
+                    "Заметки к сообщениям",
+                    subtitle = "Личные пометки, которые видите только вы",
+                    icon = Icons.Filled.Visibility,
+                    onClick = { onNavigate(SettingsPage.MessageNotes) },
+                )
+            }
+            item {
+                SettingRow(
+                    "Автоответчик",
+                    subtitle = "Автоматический ответ в личных чатах",
+                    icon = Icons.Filled.Star,
+                    onClick = { onNavigate(SettingsPage.AutoReply) },
+                )
+            }
+            item {
+                SettingRow(
                     "Фильтры",
                     subtitle = if (filters.enabled) "Включены" else "Выключены",
                     icon = Icons.Filled.FilterList,

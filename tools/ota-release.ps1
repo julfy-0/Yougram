@@ -1,5 +1,5 @@
-\xEF\xBB\xBF<#
-  Публикация сборки Yougram в OTA (Cloudflare) одной командой.
+﻿<#
+  Публикация сборки Yougram в OTA (GitHub Releases, julfy-0/Yougram) одной командой.
 
   .\tools\ota-release.ps1                          # последний собранный APK, заметки из notes.txt
   .\tools\ota-release.ps1 -Rollout 10              # раздать ~10% устройств
@@ -21,6 +21,7 @@ $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw "Не найден Node.js (https://nodejs.org)" }
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw "Не найден GitHub CLI (https://cli.github.com), затем: gh auth login" }
 
 # 1. Какой APK публикуем
 if (-not $Apk) {
@@ -64,15 +65,4 @@ if ($DryRun) { $publishArgs += "--dry-run" }
 if ($LASTEXITCODE -ne 0) { throw "Публикация не удалась (код $LASTEXITCODE)" }
 if ($DryRun) { exit 0 }
 
-# 5. Контрольная проверка: что отвечает сервер старому клиенту (versionCode 1)
-$prop = if (Test-Path "local.properties") { Select-String -Path "local.properties" -Pattern '^OTA_URL=(.+)$' } else { $null }
-if ($prop) {
-  $base = $prop.Matches[0].Groups[1].Value.Trim().TrimEnd('/')
-  try {
-    $r = Invoke-RestMethod "$base/v1/check?channel=beta&code=1&did=$([guid]::NewGuid())"
-    if ($r.update) { Write-Host "Сервер предлагает: $($r.versionName) (код $($r.versionCode))" -ForegroundColor Green }
-    else { Write-Host "Сервер пока ничего не предлагает (при раздаче меньше 100% так и должно быть для части устройств)." -ForegroundColor Yellow }
-  } catch {
-    Write-Warning "Не удалось проверить $base : $($_.Exception.Message)"
-  }
-}
+Write-Host "Готово. Приложения увидят обновление через GitHub Releases." -ForegroundColor Green
