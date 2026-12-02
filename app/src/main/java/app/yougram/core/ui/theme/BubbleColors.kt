@@ -61,7 +61,7 @@ fun bubbleStyle(
     customBg: Color? = null,
     wallpaper: Color = chatBackground(dark),
 ): BubbleStyle {
-    var bg = customBg ?: if (dark) {
+    var bg = customBg ?: (if (outgoing) app.yougram.plugin.PluginTheme.outgoingBubble else app.yougram.plugin.PluginTheme.incomingBubble) ?: if (dark) {
         if (outgoing) lerp(Color(0xFF26282E), accent, 0.38f) else Color(0xFF2A2C31)
     } else {
         if (outgoing) lerp(Color(0xFFE2ECF8), accent, 0.28f) else Color(0xFFE9EAEE)

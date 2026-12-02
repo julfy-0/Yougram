@@ -48,6 +48,9 @@ class AccountManager(context: Context) {
         if (reload != null) reload() else restartApp()
     }
 
+    /** Перезапускает TDLib-клиент текущего аккаунта (например, после очистки переписок на устройстве). */
+    fun reloadCurrent() = applyAccountChange()
+
     /** Делает аккаунт активным (вступит в силу после перезагрузки контейнера). false — такого аккаунта нет или он уже активен. */
     fun switchAccount(id: String): Boolean {
         if (id == _activeAccountId.value || _accounts.value.none { it.id == id }) return false

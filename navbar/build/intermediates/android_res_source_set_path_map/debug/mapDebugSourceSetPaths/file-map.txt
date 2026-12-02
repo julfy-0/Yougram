@@ -1,9 +1,0 @@
-app.yougram.navbar-pngs-0 C:\Users\sdc99\StudioProjects\Yougram\navbar\build\generated\res\pngs\debug
-app.yougram.navbar-resValues-1 C:\Users\sdc99\StudioProjects\Yougram\navbar\build\generated\res\resValues\debug
-app.yougram.navbar-updated_navigation_xml-2 C:\Users\sdc99\StudioProjects\Yougram\navbar\build\generated\updated_navigation_xml\debug
-app.yougram.navbar-mergeDebugResources-3 C:\Users\sdc99\StudioProjects\Yougram\navbar\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
-app.yougram.navbar-mergeDebugResources-4 C:\Users\sdc99\StudioProjects\Yougram\navbar\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
-app.yougram.navbar-debug-5 C:\Users\sdc99\StudioProjects\Yougram\navbar\build\intermediates\merged_res\debug\mergeDebugResources
-app.yougram.navbar-debug-6 C:\Users\sdc99\StudioProjects\Yougram\navbar\build\intermediates\packaged_res\debug\packageDebugResources
-app.yougram.navbar-debug-7 C:\Users\sdc99\StudioProjects\Yougram\navbar\src\debug\res
-app.yougram.navbar-main-8 C:\Users\sdc99\StudioProjects\Yougram\navbar\src\main\res

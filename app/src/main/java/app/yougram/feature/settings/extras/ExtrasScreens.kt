@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.feature.settings.extras
 
 import app.yougram.core.i18n.tr
@@ -18,6 +20,16 @@ import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import app.yougram.feature.settings.component.HubSummaryCard
+import app.yougram.feature.settings.component.HubTile
+import app.yougram.feature.settings.component.HubTileGrid
+import app.yougram.feature.settings.component.HubToggleCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,64 +58,69 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Хаб с категориями: призрак, шпион, фильтры. */
+/** Хаб «Настройки клиента»: сводка, плитки категорий с состоянием и дополнительные переключатели. */
 @Composable
 fun ExtrasScreen(settings: SettingsRepository, contentPadding: PaddingValues, onNavigate: (SettingsPage) -> Unit) {
     val ghost by settings.ghost.collectAsState()
     val filters by settings.filterPrefs.collectAsState()
+    val spy by settings.spyPrefs.collectAsState()
     val inAppBrowser by settings.inAppBrowser.collectAsState()
     val localPremium by settings.localPremium.collectAsState()
+    val spyOn = spy.saveDeleted || spy.saveEdits || spy.saveInBots || spy.saveReadDate ||
+            spy.saveLastOnline || spy.saveAttachments
+    val activeCount = listOf(ghost.enabled, spyOn, filters.enabled).count { it }
     SettingsPageColumn(contentPadding) {
+        HubSummaryCard(
+            title = "Клиент Yougram",
+            subtitle = tr("Активно функций: {0} из 3", activeCount),
+            icon = Icons.Filled.AutoAwesome,
+            polygon = MaterialShapes.Cookie12Sided,
+            chips = listOf(
+                "Призрак" to ghost.enabled,
+                "Шпион" to spyOn,
+                "Фильтры" to filters.enabled,
+            ),
+        )
         SectionLabel("Категории")
-        SettingGroup {
-            item {
-                SettingRow(
-                    "Режим призрака",
-                    subtitle = if (ghost.enabled) "Включён" else "Выключен",
-                    icon = Icons.Filled.VisibilityOff,
+        HubTileGrid(
+            listOf(
+                HubTile(
+                    "Режим призрака", "Не отправлять отметку «прочитано»",
+                    Icons.Filled.VisibilityOff, MaterialShapes.Cookie9Sided,
                     onClick = { onNavigate(SettingsPage.Ghost) },
-                )
-            }
-            item {
-                SettingRow(
-                    "Шпион",
-                    subtitle = "Удалённые сообщения, правки, вложения",
-                    icon = Icons.Filled.Visibility,
+                    status = if (ghost.enabled) "Вкл" else "Выкл", active = ghost.enabled,
+                ),
+                HubTile(
+                    "Шпион", "Удалённые сообщения, правки, вложения",
+                    Icons.Filled.Visibility, MaterialShapes.Clover4Leaf,
                     onClick = { onNavigate(SettingsPage.Spy) },
-                )
-            }
-            item {
-                SettingRow(
-                    "Скрытые чаты",
-                    subtitle = "Чаты вне общего списка, открываются по коду",
-                    icon = Icons.Filled.VisibilityOff,
+                    status = if (spyOn) "Вкл" else "Выкл", active = spyOn,
+                ),
+                HubTile(
+                    "Скрытые чаты", "Чаты вне общего списка, открываются по коду",
+                    Icons.Filled.Lock, MaterialShapes.Pentagon,
                     onClick = { onNavigate(SettingsPage.HiddenChats) },
-                )
-            }
-            item {
-                SettingRow(
-                    "Заметки к сообщениям",
-                    subtitle = "Личные пометки, которые видите только вы",
-                    icon = Icons.Filled.Visibility,
+                ),
+                HubTile(
+                    "Заметки к сообщениям", "Личные пометки, которые видите только вы",
+                    Icons.Filled.Edit, MaterialShapes.Flower,
                     onClick = { onNavigate(SettingsPage.MessageNotes) },
-                )
-            }
-            item {
-                SettingRow(
-                    "Автоответчик",
-                    subtitle = "Автоматический ответ в личных чатах",
-                    icon = Icons.Filled.Star,
+                ),
+                HubTile(
+                    "Автоответчик", "Автоматический ответ в личных чатах",
+                    Icons.Filled.SmartToy, MaterialShapes.SoftBurst,
                     onClick = { onNavigate(SettingsPage.AutoReply) },
-                )
-            }
-            item {
-                SettingRow(
-                    "Фильтры",
-                    subtitle = if (filters.enabled) "Включены" else "Выключены",
-                    icon = Icons.Filled.FilterList,
+                ),
+                HubTile(
+                    "Фильтры", "Скрытие сообщений по словам и пользователям",
+                    Icons.Filled.FilterList, MaterialShapes.Gem,
                     onClick = { onNavigate(SettingsPage.MessageFilters) },
-                )
-            }
+                    status = if (filters.enabled) "Вкл" else "Выкл", active = filters.enabled,
+                ),
+            ),
+        )
+        SectionLabel("Дополнительно")
+        SettingGroup {
             item {
                 SwitchRow(
                     "Локальный Premium",
@@ -130,17 +147,15 @@ fun ExtrasScreen(settings: SettingsRepository, contentPadding: PaddingValues, on
 fun GhostModeScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
     val ghost by settings.ghost.collectAsState()
     SettingsPageColumn(contentPadding) {
-        SectionLabel("Режим призрака")
+        HubToggleCard(
+            title = "Режим призрака",
+            subtitle = if (ghost.enabled) "Включён: сообщения остаются непрочитанными" else "Выключен",
+            icon = Icons.Filled.VisibilityOff,
+            polygon = MaterialShapes.Cookie9Sided,
+            checked = ghost.enabled,
+            onCheckedChange = { v -> settings.updateGhost { g -> g.copy(enabled = v) } },
+        )
         SettingGroup {
-            item {
-                SwitchRow(
-                    "Режим призрака",
-                    ghost.enabled,
-                    { v -> settings.updateGhost { g -> g.copy(enabled = v) } },
-                    subtitle = "Не отправлять отметку «прочитано»",
-                    icon = Icons.Filled.VisibilityOff,
-                )
-            }
             item {
                 SwitchRow(
                     "Читать при действиях",
@@ -283,9 +298,16 @@ private fun CoroutineScope.launchToast(context: Context, success: String, block:
 fun MessageFiltersScreen(settings: SettingsRepository, contentPadding: PaddingValues, onNavigate: (SettingsPage) -> Unit) {
     val f by settings.filterPrefs.collectAsState()
     SettingsPageColumn(contentPadding) {
+        HubToggleCard(
+            title = "Фильтры",
+            subtitle = if (f.enabled) "Включены" else "Выключены",
+            icon = Icons.Filled.FilterList,
+            polygon = MaterialShapes.Gem,
+            checked = f.enabled,
+            onCheckedChange = { v -> settings.updateFilters { x -> x.copy(enabled = v) } },
+        )
         SectionLabel("Основные")
         SettingGroup {
-            item { SwitchRow("Включить фильтры", f.enabled, { v -> settings.updateFilters { x -> x.copy(enabled = v) } }) }
             item { SwitchRow("Включить общие фильтры в чатах", f.sharedInChats, { v -> settings.updateFilters { x -> x.copy(sharedInChats = v) } }) }
             item { SwitchRow("Скрывать от пользователей в ЧС", f.hideBlocked, { v -> settings.updateFilters { x -> x.copy(hideBlocked = v) } }) }
         }

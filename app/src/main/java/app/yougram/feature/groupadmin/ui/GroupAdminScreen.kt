@@ -1,10 +1,20 @@
 package app.yougram.feature.groupadmin.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.yougram.core.i18n.Text
 import app.yougram.core.i18n.tr
@@ -106,7 +117,12 @@ fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit) {
             )
         },
         floatingActionButton = {
-            if (state.tab == AdminTab.LINKS) {
+            // Кнопка «Новая ссылка» плавно появляется и исчезает вместе со вкладкой.
+            AnimatedVisibility(
+                visible = state.tab == AdminTab.LINKS,
+                enter = scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.6f) + fadeIn(),
+                exit = scaleOut(targetScale = 0.6f) + fadeOut(),
+            ) {
                 ExtendedFloatingActionButton(
                     onClick = { showCreate = true },
                     icon = { Icon(Icons.Filled.Add, null) },
@@ -124,7 +140,20 @@ fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit) {
                 onSelect = viewModel::selectTab,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
-            when (state.tab) {
+            val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            // Вкладки сменяются сдвигом по направлению переключения (вперёд — справа, назад — слева) с затуханием.
+            AnimatedContent(
+                targetState = state.tab,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (slideInHorizontally(slideSpec) { (it / 4) * dir } + fadeIn(fadeSpec)) togetherWith
+                        (slideOutHorizontally(slideSpec) { -(it / 4) * dir } + fadeOut(fadeSpec))
+                },
+                label = "admin-tab",
+            ) { tab ->
+            when (tab) {
                 AdminTab.LOG -> LogTab(state.log, state.logEnd, state.logLoadingMore, viewModel::loadMoreLog)
                 AdminTab.REQUESTS -> RequestsTab(
                     items = state.requests,
@@ -147,6 +176,7 @@ fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit) {
                     onSelect = viewModel::setSlowMode,
                     onAutoDelete = viewModel::setAutoDelete,
                 )
+            }
             }
         }
     }
@@ -219,7 +249,7 @@ private fun LogTab(items: List<AdminLogEntry>?, end: Boolean, loadingMore: Boole
             LazyColumn(
                 state = listState,
                 contentPadding = ListPadding,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp), modifier = androidx.compose.ui.Modifier.motionBlurVertical(),
             ) {
                 itemsIndexed(items, key = { _, e -> e.id }) { index, entry ->
                     SegmentTile(index, items.size) { LogRow(entry) }
@@ -278,7 +308,7 @@ private fun RequestsTab(
     when {
         items == null -> Centered { LoadingIndicator(contained = true) }
         items.isEmpty() -> EmptyState(Icons.Filled.Group, "Заявок на вступление нет")
-        else -> LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp), modifier = androidx.compose.ui.Modifier.motionBlurVertical()) {
             item {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -331,7 +361,7 @@ private fun LinksTab(
         EmptyState(Icons.Filled.Link, "Ссылок, созданных вами, нет")
         return
     }
-    LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp), modifier = androidx.compose.ui.Modifier.motionBlurVertical()) {
         itemsIndexed(active, key = { _, l -> l.link }) { index, link ->
             SegmentTile(index, active.size) { LinkRow(link, onRevoke = { onRevoke(link.link) }, onDelete = null) }
         }
@@ -458,7 +488,7 @@ private fun StatsTab(loaded: Boolean, stats: ChatStatsResult?, error: String?) {
     when {
         !loaded -> Centered { LoadingIndicator(contained = true) }
         stats == null -> EmptyState(Icons.Filled.Settings, error ?: "Статистика недоступна")
-        else -> LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        else -> LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp), modifier = androidx.compose.ui.Modifier.motionBlurVertical()) {
             val boost = stats.boost
             val cards = stats.items.size + if (boost != null) 1 else 0
             var index = 0

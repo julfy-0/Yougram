@@ -81,7 +81,76 @@ private fun makeFallers(): List<Faller> {
  */
 @Composable
 fun LaunchSplash(onFinished: () -> Unit) {
-    if (HalloweenEvent.isActive()) HalloweenSplash(onFinished) else ClassicSplash(onFinished)
+    when {
+        HalloweenEvent.isActive() -> HalloweenSplash(onFinished)
+        WinterEvent.isActive() -> WinterSplash(onFinished)
+        else -> ClassicSplash(onFinished)
+    }
+}
+
+/** Зимняя заставка: ночное небо, ледяное свечение, снегопад и индикатор загрузки по центру. */
+@Composable
+private fun WinterSplash(onFinished: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    val alpha = remember { Animatable(1f) }
+    val fallers = remember { makeSnowFallers(46, 17, big = true) }
+    var timeSec by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, tween(SplashMillis, easing = LinearEasing))
+        alpha.animateTo(0f, tween(350))
+        onFinished()
+    }
+
+    LaunchedEffect(Unit) {
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { timeSec = (it - start) / 1_000_000_000f }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .alpha(alpha.value)
+            .background(Brush.verticalGradient(listOf(WinterBgTop, WinterBgBottom)))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(WinterIce.copy(alpha = 0.30f), Color.Transparent),
+                    center = center,
+                    radius = size.minDimension * 0.62f,
+                ),
+                radius = size.minDimension * 0.62f,
+                center = center,
+            )
+        }
+
+        Canvas(Modifier.fillMaxSize()) {
+            val t = timeSec
+            val snow = Color.White.copy(alpha = 0.9f)
+            fallers.forEach { f ->
+                val s = f.size.dp.toPx()
+                val travel = size.height + s * 3f
+                val p = (t * f.speed + f.offset) % 1f
+                val y = p * travel - s * 1.5f
+                val x = f.x * size.width + sin(t * f.swayFreq + f.phase) * f.swayAmp.dp.toPx()
+                translate(x, y) {
+                    rotate(degrees = f.phase * 20f + t * f.spin, pivot = Offset.Zero) {
+                        drawSnowParticle(f, s, snow)
+                    }
+                }
+            }
+        }
+
+        ContainedLoadingIndicator(
+            containerColor = WinterIce.copy(alpha = 0.22f),
+            indicatorColor = WinterIce,
+        )
+    }
 }
 
 /** Обычная заставка: морфящаяся фигура (M3 ContainedLoadingIndicator) по центру, показывается 2 секунды. */

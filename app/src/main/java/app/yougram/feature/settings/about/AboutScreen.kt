@@ -12,6 +12,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.toShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +48,11 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import app.yougram.core.ui.component.LinearWavyProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import app.yougram.feature.settings.component.HubSummaryCard
+import app.yougram.feature.settings.component.HubTile
+import app.yougram.feature.settings.component.HubTileGrid
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import app.yougram.core.i18n.Text
@@ -105,7 +117,7 @@ private val credits = listOf(
 
 private enum class DebugConfirm { ResetSettings, ClearDatabase }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutScreen(
     contentPadding: PaddingValues,
@@ -143,36 +155,19 @@ fun AboutScreen(
     var showPrime by remember { mutableStateOf(false) }
 
     SettingsPageColumn(contentPadding) {
-        // Баннер (долгое нажатие — отладка)
-        YougramAboutBanner(Modifier.combinedClickable(onClick = {}, onLongClick = openDebug))
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(onClick = {}, onLongClick = openDebug)
-                .padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "Yougram",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = tr("Yougram v{0} · на базе TDLib {1}", BuildConfig.VERSION_NAME, tdlibVersion),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "Современный и быстрый клиент Telegram для Android",
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.outline,
-            )
-        }
+        // Сводка о приложении (долгое нажатие — отладка)
+        HubSummaryCard(
+            title = "Yougram",
+            subtitle = "Современный и быстрый клиент Telegram для Android",
+            icon = Icons.Filled.Info,
+            polygon = MaterialShapes.Cookie12Sided,
+            chips = listOf(
+                "v${BuildConfig.VERSION_NAME}" to true,
+                "TDLib $tdlibVersion" to false,
+                "API плагинов ${PluginApiVersion.CURRENT}" to false,
+            ),
+            modifier = Modifier.combinedClickable(onClick = {}, onLongClick = openDebug),
+        )
 
         SectionLabel("Информация")
         SettingGroup {
@@ -181,15 +176,6 @@ fun AboutScreen(
                     title = "Версия Yougram",
                     subtitle = "Текущий релиз",
                     value = BuildConfig.VERSION_NAME,
-                    icon = Icons.Filled.Info,
-                )
-            }
-            item {
-                val isRelease = BuildConfig.RELEASE_TYPE == "release"
-                SettingRow(
-                    title = "Тип релиза",
-                    subtitle = if (isRelease) tr("Стабильная сборка") else tr("Тестовая сборка, возможны ошибки"),
-                    value = if (isRelease) tr("Релиз") else tr("Бета"),
                     icon = Icons.Filled.Info,
                 )
             }
@@ -248,40 +234,30 @@ fun AboutScreen(
         }
 
         SectionLabel("Проект")
-        SettingGroup {
-            item {
-                SettingRow(
-                    title = "Исходный код",
-                    subtitle = "Открытый код на GitHub",
-                    icon = Icons.Filled.Code,
+        HubTileGrid(
+            listOf(
+                HubTile(
+                    "Исходный код", "Открытый код на GitHub",
+                    Icons.Filled.Code, MaterialShapes.Pentagon,
                     onClick = { openUrl(SOURCE_URL) },
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Официальный канал",
-                    subtitle = "Новости, опросы и релизы",
-                    icon = Icons.Filled.Campaign,
+                ),
+                HubTile(
+                    "Официальный канал", "Новости, опросы и релизы",
+                    Icons.Filled.Campaign, MaterialShapes.SoftBurst,
                     onClick = { openUrl(CHANNEL_URL) },
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Discord",
-                    subtitle = "Сообщество и поддержка",
-                    icon = Icons.Filled.Forum,
+                ),
+                HubTile(
+                    "Discord", "Сообщество и поддержка",
+                    Icons.Filled.Forum, MaterialShapes.Flower,
                     onClick = { openUrl(DISCORD_URL) },
-                )
-            }
-            item {
-                SettingRow(
-                    title = "TikTok",
-                    subtitle = "Видео и новости проекта",
-                    icon = Icons.Filled.MusicNote,
+                ),
+                HubTile(
+                    "TikTok", "Видео и новости проекта",
+                    Icons.Filled.MusicNote, MaterialShapes.Gem,
                     onClick = { openUrl(TIKTOK_URL) },
-                )
-            }
-        }
+                ),
+            ),
+        )
 
         SectionLabel("Разработчики и благодарности")
         SettingGroup {
@@ -310,51 +286,108 @@ fun AboutScreen(
     if (showPrime) PrimeEasterEgg(onDismiss = { showPrime = false })
 
     if (showDebug) {
-        ModalBottomSheet(onDismissRequest = { showDebug = false }) {
-            Column(Modifier.padding(bottom = 24.dp)) {
-                Text(
-                    "Отладка",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-                SettingRow(
-                    title = "Экспорт логов",
-                    subtitle = "Отправить разработчику при сбоях",
-                    icon = Icons.Filled.Share,
-                    onClick = {
-                        showDebug = false
-                        scope.launch {
-                            val uri = exportLogs(context, tdlibVersion)
-                            if (uri == null) {
-                                Toast.makeText(context, tr("Не удалось собрать логи"), Toast.LENGTH_SHORT).show()
-                            } else {
-                                val send = Intent(Intent.ACTION_SEND)
-                                    .setType("text/plain")
-                                    .putExtra(Intent.EXTRA_STREAM, uri)
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                context.startActivity(Intent.createChooser(send, "Экспорт логов").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
+        val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showDebug = false },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            dragHandle = { androidx.compose.material3.BottomSheetDefaults.DragHandle() },
+        ) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                app.yougram.feature.settings.component.LocalExpressiveSettings provides true,
+            ) {
+                Column(
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 16.dp),
+                ) {
+                    // Заголовок: фигура-плитка + крупный заголовок.
+                    Row(
+                        Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(56.dp)
+                                .clip(MaterialShapes.Cookie9Sided.toShape())
+                                .background(MaterialTheme.colorScheme.tertiaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.material3.Icon(
+                                Icons.Filled.BugReport, null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(28.dp),
+                            )
                         }
-                    },
-                )
-                SettingRow(
-                    title = "Перезапустить приложение",
-                    icon = Icons.Filled.RestartAlt,
-                    onClick = { showDebug = false; accounts.restartApp() },
-                )
-                SettingRow(
-                    title = "Сбросить настройки",
-                    subtitle = "Тема, плашки, уведомления и т.д.",
-                    icon = Icons.Filled.SettingsBackupRestore,
-                    onClick = { showDebug = false; confirm = DebugConfirm.ResetSettings },
-                )
-                SettingRow(
-                    title = "Очистить внутреннюю базу данных",
-                    subtitle = "Удалит кэш TDLib активного аккаунта",
-                    icon = Icons.Filled.DeleteForever,
-                    onClick = { showDebug = false; confirm = DebugConfirm.ClearDatabase },
-                )
+                        Spacer(Modifier.width(16.dp))
+                        Column {
+                            Text(
+                                "Отладка",
+                                style = MaterialTheme.typography.headlineSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                "Инструменты для диагностики",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    SectionLabel("Диагностика")
+                    SettingGroup {
+                        item {
+                            SettingRow(
+                                title = "Экспорт логов",
+                                subtitle = "Отправить разработчику при сбоях",
+                                icon = Icons.Filled.Share,
+                                onClick = {
+                                    showDebug = false
+                                    scope.launch {
+                                        val uri = exportLogs(context, tdlibVersion)
+                                        if (uri == null) {
+                                            Toast.makeText(context, tr("Не удалось собрать логи"), Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val send = Intent(Intent.ACTION_SEND)
+                                                .setType("text/plain")
+                                                .putExtra(Intent.EXTRA_STREAM, uri)
+                                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            context.startActivity(Intent.createChooser(send, "Экспорт логов").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        item {
+                            SettingRow(
+                                title = "Перезапустить приложение",
+                                icon = Icons.Filled.RestartAlt,
+                                onClick = { showDebug = false; accounts.restartApp() },
+                            )
+                        }
+                    }
+                    SectionLabel("Сброс")
+                    SettingGroup {
+                        item {
+                            SettingRow(
+                                title = "Сбросить настройки",
+                                subtitle = "Тема, плашки, уведомления и т.д.",
+                                icon = Icons.Filled.SettingsBackupRestore,
+                                onClick = { showDebug = false; confirm = DebugConfirm.ResetSettings },
+                            )
+                        }
+                        item {
+                            SettingRow(
+                                title = "Очистить внутреннюю базу данных",
+                                subtitle = "Удалит кэш TDLib активного аккаунта",
+                                icon = Icons.Filled.DeleteForever,
+                                onClick = { showDebug = false; confirm = DebugConfirm.ClearDatabase },
+                            )
+                        }
+                    }
+                }
             }
         }
     }

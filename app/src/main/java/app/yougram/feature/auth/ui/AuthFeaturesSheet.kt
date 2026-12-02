@@ -1,5 +1,6 @@
 package app.yougram.feature.auth.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,7 +80,7 @@ fun AuthFeaturesSheet(onDismiss: () -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .motionBlurVertical().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

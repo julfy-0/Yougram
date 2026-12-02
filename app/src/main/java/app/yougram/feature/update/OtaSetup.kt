@@ -9,7 +9,6 @@ fun yougramOtaConfig(): OtaConfig = OtaConfig(
     githubRepo = "julfy-0/Yougram",
     versionCode = BuildConfig.VERSION_CODE,
     versionName = BuildConfig.VERSION_NAME,
-    isReleaseBuild = BuildConfig.RELEASE_TYPE == "release",
     fileProviderAuthority = "${BuildConfig.APPLICATION_ID}.files",
     translate = { tr(it) },
 )

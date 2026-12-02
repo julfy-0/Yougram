@@ -6,12 +6,17 @@
 
 package app.yougram.feature.chat.ui
 
+import app.yougram.core.ui.component.CustomEmojiSpan
+import app.yougram.core.ui.motionBlurHorizontal
+import app.yougram.core.ui.motionBlurVertical
+import app.yougram.core.ui.lazyItemAppear
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -81,6 +86,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddReaction
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Done
@@ -91,10 +97,12 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Surface
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -183,6 +191,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.lazy.LazyRow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.onSizeChanged
 import app.yougram.core.i18n.Localization
@@ -268,6 +277,13 @@ fun ChatScreen(
 
     var mode by remember { mutableStateOf<ComposerMode>(ComposerMode.Idle) }
     var draft by remember { mutableStateOf("") }
+    // Премиум-эмодзи в черновике: позиции пересчитываются при любой правке текста (см. shiftEmojis).
+    var draftEmojis by remember { mutableStateOf<List<CustomEmojiSpan>>(emptyList()) }
+    val prevDraft = remember { arrayOf("") }
+    LaunchedEffect(draft) {
+        draftEmojis = shiftEmojis(prevDraft[0], draft, draftEmojis)
+        prevDraft[0] = draft
+    }
     // Подсказки хэштегов: начало «#тег» в конце черновика (после пробела или в начале строки).
     var hashtagTick by remember { mutableStateOf(0) }
     val hashPrefix = remember(draft) { trailingHashtagPrefix(draft) }
@@ -281,6 +297,7 @@ fun ChatScreen(
     }
     val hashtagScope = rememberCoroutineScope()
     var menuFor by remember { mutableStateOf<ChatEntry?>(null) }
+    var forwardOf by remember { mutableStateOf<Long?>(null) }
     var noteFor by remember { mutableStateOf<MessageItem?>(null) }
     var menuAnchor by remember { mutableStateOf<MessageAnchor?>(null) }
     LaunchedEffect(menuFor) { if (menuFor == null) menuAnchor = null }
@@ -293,6 +310,8 @@ fun ChatScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var pollOpen by remember { mutableStateOf(false) }
+    var articleOpen by remember { mutableStateOf(false) }
+    var checklistOpen by remember { mutableStateOf(false) }
     var scheduleOpen by remember { mutableStateOf(false) }
     var scheduledSheetOpen by remember { mutableStateOf(false) }
     val scheduled by viewModel.scheduled.collectAsState()
@@ -449,9 +468,9 @@ fun ChatScreen(
             if (paths.isNotEmpty()) viewModel.sendDocuments(paths)
         }
     }
-    // Фото/скриншоты: одно — через редактор с подписью, несколько — сразу альбомом.
-    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+    // Фото и видео: одно — через редактор с подписью, несколько — сразу альбомом.
+    val handlePickedMedia: (List<Uri>) -> Unit = handler@{ uris ->
+        if (uris.isEmpty()) return@handler
         scope.launch {
             if (uris.size == 1) {
                 val uri = uris.first()
@@ -465,13 +484,45 @@ fun ChatScreen(
             } else {
                 val gifs = mutableListOf<String>()
                 val photos = mutableListOf<String>()
+                val videos = mutableListOf<String>()
                 uris.forEach { uri ->
                     val path = copyToCache(context, uri)?.path ?: return@forEach
-                    if (context.contentResolver.getType(uri) == "image/gif") gifs += path else photos += path
+                    val mime = context.contentResolver.getType(uri).orEmpty()
+                    when {
+                        mime == "image/gif" -> gifs += path
+                        mime.startsWith("video/") -> videos += path
+                        else -> photos += path
+                    }
                 }
                 if (photos.isNotEmpty()) viewModel.sendPhotos(photos)
+                // Видео уходят так же, как и одиночное: файлом-документом.
+                if (videos.isNotEmpty()) viewModel.sendDocuments(videos)
                 if (gifs.isNotEmpty()) viewModel.sendAnimations(gifs)
             }
+        }
+    }
+    // Выбор GIF (панель стикеров/GIF) — только картинки.
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        handlePickedMedia(uris)
+    }
+    // Кнопка «Фото и видео»: системный пикер, где можно выбрать и фото, и видео (до 10 штук).
+    val pickPhotoVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        handlePickedMedia(uris)
+    }
+    // Музыка: аудиофайлы, можно несколько.
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val paths = uris.mapNotNull { copyToCache(context, it)?.path }
+            if (paths.isNotEmpty()) viewModel.sendAudios(paths)
+        }
+    }
+    // Контакт: системный выбор контакта (разрешение на всю книгу не нужно).
+    val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val c = readPickedContact(context, uri) ?: return@launch
+            viewModel.sendContact(c.phone, c.firstName, c.lastName)
         }
     }
 
@@ -606,6 +657,13 @@ fun ChatScreen(
                     viewModel.refreshScheduled()
                     scheduledSheetOpen = true
                 }),
+                chatId = viewModel.chatId,
+            )
+            // API 2.4: кнопки плагинов под шапкой чата (register_ui slot=chat_top_bar)
+            app.yougram.plugin.PluginSlot(
+                app.yougram.plugin.PluginUi.CHAT_TOP_BAR,
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                chatId = viewModel.chatId,
             )
 
             if (state.pinned.isNotEmpty()) {
@@ -647,6 +705,12 @@ fun ChatScreen(
                         )
                     }
 
+                    // API 2.4: кнопки плагинов над полем ввода (register_ui slot=chat_input)
+                    app.yougram.plugin.PluginSlot(
+                        app.yougram.plugin.PluginUi.CHAT_INPUT,
+                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        chatId = viewModel.chatId,
+                    )
                     Composer(
                         mode = mode,
                         draft = draft,
@@ -701,10 +765,11 @@ fun ChatScreen(
                         onSend = {
                             val text = draft.trim()
                             if (text.isEmpty()) return@Composer
+                            val emojis = trimmedEmojis(draft, draftEmojis)
                             when (val m = mode) {
                                 is ComposerMode.Edit -> viewModel.edit(m.message.id, text)
-                                is ComposerMode.Reply -> viewModel.send(text, replyToId = m.message.id)
-                                ComposerMode.Idle -> viewModel.send(text)
+                                is ComposerMode.Reply -> viewModel.send(text, replyToId = m.message.id, emojis = emojis)
+                                ComposerMode.Idle -> viewModel.send(text, emojis = emojis)
                             }
                             haptics(Haptics.Kind.Confirm)
                             draft = ""
@@ -743,6 +808,21 @@ fun ChatScreen(
                                 ) { tab ->
                                     when (tab) {
                                         PickerTab.Emoji -> EmojiTab(onPick = { draft += it }, modifier = Modifier.fillMaxSize())
+                                        PickerTab.Premium -> PremiumEmojiTab(
+                                            viewModel = viewModel,
+                                            onPick = { id, emoji ->
+                                                if (mode is ComposerMode.Edit) {
+                                                    // При правке сообщения эмодзи вставляется обычным символом.
+                                                    draft += emoji
+                                                } else {
+                                                    val start = draft.length
+                                                    draft += emoji
+                                                    prevDraft[0] = draft
+                                                    draftEmojis = draftEmojis + CustomEmojiSpan(start, emoji.length, id)
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
                                         PickerTab.Stickers -> StickerTab(
                                             viewModel = viewModel,
                                             query = stickerQuery,
@@ -778,7 +858,10 @@ fun ChatScreen(
                             Column {
                                 AttachActionsPanel(
                                     onFile = { attachOpen = false; pickFile.launch("*/*") },
-                                    onMedia = { attachOpen = false; pickMedia.launch("image/*") },
+                                    onMedia = {
+                                        attachOpen = false
+                                        pickPhotoVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    },
                                     onPoll = { attachOpen = false; pollOpen = true },
                                     onLocation = { attachOpen = false; locationOpen = true },
                                     onVoice = {
@@ -787,6 +870,10 @@ fun ChatScreen(
                                         startVoiceTap()
                                     },
                                     onRound = { attachOpen = false; openRound() },
+                                    onMusic = { attachOpen = false; pickAudio.launch("audio/*") },
+                                    onArticle = { attachOpen = false; articleOpen = true },
+                                    onChecklist = { attachOpen = false; checklistOpen = true },
+                                    onContact = { attachOpen = false; pickContact.launch(null) },
                                 )
                                 Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars))
                             }
@@ -810,6 +897,7 @@ fun ChatScreen(
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { bottomBarPx.toDp() } + 12.dp),
             )
         }
+
     }
 
     // ───── диалоги и панели ─────
@@ -840,6 +928,26 @@ fun ChatScreen(
         )
     }
 
+    if (articleOpen) {
+        ArticleDialog(
+            onDismiss = { articleOpen = false },
+            onSend = { link ->
+                articleOpen = false
+                viewModel.send(link)
+            },
+        )
+    }
+
+    if (checklistOpen) {
+        ChecklistDialog(
+            onDismiss = { checklistOpen = false },
+            onSend = { title, tasks, add, mark ->
+                checklistOpen = false
+                viewModel.sendChecklist(title, tasks, add, mark)
+            },
+        )
+    }
+
     if (pollOpen) {
         PollDialog(
             onDismiss = { pollOpen = false },
@@ -858,9 +966,10 @@ fun ChatScreen(
                 scheduleOpen = false
                 val text = draft.trim()
                 if (text.isNotEmpty()) {
+                    val emojis = trimmedEmojis(draft, draftEmojis)
                     when (val m = mode) {
-                        is ComposerMode.Reply -> viewModel.sendScheduled(text, schedule, replyToId = m.message.id)
-                        else -> viewModel.sendScheduled(text, schedule)
+                        is ComposerMode.Reply -> viewModel.sendScheduled(text, schedule, replyToId = m.message.id, emojis = emojis)
+                        else -> viewModel.sendScheduled(text, schedule, emojis = emojis)
                     }
                     draft = ""
                     mode = ComposerMode.Idle
@@ -901,23 +1010,83 @@ fun ChatScreen(
 
     if (stickerSet != 0L) StickerSetSheet(setId = stickerSet, viewModel = viewModel, onDismiss = { stickerSet = 0L })
 
+    forwardOf?.let { id ->
+        ForwardSheet(messageId = id, viewModel = viewModel, onDismiss = { forwardOf = null })
+    }
+
+    // «Сохранить в файлы»: ждём выбор места в системном проводнике, затем копируем файл.
+    var exportMedia by remember { mutableStateOf<MediaItem?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val media = exportMedia
+        exportMedia = null
+        if (uri == null || media == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val path = app.yougram.feature.chat.ui.awaitFilePath(media.fileId, viewModel::fileState, { id, p -> viewModel.download(id, p) })
+            val ok = path != null && app.yougram.feature.chat.ui.exportToUri(context, path, uri)
+            Toast.makeText(context, if (ok) tr("Сохранено") else tr("Не удалось сохранить"), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     menuFor?.let { entry ->
         val m = entry.message
         val pinned = state.pinned.any { it.id == m.id }
+        // Реакции в меню — только разрешённые в этом чате; иначе TDLib отвечает «The reaction isn't available for the message».
+        val allowed by produceState<List<String>?>(null, m.id) { value = viewModel.availableReactions(m.id) }
+        val menuReactions = allowed?.let { av -> QuickReactions.filter { it in av }.ifEmpty { av.take(QuickReactions.size) } }
+            ?: QuickReactions
         MessageMenu(
             message = m,
             isRead = (state.readAt[m.id] ?: 0) > 0,
-            canEdit = m.isOutgoing && m.media == null && m.poll == null && m.location == null && !m.isService,
+            canEdit = m.isOutgoing && m.media == null && m.poll == null && m.location == null && m.card == null && !m.isService,
             canSave = m.media != null,
             canShadowBan = false,
             canWatchTyping = false,
             watchingTyping = false,
-            reactions = QuickReactions,
+            reactions = menuReactions,
             onDismiss = { menuFor = null },
             onReact = { viewModel.react(m.id, it); menuFor = null },
             onReply = { mode = ComposerMode.Reply(m); menuFor = null },
-            onSave = { menuFor = null },
-            onForward = { menuFor = null },
+            onSave = {
+                menuFor = null
+                val media = m.media
+                if (media != null) scope.launch {
+                    if (media.locked) {
+                        Toast.makeText(context, tr("Сначала откройте медиа"), Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    val ready = viewModel.fileState(media.fileId).first().path != null
+                    if (!ready) Toast.makeText(context, tr("Загрузка файла…"), Toast.LENGTH_SHORT).show()
+                    val path = app.yougram.feature.chat.ui.awaitFilePath(media.fileId, viewModel::fileState, { id, p -> viewModel.download(id, p) })
+                    val ok = path != null && app.yougram.feature.chat.ui.saveMedia(context, path, media)
+                    Toast.makeText(
+                        context,
+                        when {
+                            ok -> tr("Сохранено")
+                            path == null -> tr("Не удалось скачать файл")
+                            else -> tr("Не удалось сохранить")
+                        },
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            onExport = if (m.media?.locked == false) ({
+                menuFor = null
+                val media = m.media
+                if (media != null) {
+                    exportMedia = media
+                    val ext = media.name.substringAfterLast('.', "")
+                    val fallback = when (media.kind) {
+                        MediaKind.PHOTO, MediaKind.STICKER -> "jpg"
+                        MediaKind.VIDEO, MediaKind.VIDEO_NOTE, MediaKind.ANIMATION -> "mp4"
+                        MediaKind.VOICE -> "ogg"
+                        MediaKind.AUDIO -> "mp3"
+                        else -> ""
+                    }
+                    val base = media.name.ifBlank { "yougram_${media.fileId}" }
+                    exportLauncher.launch(if (ext.isNotEmpty() || fallback.isEmpty()) base else "$base.$fallback")
+                }
+            }) else null,
+            onForward = { forwardOf = m.id; menuFor = null },
             isPinned = pinned,
             onPin = { if (pinned) viewModel.unpin(m.id) else viewModel.pin(m.id); menuFor = null },
             onEdit = { mode = ComposerMode.Edit(m); draft = m.text; menuFor = null },
@@ -994,8 +1163,12 @@ private fun ChatTopBar(
     onOverflow: (Boolean) -> Unit,
     onSearch: () -> Unit,
     onScheduled: (() -> Unit)? = null,
+    chatId: Long = 0L,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val pluginApi = app.yougram.plugin.LocalPluginApi.current
+    val pluginActions by (pluginApi?.actions ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList<app.yougram.plugin.PluginAction>())).collectAsState()
+    val chatMenuActions = remember(pluginActions) { pluginActions.filter { it.where == "chat_menu" } }
     TopAppBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
         navigationIcon = {
@@ -1061,6 +1234,14 @@ private fun ChatTopBar(
                         text = { Text("Профиль") },
                         onClick = { onOverflow(false); onTitleClick() },
                     )
+                    // API 2.4: пункты плагинов (register_action where="chat_menu")
+                    chatMenuActions.forEach { action ->
+                        DropdownMenuItem(
+                            text = { Text(action.title) },
+                            leadingIcon = { Icon(app.yougram.plugin.PluginUi.icon(action.icon), null) },
+                            onClick = { onOverflow(false); pluginApi?.invokeAction(action, chatId, 0L) },
+                        )
+                    }
                 }
             }
         },
@@ -1076,7 +1257,7 @@ private fun PinnedBar(text: String, count: Int, onClick: () -> Unit) {
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (count > 1) tr("Закреплённое сообщение (%d)", count) else "Закреплённое сообщение",
+                    if (count > 1) tr("Закреплённое сообщение ({0})", count) else "Закреплённое сообщение",
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.primary,
                 )
@@ -1122,7 +1303,7 @@ private fun MessageList(
     LazyColumn(
         state = listState,
         reverseLayout = true,
-        modifier = Modifier.fillMaxSize().graphicsLayer { translationY = -bottomShift() },
+        modifier = Modifier.fillMaxSize().graphicsLayer { translationY = -bottomShift() }.motionBlurVertical(),
         // contentPadding физический и при reverseLayout не меняется местами: top — у верхней панели, bottom — у нижней.
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = 8.dp, end = 8.dp,
@@ -1152,17 +1333,34 @@ private fun MessageList(
 
             // Разделитель даты показываем над первым сообщением дня (визуально выше → рисуется после в reverse).
             // animateItem: удалённое сообщение плавно гаснет, а соседние мягко сдвигаются на его место.
+            // Появление при пролистывании, масштаб — от стороны пузыря.
+            val originX = if (m.isOutgoing) 1f else 0f
             Column(
-                if (lowTier) Modifier else Modifier.animateItem(
-                    fadeInSpec = motion.defaultEffectsSpec(),
-                    placementSpec = motion.defaultSpatialSpec(),
-                    fadeOutSpec = motion.fastEffectsSpec(),
-                ),
+                Modifier
+                    .lazyItemAppear(listState, entry.key, reverseLayout = true, originX = originX)
+                    .then(
+                        if (lowTier) Modifier else Modifier.animateItem(
+                            fadeInSpec = motion.defaultEffectsSpec(),
+                            placementSpec = motion.defaultSpatialSpec(),
+                            fadeOutSpec = motion.fastEffectsSpec(),
+                        ),
+                    ),
             ) {
                 if (older == null || !sameDay(older.message.date, m.date)) DateChip(m.date)
 
                 if (m.isService) {
-                    ServiceMessage(m.text)
+                    val joined = m.joinedUserIds
+                    if (joined.isEmpty()) {
+                        ServiceMessage(m.text)
+                    } else {
+                        // «Ник присоединился к группе»: ник — @username, а без него имя; тип чата берём из самого чата.
+                        joined.forEach { id -> LaunchedEffect(id) { viewModel.ensureSender(id) } }
+                        val names = joined.joinToString(", ") { id ->
+                            senders[id]?.let { s -> s.username?.let { "@$it" } ?: s.name } ?: "…"
+                        }
+                        val chatType = tr(if (state.isChannel) "каналу" else if (state.isGroup) "группе" else "чату")
+                        ServiceMessage(tr(if (joined.size > 1) "{0} присоединились к {1}" else "{0} присоединился к {1}", names, chatType))
+                    }
                 } else {
                     val groupedWithOlder = older != null && !older.message.isService &&
                             older.message.senderKey == m.senderKey && older.message.isOutgoing == m.isOutgoing &&
@@ -1236,6 +1434,10 @@ private fun MessageRow(
     val container = if (mine) scheme.primaryContainer else scheme.surfaceContainerHigh
     val content = if (mine) scheme.onPrimaryContainer else scheme.onSurface
     val muted = content.copy(alpha = 0.68f)
+    // Стикер без текста и цитат живёт без пузыря: прозрачный фон, время поверх самого стикера.
+    val bare = m.media?.kind == MediaKind.STICKER && entry.albumMedia.size <= 1 &&
+            m.text.isEmpty() && m.reply == null && m.forward == null && m.card == null &&
+            m.poll == null && m.location == null && m.buttons.isEmpty() && !m.hasComments
 
     val big = radius.dp
     val small = 6.dp
@@ -1376,7 +1578,7 @@ private fun MessageRow(
                         },
                 )
                 Surface(
-                    color = if (deleted) scheme.errorContainer.copy(alpha = 0.6f) else container,
+                    color = if (bare) Color.Transparent else if (deleted) scheme.errorContainer.copy(alpha = 0.6f) else container,
                     contentColor = content,
                     shape = shape,
                     modifier = Modifier
@@ -1402,7 +1604,7 @@ private fun MessageRow(
                             }
                         },
                 ) {
-                    Column(Modifier.padding(top = 6.dp, bottom = if (m.hasComments) 2.dp else 6.dp, start = 4.dp, end = 4.dp)) {
+                    Column(if (bare) Modifier else Modifier.padding(top = 6.dp, bottom = if (m.hasComments) 2.dp else 6.dp, start = 4.dp, end = 4.dp)) {
                         if (showSender && sender != null) {
                             Text(
                                 sender.name,
@@ -1416,7 +1618,7 @@ private fun MessageRow(
 
                         m.forward?.let { f ->
                             Text(
-                                tr("Переслано от %s", f.hiddenName.ifEmpty { f.signature.ifEmpty { tr("неизвестного") } }),
+                                tr("Переслано от {0}", f.hiddenName.ifEmpty { f.signature.ifEmpty { tr("неизвестного") } }),
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = scheme.tertiary,
@@ -1446,6 +1648,15 @@ private fun MessageRow(
                                         media.kind == MediaKind.ANIMATION
                                 Box(Modifier.padding(horizontal = 2.dp).let { if (rounded) it.clip(RoundedCornerShape(18.dp)) else it }) {
                                     MessageMedia(media, viewModel, onOpenPhoto = { onOpenMedia(listOf(it), 0) })
+                                    if (bare) {
+                                        StickerTimePill(
+                                            time = timeOf(m.date),
+                                            edited = edited,
+                                            showTicks = mine,
+                                            read = read,
+                                            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1456,6 +1667,14 @@ private fun MessageRow(
                                 mine = mine,
                                 onStopLive = { viewModel.stopLiveLocation(m.id) },
                                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                            )
+                        }
+
+                        m.card?.let { card ->
+                            MessageCardView(
+                                card = card,
+                                onOpenProfile = onOpenProfile,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                         }
 
@@ -1501,7 +1720,7 @@ private fun MessageRow(
                         }
 
                         // Реакции слева и время справа — в одной строке, без пустоты рядом со временем.
-                        Row(
+                        if (!bare || m.reactions.isNotEmpty()) Row(
                             Modifier.fillMaxWidth().padding(end = 8.dp),
                             verticalAlignment = Alignment.Bottom,
                         ) {
@@ -1512,10 +1731,21 @@ private fun MessageRow(
                             } else {
                                 Spacer(Modifier.weight(1f))
                             }
-                            Row(
+                            if (!bare) Row(
                                 Modifier.padding(start = 6.dp, bottom = if (m.reactions.isNotEmpty()) 6.dp else 0.dp, top = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (m.viewCount > 0) {
+                                    Icon(
+                                        Icons.Filled.Visibility,
+                                        contentDescription = null,
+                                        tint = muted,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Spacer(Modifier.size(3.dp))
+                                    Text(formatViews(m.viewCount), style = MaterialTheme.typography.labelSmall, color = muted)
+                                    Spacer(Modifier.size(6.dp))
+                                }
                                 if (edited) Text(tr("изм."), style = MaterialTheme.typography.labelSmall, color = muted)
                                 if (edited) Spacer(Modifier.size(4.dp))
                                 Text(timeOf(m.date), style = MaterialTheme.typography.labelSmall, color = muted)
@@ -1706,7 +1936,7 @@ private fun Composer(
                 exit = slideOutVertically { it } + fadeOut(),
             ) {
                 LazyRow(
-                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp),
+                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp).motionBlurHorizontal(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(hashtags, key = { it }) { tag ->
@@ -1773,7 +2003,7 @@ private fun Composer(
                     onValueChange = onDraft,
                     modifier = Modifier.weight(1f).heightIn(min = ComposerHeight).onFocusChanged { if (it.isFocused) onFieldFocus() },
                     placeholder = {
-                        Text(if (paidStars > 0) tr("Сообщение · %d ★", paidStars) else "Сообщение")
+                        Text(if (paidStars > 0) tr("Сообщение · {0} ★", paidStars) else "Сообщение")
                     },
                     shape = RoundedCornerShape(28.dp),
                     maxLines = 6,
@@ -2117,6 +2347,13 @@ private fun sameDay(a: Int, b: Int): Boolean {
     return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) && ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
 }
 
+/** 950 → "950", 1200 → "1.2K", 3_400_000 → "3.4M". */
+private fun formatViews(n: Int): String = when {
+    n < 1_000 -> n.toString()
+    n < 1_000_000 -> "${(n / 100) / 10.0}K".replace(".0K", "K")
+    else -> "${(n / 100_000) / 10.0}M".replace(".0M", "M")
+}
+
 private fun timeOf(date: Int): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(date * 1000L))
 
@@ -2168,3 +2405,33 @@ private class MorphShape(private val morph: Morph, private val progress: Float) 
         return androidx.compose.ui.graphics.Outline.Generic(path)
     }
 }
+
+private class PickedContact(val phone: String, val firstName: String, val lastName: String)
+
+/** Читает имя и первый номер телефона выбранного контакта (доступ к URI выдаёт системный пикер). */
+private suspend fun readPickedContact(context: android.content.Context, uri: Uri): PickedContact? =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val resolver = context.contentResolver
+            var id: String? = null
+            var name = ""
+            resolver.query(
+                uri,
+                arrayOf(android.provider.ContactsContract.Contacts._ID, android.provider.ContactsContract.Contacts.DISPLAY_NAME),
+                null, null, null,
+            )?.use { c ->
+                if (c.moveToFirst()) { id = c.getString(0); name = c.getString(1).orEmpty() }
+            }
+            val contactId = id ?: return@runCatching null
+            var phone = ""
+            resolver.query(
+                android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+                "${android.provider.ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+                arrayOf(contactId), null,
+            )?.use { c -> if (c.moveToFirst()) phone = c.getString(0).orEmpty() }
+            if (phone.isBlank()) return@runCatching null
+            val parts = name.trim().split(" ", limit = 2)
+            PickedContact(phone, parts.getOrNull(0).orEmpty().ifEmpty { phone }, parts.getOrNull(1).orEmpty())
+        }.getOrNull()
+    }

@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.feature.settings.about
 
 import app.yougram.core.i18n.tr
@@ -10,28 +12,33 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import app.yougram.core.ui.component.Button
 import app.yougram.core.ui.component.LinearWavyProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.toShape
 import app.yougram.core.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,21 +53,24 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.yougram.BuildConfig
 import app.yougram.core.settings.GlassSettings
+import app.yougram.core.settings.PlateArea
 import app.yougram.core.telegram.getOrThrow
 import app.yougram.core.ui.glass.BackdropState
 import app.yougram.core.ui.glass.glass
-import app.yougram.feature.settings.component.SectionLabel
+import app.yougram.core.ui.glass.plateColor
+import app.yougram.feature.settings.component.ExpressiveSectionHeader
+import app.yougram.feature.settings.component.HubSummaryCard
+import app.yougram.feature.settings.component.LocalExpressiveSettings
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SettingsPageColumn
+import app.yougram.feature.settings.component.ToneBadge
 import app.yougram.feature.splash.ui.HalloweenEvent
 import app.yougram.ota.AppUpdater
-import app.yougram.ota.UpdateChannel
 import app.yougram.ota.UpdateInfo
 import app.yougram.ota.UpdateState
 import dev.g000sha256.tdl.TdlClient
@@ -74,6 +84,10 @@ internal fun YougramAboutBanner(modifier: Modifier = Modifier) {
         HalloweenAboutBanner(modifier)
         return
     }
+    if (app.yougram.feature.splash.ui.WinterEvent.isActive()) {
+        WinterAboutBanner(modifier)
+        return
+    }
     // Баннер нарисован кодом: см. CodeBanners.kt (картинка about_banner больше не нужна).
     YougramCodeBanner(modifier)
 }
@@ -82,45 +96,14 @@ internal fun YougramAboutBanner(modifier: Modifier = Modifier) {
  * Баннер обновления 1000×400 — картинка banner.png/jpg/webp, приложенная к релизу (приходит с сервера обновлений).
  * Пока грузится — заглушка того же размера; если баннера в релизе нет или он не загрузился — OTA-баннер, нарисованный кодом (см. [YougramOtaBanner]).
  */
-@Composable
-private fun UpdateReleaseBanner(updater: AppUpdater, url: String?) {
-    if (url == null) {
-        YougramOtaBanner()
-        return
-    }
-    val loaded by produceState<Pair<Boolean, ImageBitmap?>>(false to null, url) {
-        value = true to updater.loadBanner(url)?.asImageBitmap()
-    }
-    val (done, bitmap) = loaded
-    if (done && bitmap == null) {
-        YougramOtaBanner()
-        return
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(1000f / 400f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-    ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap,
-                contentDescription = tr("Баннер обновления"),
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        }
-    }
-}
 
 /**
- * Страница «Обновление клиента" — обычная страница настроек с общими верхней и нижней панелями.
- * Сверху версия и список изменений (если есть обновление), ниже версия клиента, версия API и номер сборки.
- * Кнопка действия («Скачать» → прогресс → «Установить», а если обновления нет — «Проверить») закреплена
- * внизу на стеклянной панели — см. [UpdateGlassBar], её рисует MainScreen вместо нижней навигации.
+ * Страница «Обновление клиента» в стиле Material 3 Expressive.
+ * Сверху баннер и сводная карточка состояния (доступна версия / последняя версия / проверка / ошибка),
+ * ниже список изменений и сведения о клиенте. Кнопка действия («Скачать» → прогресс → «Установить»,
+ * а если обновления нет — «Проверить») закреплена внизу на стеклянной панели — см. [UpdateGlassBar],
+ * её рисует MainScreen вместо нижней навигации.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateScreen(
     updater: AppUpdater,
@@ -153,125 +136,143 @@ fun UpdateScreen(
         top = contentPadding.calculateTopPadding(),
         bottom = contentPadding.calculateBottomPadding() + UpdateBarExtraPadding,
     )
-    SettingsPageColumn(padding) {
-        if (info != null) UpdateReleaseBanner(updater, info.bannerUrl) else YougramAboutBanner()
-
-        if (info != null) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
-                Text(
-                    tr("Доступна версия {0}", info.versionName) + if (info.beta > 0) " (бета ${info.beta})" else "",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
+    CompositionLocalProvider(LocalExpressiveSettings provides true) {
+        SettingsPageColumn(padding) {
+            if (info != null) {
+                val stage = when (val s = state) {
+                    is UpdateState.Downloading -> tr("Загрузка {0}%", (s.progress * 100).toInt())
+                    is UpdateState.Ready -> tr("Готово к установке")
+                    else -> tr("Можно скачать")
+                }
+                HubSummaryCard(
+                    title = tr("Доступна версия {0}", info.versionName),
+                    subtitle = tr("Сейчас установлена v{0}", BuildConfig.VERSION_NAME),
+                    icon = Icons.Filled.SystemUpdate,
+                    polygon = MaterialShapes.SoftBurst,
+                    chips = listOf(stage to true),
                 )
-                Text(
-                    tr("Сейчас установлена v{0}", BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (info.notes.isNotBlank()) {
+                    val lines = remember(info) { info.notes.changelogLines() }
+                    ExpressiveSectionHeader("Что нового", count = lines.size.takeIf { it > 0 })
+                    ChangelogCard(lines)
+                }
+            } else {
+                // Обновления нет (или ещё проверяем / ошибка).
+                when (val s = state) {
+                    UpdateState.Idle, UpdateState.Checking -> HubSummaryCard(
+                        title = tr("Проверка обновлений…"),
+                        subtitle = tr("Сейчас установлена v{0}", BuildConfig.VERSION_NAME),
+                        icon = Icons.Filled.Sync,
+                        polygon = MaterialShapes.Clover4Leaf,
+                        chips = emptyList(),
+                    )
+                    UpdateState.UpToDate -> HubSummaryCard(
+                        title = tr("Установлена последняя версия"),
+                        subtitle = tr("Сейчас установлена v{0}", BuildConfig.VERSION_NAME),
+                        icon = Icons.Filled.CheckCircle,
+                        polygon = MaterialShapes.Cookie9Sided,
+                        chips = emptyList(),
+                    )
+                    is UpdateState.Error -> UpdateErrorCard(s.message)
+                    else -> Unit
+                }
             }
-            if (info.notes.isNotBlank()) {
-                SectionLabel("Что нового")
-                val lines = remember(info) { info.notes.changelogLines() }
-                Surface(
-                    Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Column(
-                        Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (lines.isEmpty()) {
-                            Text(
-                                "Список изменений не указан.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            lines.forEach { line ->
-                                Row {
-                                    Text("•", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(line, style = MaterialTheme.typography.bodyLarge)
-                                }
-                            }
-                        }
+
+            ExpressiveSectionHeader("О клиенте")
+            SettingGroup {
+                item {
+                    SettingRow(
+                        title = "Версия клиента",
+                        icon = Icons.Filled.Info,
+                        value = BuildConfig.VERSION_NAME,
+                    )
+                }
+                item {
+                    SettingRow(
+                        title = "Версия API",
+                        subtitle = "Telegram API (TDLib)",
+                        icon = Icons.Filled.Info,
+                        value = tdlibVersion,
+                    )
+                }
+                item {
+                    SettingRow(
+                        title = "Номер сборки",
+                        icon = Icons.Filled.Build,
+                        value = BuildConfig.VERSION_CODE.toString(),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+/** Список изменений: каждый пункт с маркером-«печенькой» цвета primary. */
+@Composable
+private fun ChangelogCard(lines: List<String>) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = plateColor(PlateArea.Settings),
+    ) {
+        Column(
+            Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (lines.isEmpty()) {
+                Text(
+                    "Список изменений не указан.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else {
+                lines.forEach { line ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Box(
+                            Modifier
+                                .padding(top = 6.dp)
+                                .size(12.dp)
+                                .background(scheme.primary, MaterialShapes.Cookie6Sided.toShape()),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(line, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
-        } else {
-            // Обновления нет (или ещё проверяем / ошибка).
-            val (text, isError) = when (val s = state) {
-                UpdateState.Idle, UpdateState.Checking -> "Проверка обновлений…" to false
-                UpdateState.UpToDate -> "Установлена последняя версия" to false
-                is UpdateState.Error -> s.message to true
-                else -> "" to false
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    Icons.Filled.SystemUpdate,
-                    contentDescription = null,
-                    tint = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                )
-            }
         }
+    }
+}
 
-        val channel by updater.channel.collectAsState()
-        SectionLabel("Канал обновлений")
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val channels = UpdateChannel.entries
-            channels.forEachIndexed { i, c ->
-                SegmentedButton(
-                    selected = c == channel,
-                    onClick = { updater.setChannel(c) },
-                    shape = SegmentedButtonDefaults.itemShape(i, channels.size),
-                    enabled = state !is UpdateState.Downloading,
-                ) { Text(if (c == UpdateChannel.Release) "Релиз" else "Бета") }
+/** Ошибка проверки или загрузки: карточка цвета errorContainer. */
+@Composable
+private fun UpdateErrorCard(message: String) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(40.dp),
+        color = scheme.errorContainer,
+        contentColor = scheme.onErrorContainer,
+    ) {
+        Row(
+            Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            ToneBadge(
+                polygon = MaterialShapes.SoftBurst,
+                icon = Icons.Filled.ErrorOutline,
+                container = scheme.error,
+                content = scheme.onError,
+                size = 64.dp,
+                iconSize = 30.dp,
+            )
+            Column(Modifier.weight(1f)) {
+                Text(tr("Не удалось обновить"), style = MaterialTheme.typography.titleLargeEmphasized)
+                Text(message, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        Text(
-            if (channel == UpdateChannel.Beta) "Ранние сборки с новыми функциями, возможны ошибки"
-            else "Только стабильные версии",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-
-        SectionLabel("О клиенте")
-        SettingGroup {
-            item {
-                SettingRow(
-                    title = "Версия клиента",
-                    icon = Icons.Filled.Info,
-                    value = BuildConfig.VERSION_NAME,
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Версия API",
-                    subtitle = "Telegram API (TDLib)",
-                    icon = Icons.Filled.Info,
-                    value = tdlibVersion,
-                )
-            }
-            item {
-                SettingRow(
-                    title = "Номер сборки",
-                    icon = Icons.Filled.Build,
-                    value = BuildConfig.VERSION_CODE.toString(),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -339,8 +340,7 @@ private fun UpdateActions(updater: AppUpdater, s: UpdateState) {
                 }
             },
             enabled = s !is UpdateState.Downloading && s !is UpdateState.Checking && s !is UpdateState.Idle,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth().height(60.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
         ) { Text(label, style = MaterialTheme.typography.titleMedium) }
     }
 }

@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.ui
 
+import app.yougram.core.ui.motionBlurHorizontal
 import app.yougram.core.i18n.tr
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -186,7 +187,7 @@ fun MediaComposerDialog(
             // Пропорции для обрезки.
             if (editable && cropMode) {
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    Modifier.fillMaxWidth().motionBlurHorizontal().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val presets = listOf<Pair<String, Float?>>(

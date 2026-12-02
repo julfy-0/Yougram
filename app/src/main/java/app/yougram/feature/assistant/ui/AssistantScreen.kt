@@ -1,6 +1,18 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.feature.assistant.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.yougram.feature.settings.component.PolygonBadge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.VerifiedUser
@@ -202,21 +214,46 @@ fun AssistantScreen(
                 !assistant.supported -> Notice("Ассистент работает только на 64-битных устройствах.", top)
                 else -> when (val s = model) {
                     is AiModelState.Ready -> Chat(assistant, top, chatPrefs.textSize, chatPrefs.bubbleRadius, chatPrefs.ownBubbleColor, chatPrefs.otherBubbleColor, chatPrefs.bubbleOpacity, onNavigate) { confirmImport = true }
-                    is AiModelState.Downloading -> Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(top = top + 16.dp, start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Загрузка ${selected.title}… ${(s.progress * 100).toInt()}% (${s.downloaded / 1_000_000} из ${s.total / 1_000_000} МБ)")
-                        app.yougram.core.ui.component.LinearWavyProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth(), thick = true)
-                        TextButton(onClick = assistant::cancelDownload) { Text("Отмена") }
+                    is AiModelState.Downloading -> Column(
+                        Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(top = top + 16.dp, start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AssistantHero("Загрузка модели", selected.title)
+                        Surface(
+                            shape = RoundedCornerShape(28.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text("${(s.progress * 100).toInt()}%", style = MaterialTheme.typography.headlineMediumEmphasized, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "${s.downloaded / 1_000_000} из ${s.total / 1_000_000} МБ",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                app.yougram.core.ui.component.LinearWavyProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth(), thick = true)
+                            }
+                        }
+                        TextButton(onClick = assistant::cancelDownload, modifier = Modifier.align(Alignment.End)) { Text("Отмена") }
                     }
                     else -> Column(
-                        Modifier.windowInsetsPadding(WindowInsets.navigationBars).verticalScroll(rememberScrollState()).padding(top = top + 16.dp, start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        Modifier.windowInsetsPadding(WindowInsets.navigationBars).motionBlurVertical().verticalScroll(rememberScrollState()).padding(top = top + 16.dp, start = 16.dp, end = 16.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        AssistantHero("ИИ-ассистент", "Работает на устройстве, без интернета")
                         ModelPicker(selected, assistant.models, assistant::select)
                         if (!selected.configured) {
                             Text("Ссылка на эту модель не задана в local.properties. Выберите другую или добавьте ссылку.", color = MaterialTheme.colorScheme.error)
                         } else {
-                            Text("Модель работает на устройстве, без интернета. Её нужно один раз скачать (около ${selected.approxSizeMb} МБ) — лучше по Wi-Fi.")
-                            if (s is AiModelState.Error) Text(s.message, color = MaterialTheme.colorScheme.error)
+                            Text(
+                                "Модель нужно один раз скачать (около ${selected.approxSizeMb} МБ) — лучше по Wi-Fi.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                            if (s is AiModelState.Error) Text(s.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 8.dp))
                             Button(onClick = assistant::download, modifier = Modifier.fillMaxWidth()) { Text(if (s is AiModelState.Error) "Повторить" else "Скачать модель") }
                         }
                     }
@@ -231,6 +268,101 @@ fun AssistantScreen(
  * Крайние карточки — крупные скругления снаружи и малые между собой; выбранная морфится в «таблетку»
  * и перекрашивается в primaryContainer (пружинная анимация из motionScheme).
  */
+private val ModelShapes = listOf(
+    MaterialShapes.Cookie9Sided,
+    MaterialShapes.Clover4Leaf,
+    MaterialShapes.Flower,
+    MaterialShapes.SoftBurst,
+    MaterialShapes.Pentagon,
+)
+
+/** Крупная карточка-заголовок с фигурой-значком. */
+@Composable
+private fun AssistantHero(title: String, subtitle: String) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(40.dp),
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            PolygonBadge(MaterialShapes.Cookie12Sided, Icons.Filled.AutoAwesome, tone = 0, size = 64.dp, iconSize = 30.dp, active = true)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.headlineSmallEmphasized)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
+            }
+        }
+    }
+}
+
+/** Подсказка-вопрос: нажатие сразу отправляет её ассистенту. */
+@Composable
+private fun SuggestionTile(text: String, icon: ImageVector, tone: Int, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            PolygonBadge(ModelShapes[tone % ModelShapes.size], icon, tone = tone, size = 44.dp, iconSize = 22.dp)
+            Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(onPick: (String) -> Unit) {
+    val suggestions = listOf(
+        "Как отключить уведомления?" to Icons.Filled.Notifications,
+        "Включи светлую тему" to Icons.Filled.Palette,
+        "Где настроить обои?" to Icons.Filled.Wallpaper,
+        "Сменить шрифт" to Icons.Filled.TextFields,
+    )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        AssistantHero("Чем помочь?", "Спросите, где что настроить, или попросите изменить настройку")
+        Text(
+            "Попробуйте",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+        )
+        suggestions.forEachIndexed { i, (text, icon) ->
+            SuggestionTile(text, icon, tone = i) { onPick(text) }
+        }
+    }
+}
+
+/** Кнопка-действие под ответом ассистента. */
+@Composable
+private fun ActionChip(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge)
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
 @Composable
 private fun ModelPicker(selected: AiModel, manager: AiModelManager, onSelect: (AiModel) -> Unit) {
     val motion = MaterialTheme.motionScheme
@@ -239,7 +371,7 @@ private fun ModelPicker(selected: AiModel, manager: AiModelManager, onSelect: (A
         Text(
             "Нейросеть",
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
         )
         all.forEachIndexed { i, m ->
@@ -267,9 +399,14 @@ private fun ModelPicker(selected: AiModel, manager: AiModelManager, onSelect: (A
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    PolygonBadge(
+                        ModelShapes[i % ModelShapes.size], Icons.Filled.AutoAwesome,
+                        tone = i, size = 48.dp, iconSize = 24.dp, active = isSelected,
+                    )
+                    Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(m.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
                         Text(
@@ -292,8 +429,19 @@ private fun ModelPicker(selected: AiModel, manager: AiModelManager, onSelect: (A
 }
 
 @Composable
-private fun Notice(text: String, top: androidx.compose.ui.unit.Dp) =
-    Text(text, modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(top = top + 16.dp, start = 16.dp, end = 16.dp, bottom = 16.dp))
+private fun Notice(text: String, top: androidx.compose.ui.unit.Dp) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(top = top + 16.dp, start = 16.dp, end = 16.dp, bottom = 16.dp)
+            .fillMaxWidth(),
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(20.dp))
+    }
+}
 
 @Composable
 private fun ColumnScope.Chat(
@@ -317,18 +465,12 @@ private fun ColumnScope.Chat(
     }
 
     LazyColumn(
-        modifier = Modifier.weight(1f).fillMaxWidth(),
+        modifier = Modifier.weight(1f).fillMaxWidth().motionBlurVertical(),
         state = listState,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = topPadding + 8.dp, bottom = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (messages.isEmpty()) item {
-            Text(
-                "Спросите, где что настроить. Например: «как отключить уведомления?» или «включи светлую тему».",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(16.dp),
-            )
-        }
+        if (messages.isEmpty()) item { EmptyState(onPick = { assistant.send(it) }) }
         itemsIndexed(messages) { _, m ->
             Bubble(
                 m, textSize = textSize, radius = bubbleRadius,
@@ -420,28 +562,34 @@ private fun Bubble(
             else -> MaterialTheme.colorScheme.onSurface
         }
         val rendered = remember(m.text, textSize, fg) { renderMarkdown(m.text, fg.copy(alpha = 0.14f), textSize.toFloat()) }
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(r + 12.dp),
-            color = bg.copy(alpha = alpha),
-            contentColor = fg,
-        ) {
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                Text(
-                    if (m.text.isEmpty()) AnnotatedString("…") else rendered,
-                    fontSize = textSize.sp,
-                    lineHeight = (textSize * 1.45f).sp,
-                )
-                m.actions.forEach { a ->
-                    TextButton(
-                        onClick = {
-                            when (a) {
-                                is AiAction.Open -> onNavigate(a.page)
-                                is AiAction.Set -> onApply(a)
-                                AiAction.ImportPlugin -> onImportPlugin()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            PolygonBadge(MaterialShapes.Cookie9Sided, Icons.Filled.AutoAwesome, tone = 0, size = 36.dp, iconSize = 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(topStart = 8.dp, topEnd = r + 12.dp, bottomStart = r + 12.dp, bottomEnd = r + 12.dp),
+                color = bg.copy(alpha = alpha),
+                contentColor = fg,
+            ) {
+                Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Text(
+                        if (m.text.isEmpty()) AnnotatedString("…") else rendered,
+                        fontSize = textSize.sp,
+                        lineHeight = (textSize * 1.45f).sp,
+                    )
+                    if (m.actions.isNotEmpty()) {
+                        Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            m.actions.forEach { a ->
+                                ActionChip(a.label) {
+                                    when (a) {
+                                        is AiAction.Open -> onNavigate(a.page)
+                                        is AiAction.Set -> onApply(a)
+                                        AiAction.ImportPlugin -> onImportPlugin()
+                                    }
+                                }
                             }
-                        },
-                    ) { Text(a.label) }
+                        }
+                    }
                 }
             }
         }
@@ -476,25 +624,25 @@ fun AssistantTopBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Назад")) }
-            Icon(
-                Icons.Filled.AutoAwesome, null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 4.dp).size(30.dp),
+            PolygonBadge(
+                MaterialShapes.Cookie9Sided, Icons.Filled.AutoAwesome,
+                tone = 0, size = 44.dp, iconSize = 22.dp, active = true,
             )
             Spacer(Modifier.width(12.dp))
-            Text(
-                "ИИ-ассистент",
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
-            if (model is AiModelState.Ready) {
-                Icon(
-                    Icons.Outlined.VerifiedUser, tr("Работает на устройстве"),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp).size(24.dp),
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "ИИ-ассистент",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    maxLines = 1,
                 )
+                if (model is AiModelState.Ready) {
+                    Text(
+                        "Работает на устройстве",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
             Box {
                 IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, tr("Меню")) }

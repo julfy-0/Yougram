@@ -12,6 +12,12 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -80,6 +86,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.yougram.core.settings.PlateArea
 import app.yougram.core.ui.DeviceTier
+import app.yougram.core.ui.columnItemAppear
 import app.yougram.core.ui.glass.plateColor
 import app.yougram.core.ui.rememberDeviceTier
 import kotlin.math.max
@@ -107,10 +114,62 @@ fun segmentShape(index: Int, count: Int): RoundedCornerShape {
 /** Номер сегмента в группе: от него зависит цвет плитки иконки (primary → tertiary → secondary). */
 private val LocalSegmentIndex = compositionLocalOf { 0 }
 
+/**
+ * true внутри «Внешний вид и чаты»: плитки иконок становятся фигурами Material 3 Expressive,
+ * а сегменты групп плавно меняют форму при нажатии. На остальных страницах настроек ничего не меняется.
+ */
+internal val LocalExpressiveSettings = staticCompositionLocalOf { false }
+
+/** Источник нажатий текущего сегмента: по нему сегмент «морфится» (строка и переключатель берут его отсюда). */
+internal val LocalSegmentSource = compositionLocalOf<MutableInteractionSource?> { null }
+
+/** Фигуры плиток иконок по кругу: соседние строки выглядят по-разному. */
+private val TileShapes = listOf(
+    MaterialShapes.Cookie9Sided,
+    MaterialShapes.Clover4Leaf,
+    MaterialShapes.Cookie6Sided,
+    MaterialShapes.SoftBurst,
+    MaterialShapes.Pentagon,
+    MaterialShapes.Flower,
+)
+
+private val PressedCorner = 20.dp
+
+/** Форма сегмента, которая пружинит к одинаковым скруглениям, пока сегмент нажат. */
+@Composable
+private fun morphingSegmentShape(index: Int, count: Int, pressed: Boolean): RoundedCornerShape {
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
+    val top by animateDpAsState(
+        targetValue = when {
+            pressed -> PressedCorner
+            index == 0 -> OuterCorner
+            else -> InnerCorner
+        },
+        animationSpec = spec,
+        label = "segmentTop",
+    )
+    val bottom by animateDpAsState(
+        targetValue = when {
+            pressed -> PressedCorner
+            index == count - 1 -> OuterCorner
+            else -> InnerCorner
+        },
+        animationSpec = spec,
+        label = "segmentBottom",
+    )
+    return RoundedCornerShape(
+        topStart = top.coerceAtLeast(0.dp),
+        topEnd = top.coerceAtLeast(0.dp),
+        bottomStart = bottom.coerceAtLeast(0.dp),
+        bottomEnd = bottom.coerceAtLeast(0.dp),
+    )
+}
+
 /** Группа сегментов: у каждого свой фон, между ними узкий зазор, крайние углы крупнее внутренних. */
 @Composable
 fun SettingGroup(modifier: Modifier = Modifier, build: SettingGroupScope.() -> Unit) {
     val items = SettingGroupScope().apply(build).items
+    val expressive = LocalExpressiveSettings.current
     var groupReady by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { groupReady = true }
     Column(
@@ -130,6 +189,9 @@ fun SettingGroup(modifier: Modifier = Modifier, build: SettingGroupScope.() -> U
                 // Сегмент, добавленный уже после показа группы (например, по переключателю выше), плавно
                 // проявляется, чуть вырастает и раскрывается по высоте; при первом показе страницы всё стоит сразу.
                 val visibleState = remember { MutableTransitionState(!groupReady).apply { targetState = true } }
+                val source = remember { MutableInteractionSource() }
+                val pressed by source.collectIsPressedAsState()
+                val morph = morphingSegmentShape(index, items.size, pressed && expressive)
                 AnimatedVisibility(
                     visibleState = visibleState,
                     enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
@@ -137,11 +199,15 @@ fun SettingGroup(modifier: Modifier = Modifier, build: SettingGroupScope.() -> U
                             expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()),
                 ) {
                     Surface(
-                        Modifier.fillMaxWidth(),
-                        shape = segmentShape(index, items.size),
+                        Modifier.fillMaxWidth().columnItemAppear(),
+                        shape = if (expressive) morph else segmentShape(index, items.size),
                         color = plateColor(PlateArea.Settings),
                     ) {
-                        CompositionLocalProvider(LocalSegmentIndex provides index, content = content)
+                        CompositionLocalProvider(
+                            LocalSegmentIndex provides index,
+                            LocalSegmentSource provides source,
+                            content = content,
+                        )
                     }
                 }
             }
@@ -154,7 +220,7 @@ fun SettingGroup(modifier: Modifier = Modifier, build: SettingGroupScope.() -> U
 fun SectionLabel(text: String) {
     Text(
         tr(text),
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.columnItemAppear().padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
         style = MaterialTheme.typography.labelLargeEmphasized.copy(
             fontFamily = app.yougram.core.ui.theme.roundedFamilyFor(tr(text)),
         ),
@@ -164,7 +230,7 @@ fun SectionLabel(text: String) {
 
 /** Круглая плитка с иконкой; цвет зависит от места в группе. */
 @Composable
-private fun SettingIconTile(icon: ImageVector) {
+internal fun SettingIconTile(icon: ImageVector) {
     val scheme = MaterialTheme.colorScheme
     val tone = LocalSegmentIndex.current % 3
     val container = when (tone) {
@@ -177,9 +243,14 @@ private fun SettingIconTile(icon: ImageVector) {
         1 -> scheme.onTertiaryContainer
         else -> scheme.onSecondaryContainer
     }
-    val shape: Shape = androidx.compose.foundation.shape.CircleShape
+    val expressive = LocalExpressiveSettings.current
+    val shape: Shape = if (expressive) {
+        TileShapes[LocalSegmentIndex.current % TileShapes.size].toShape()
+    } else {
+        androidx.compose.foundation.shape.CircleShape
+    }
     Box(
-        Modifier.size(44.dp).clip(shape).background(container),
+        Modifier.size(if (expressive) 48.dp else 44.dp).clip(shape).background(container),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = content, modifier = Modifier.size(24.dp))
@@ -204,11 +275,22 @@ fun SettingRow(
     belowFullWidth: Boolean = false,
 ) {
     val shownIcon = icon ?: autoIcon(title)
+    val ownSource = remember { MutableInteractionSource() }
+    val rowSource = LocalSegmentSource.current ?: ownSource
     Column(
         modifier
             .fillMaxWidth()
             .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>())
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = rowSource,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else Modifier,
+            )
             .heightIn(min = 56.dp)
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {

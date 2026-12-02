@@ -12,9 +12,14 @@ object YougramBadge {
     const val CREATOR_MARKER = "⁠⁤⁠"
     const val CREATOR_USER_ID = 5558165896L
     val GOLD_USER_IDS = setOf(7160478740L, 6502820601L, 1472717379L, 5019526707L)
+    /** Id людей с личным значком «Торнадо» (res/drawable/ic_badge_tornado.png). Вписать id через запятую: setOf(123L, 456L). */
+    val TORNADO_USER_IDS = setOf(9217803424L)
+    /** Id людей с личным значком «Корова» (res/drawable/ic_badge_korova.png). Вписать id через запятую: setOf(123L, 456L). */
+    val KOROVA_USER_IDS = setOf(5019526707L, 7948968091L)
     /** Id чатов/каналов со специальным (четвёртым) значком. Вписать id своего канала вместо заглушки. */
     val CHANNEL_CHAT_IDS = setOf(-1003792943925L)
     const val BIO_LIMIT = 70
+    const val BIO_LIMIT_PREMIUM = 140
 
     private const val VERSION_LENGTH = 6
 

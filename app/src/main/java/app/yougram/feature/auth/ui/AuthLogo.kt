@@ -40,6 +40,10 @@ import androidx.compose.ui.unit.dp
 import app.yougram.R
 import app.yougram.core.ui.rememberReduceMotion
 import app.yougram.feature.splash.ui.HalloweenEvent
+import app.yougram.feature.splash.ui.WinterEvent
+import app.yougram.feature.splash.ui.WinterIce
+import app.yougram.feature.splash.ui.drawSnowflake
+import androidx.compose.ui.graphics.drawscope.translate
 
 /**
  * Знак приложения с мягкой пульсацией. Пока идёт хэллоуинский ивент — бейдж-тыква с оранжевым свечением,
@@ -98,6 +102,24 @@ fun AuthLogo(modifier: Modifier = Modifier, logoSize: Dp = 92.dp) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.requiredSize(logoSize * 1.15f).scale(pulse),
             )
+        }
+        return
+    }
+
+    if (WinterEvent.isActive()) {
+        // Зимой — большая снежинка с ледяным свечением вместо плитки.
+        Box(modifier.size(logoSize), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .requiredSize(logoSize * 1.9f)
+                    .background(
+                        Brush.radialGradient(listOf(WinterIce.copy(alpha = 0.40f), Color.Transparent)),
+                        CircleShape,
+                    ),
+            )
+            androidx.compose.foundation.Canvas(Modifier.requiredSize(logoSize * 1.1f).scale(pulse)) {
+                translate(size.width / 2f, size.height / 2f) { drawSnowflake(size.minDimension, WinterIce) }
+            }
         }
         return
     }

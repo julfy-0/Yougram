@@ -3,6 +3,7 @@ package app.yougram.feature.auth.data
 import android.telephony.PhoneNumberUtils
 import android.util.Log
 import app.yougram.core.telegram.TelegramClient
+import app.yougram.core.telegram.TelegramException
 import app.yougram.core.telegram.getOrThrow
 import app.yougram.feature.account.data.AccountManager
 import dev.g000sha256.tdl.dto.AuthorizationState
@@ -11,6 +12,12 @@ import dev.g000sha256.tdl.dto.AuthorizationStateWaitCode
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitOtherDeviceConfirmation
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitPassword
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitPhoneNumber
+import dev.g000sha256.tdl.dto.AuthorizationStateWaitTdlibParameters
+import dev.g000sha256.tdl.TdlResult
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -75,10 +82,44 @@ class AuthRepository(
         if (duplicate != null) throw AccountAlreadyAddedException(duplicate.id)
 
         firebaseFallbackUsed = false
-        telegram.client.setAuthenticationPhoneNumber(
-            phoneNumber = p,
-            settings = codeSettings.create(digits),
-        ).getOrThrow()
+
+        // TDLib принимает номер только в «спокойном» состоянии: пока клиент поднимается (после смены прокси,
+        // аккаунта или перезапуска) ждём, иначе приходит «Call to setAuthenticationPhoneNumber unexpected».
+        withTimeoutOrNull(WAIT_STATE_MS) {
+            telegram.authState.filterNotNull().first { it !is AuthorizationStateWaitTdlibParameters }
+        }
+        // Номер уже принят (двойное нажатие, медленный ответ) — повторно не шлём.
+        val current = telegram.authState.value
+        if (current is AuthorizationStateWaitCode || current is AuthorizationStateWaitPassword || current is AuthorizationStateReady) {
+            if (current is AuthorizationStateWaitCode && lastPhone.value.filter { it.isDigit() } != digits) {
+                // Другой номер: ниже отправим его как смену номера.
+            } else {
+                lastPhone.value = p
+                return
+            }
+        }
+
+        var attempt = 0
+        while (true) {
+            try {
+                telegram.client.setAuthenticationPhoneNumber(
+                    phoneNumber = p,
+                    settings = codeSettings.create(digits),
+                ).getOrThrow()
+                break
+            } catch (e: TelegramException) {
+                if (!e.message.contains("unexpected", ignoreCase = true)) throw e
+                // Запрос пришёл не вовремя: смотрим, где TDLib на самом деле, и либо считаем номер принятым, либо повторяем.
+                val real = (telegram.client.getAuthorizationState() as? TdlResult.Success)?.result
+                when (real) {
+                    is AuthorizationStateWaitCode, is AuthorizationStateWaitPassword, is AuthorizationStateReady -> break
+                    else -> {
+                        if (++attempt >= MAX_ATTEMPTS) throw e
+                        delay(RETRY_DELAY_MS)
+                    }
+                }
+            }
+        }
         lastPhone.value = p
     }
 
@@ -169,5 +210,8 @@ class AuthRepository(
 
     private companion object {
         const val DEFAULT_RESEND_TIMEOUT_SEC = 60
+        const val WAIT_STATE_MS = 10_000L
+        const val RETRY_DELAY_MS = 700L
+        const val MAX_ATTEMPTS = 4
     }
 }

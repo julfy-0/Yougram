@@ -1,5 +1,7 @@
 package app.yougram.feature.chat.ui
 
+import app.yougram.core.ui.motionBlurHorizontal
+import app.yougram.core.ui.motionBlurVertical
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
@@ -186,7 +188,7 @@ private fun SavedTopicsScreen(
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(MaterialTheme.colorScheme.background)) {
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().motionBlurVertical(),
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
@@ -198,7 +200,7 @@ private fun SavedTopicsScreen(
                 if (tags.isNotEmpty()) {
                     item(key = "tags") {
                         LazyRow(
-                            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            Modifier.fillMaxWidth().padding(bottom = 6.dp).motionBlurHorizontal(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(tags, key = { it.emoji }) { t ->

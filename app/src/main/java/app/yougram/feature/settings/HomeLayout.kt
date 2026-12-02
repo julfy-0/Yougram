@@ -9,7 +9,7 @@ data class HomeSection(val title: String, val entries: List<String>)
 /** Раскладка вкладок главного экрана настроек: хранение в JSON и операции редактирования. */
 object HomeLayout {
     val Default = listOf(
-        HomeSection("Yougram", listOf("appearance", "client")),
+        HomeSection("Yougram", listOf("appearance", "client", "contacts")),
         HomeSection("Аккаунт и защита", listOf("account", "security", "devices")),
         HomeSection("Чаты", listOf("create", "archive", "notifications")),
         HomeSection("Система", listOf("system")),
@@ -28,7 +28,7 @@ object HomeLayout {
             List(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
                 val e = o.getJSONArray("e")
-                HomeSection(o.getString("t"), List(e.length()) { k -> e.getString(k) })
+                HomeSection(o.getString("t"), List(e.length()) { k -> e.getString(k).let { id -> if (id == "music") "contacts" else id } })
             }
         }.getOrNull()?.takeIf { l -> l.isNotEmpty() && l.none { sec -> sec.entries.any { it in LegacyIds } } } ?: Default
     }
@@ -41,7 +41,7 @@ object HomeLayout {
 
     /** Убирает неизвестные и повторяющиеся вкладки; вкладки, которых нет в раскладке (новые), добавляет в конец. */
     /** Куда вставлять новые вкладки в уже сохранённой раскладке: перед указанной вкладкой. */
-    private val Anchors = emptyMap<String, String>()
+    private val Anchors = mapOf("contacts" to "account")
 
     fun normalize(layout: List<HomeSection>, allIds: List<String>): List<HomeSection> {
         val known = allIds.toSet()

@@ -1,8 +1,13 @@
 package app.yougram.feature.settings.component
 
+import app.yougram.core.ui.motionBlurVertical
+import app.yougram.core.ui.LocalScrollAppear
+import app.yougram.core.ui.columnItemAppear
+import androidx.compose.runtime.CompositionLocalProvider
 import app.yougram.core.i18n.tr
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,7 +61,7 @@ internal fun SettingsPageColumn(contentPadding: PaddingValues, content: @Composa
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .motionBlurVertical().verticalScroll(rememberScrollState())
             .padding(contentPadding)
             .padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -65,17 +70,25 @@ internal fun SettingsPageColumn(contentPadding: PaddingValues, content: @Composa
         Column(
             Modifier.fillMaxWidth().animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) { content() }
+        ) {
+            CompositionLocalProvider(LocalScrollAppear provides true) { content() }
+        }
         Spacer(Modifier.height(16.dp))
     }
 }
 
-/** Пояснение под группой настроек. */
+/** Пояснения под группами настроек больше не показываются. */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 internal fun SettingsFootnote(text: String) {
+}
+
+/** Сообщение о состоянии экрана (загрузка, пусто, ошибка) — это не пояснение, оставляем. */
+@Composable
+internal fun SettingsStatusText(text: String) {
     Text(
         tr(text),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().columnItemAppear().padding(horizontal = 16.dp, vertical = 4.dp),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -94,7 +107,13 @@ internal fun SwitchRow(
         title = title,
         subtitle = subtitle,
         icon = icon,
-        modifier = Modifier.toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        modifier = Modifier.toggleable(
+            value = checked,
+            interactionSource = LocalSegmentSource.current,
+            indication = LocalIndication.current,
+            role = Role.Switch,
+            onValueChange = onChange,
+        ),
         trailing = { CheckSwitch(checked, null) },
     )
 }
@@ -148,7 +167,7 @@ internal fun <T> ChoiceDialog(
         title = { Text(tr(title)) },
         text = {
             Column(
-                Modifier.verticalScroll(rememberScrollState()).selectableGroup(),
+                Modifier.motionBlurVertical().verticalScroll(rememberScrollState()).selectableGroup(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 options.forEach { option ->

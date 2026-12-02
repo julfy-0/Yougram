@@ -150,6 +150,55 @@
                 android:value="Постоянное соединение с Telegram для получения уведомлений о сообщениях" />
         </service>
 
+        <!-- Виджеты рабочего стола (Jetpack Glance, Material 3 Expressive) -->
+        <receiver
+            android:name=".feature.widget.ChatsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_chats_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_chats_info" />
+        </receiver>
+
+        <receiver
+            android:name=".feature.widget.PinnedWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_pinned_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_pinned_info" />
+        </receiver>
+
+        <receiver
+            android:name=".feature.widget.MusicWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_music_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_music_info" />
+        </receiver>
+
+        <receiver
+            android:name=".feature.widget.UnreadWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_unread_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_unread_info" />
+        </receiver>
+
         <receiver
             android:name=".feature.notifications.NotificationActionReceiver"
             android:exported="false" />

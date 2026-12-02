@@ -26,6 +26,14 @@ enum class CacheCategory(val title: String) {
         Music -> listOf(FileTypeAudio())
     }
 
+    /** Подпапки каталога файлов TDLib, где лежат файлы категории. */
+    fun folders(): List<String> = when (this) {
+        Photos -> listOf("photos")
+        Videos -> listOf("videos", "video_notes", "animations")
+        Documents -> listOf("documents")
+        Music -> listOf("music")
+    }
+
     /** true, если [type] относится к этой категории. */
     fun contains(type: FileType): Boolean = when (this) {
         Photos -> type is FileTypePhoto

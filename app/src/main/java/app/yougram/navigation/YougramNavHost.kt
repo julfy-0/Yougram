@@ -4,6 +4,15 @@ import app.yougram.core.i18n.tr
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.navigation.NavHostController
+import app.yougram.core.ui.glass.LocalGlass
+import app.yougram.core.ui.glass.glass
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
@@ -365,7 +374,7 @@ fun YougramNavHost(container: AppContainer) {
                     val selectedChat = detail.firstNotNullOfOrNull { (it as? DetailRoute.Chat)?.chatId }
                     if (twoPane) {
                         val haptics = app.yougram.core.ui.rememberHaptics()
-                        BackHandler(enabled = detail.isNotEmpty()) {
+                        BackHandler(enabled = detail.isNotEmpty() && !app.yougram.feature.settings.player.MusicUi.playerExpanded) {
                             haptics(app.yougram.core.ui.Haptics.Kind.Tick)
                             setDetail(detail.dropLast(1))
                         }
@@ -420,17 +429,12 @@ fun YougramNavHost(container: AppContainer) {
                     val chatId = entry.arguments!!.getLong("chatId")
                     val messageId = entry.arguments!!.getLong("messageId")
                     val topicId = entry.arguments!!.getInt("topicId")
-                    ChatOrTopics(
+                    ChatWithProfileOverlay(
                         container = container,
+                        navController = navController,
                         chatId = chatId,
                         messageId = messageId,
                         topicId = topicId,
-                        onBack = { navController.popBackStack() },
-                        onOpenTopic = { id -> navController.navigate("chat/$chatId?topicId=$id") },
-                        onOpenChatProfile = { navController.navigate("profile/$chatId") },
-                        onOpenProfile = { id -> navController.navigate("profile/$id") },
-                        onCall = { userId, video -> container.callManager.startCall(userId, video) },
-                        onOpenComments = { c, m -> navController.navigate("comments/$c/$m") },
                     )
                 }
 
@@ -500,10 +504,10 @@ fun YougramNavHost(container: AppContainer) {
                     route = ROUTE_PROFILE,
                     arguments = listOf(navArgument("chatId") { type = NavType.LongType }),
                     enterTransition = {
-                        slideInHorizontally(slideSpec) { it } + fadeIn(fadeSpec)
+                        slideInVertically(slideSpec) { -it } + fadeIn(fadeSpec)
                     },
                     popExitTransition = {
-                        slideOutHorizontally(slideSpec) { it } + fadeOut(fadeSpec)
+                        slideOutVertically(slideSpec) { -it } + fadeOut(fadeSpec)
                     },
                 ) { entry ->
                     val chatId = entry.arguments!!.getLong("chatId")
@@ -522,6 +526,8 @@ fun YougramNavHost(container: AppContainer) {
                         onLeft = { navController.popBackStack(ROUTE_CHATS, inclusive = false) },
                         onCall = { userId, video -> container.callManager.startCall(userId, video) },
                         onOpenAdmin = { id -> navController.navigate("groupadmin/$id") },
+                        onOpenProfile = { id -> navController.navigate("profile/$id") },
+                        onOpenPersonalChat = { id -> navController.navigate("chat/$id") },
                     )
                 }
                 composable(
@@ -621,8 +627,77 @@ private fun DetailPane(
                         },
                         onLeft = { setStack(emptyList()) },
                         onCall = { userId, video -> container.callManager.startCall(userId, video) },
+                        onOpenProfile = { id -> setStack(stack + DetailRoute.Profile(id)) },
+                        onOpenPersonalChat = { id -> setStack(listOf(DetailRoute.Chat(id))) },
                     )
                 }
+            }
+        }
+    }
+}
+/** Чат + профиль, который выезжает сверху вниз поверх него; чат под профилем размывается. */
+@Composable
+private fun ChatWithProfileOverlay(
+    container: AppContainer,
+    navController: NavHostController,
+    chatId: Long,
+    messageId: Long,
+    topicId: Int,
+) {
+    var profileId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Чтобы при закрытии профиль не пропадал мгновенно, а уезжал вверх.
+    val last = remember { longArrayOf(0L) }
+    profileId?.let { last[0] = it }
+
+    val chatBackdrop = rememberBackdropState()
+
+    BackHandler(enabled = profileId != null) { profileId = null }
+
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().backdropSource(chatBackdrop)) {
+            ChatOrTopics(
+                container = container,
+                chatId = chatId,
+                messageId = messageId,
+                topicId = topicId,
+                onBack = { navController.popBackStack() },
+                onOpenTopic = { id -> navController.navigate("chat/$chatId?topicId=$id") },
+                onOpenChatProfile = { profileId = chatId },
+                onOpenProfile = { id -> profileId = id },
+                onCall = { userId, video -> container.callManager.startCall(userId, video) },
+                onOpenComments = { c, m -> navController.navigate("comments/$c/$m") },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = profileId != null,
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+        ) {
+            val id = last[0]
+            val vm: ProfileViewModel = viewModel(
+                key = "profile-$id",
+                factory = ProfileViewModel.factory(container.chatRepository, id),
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // Не пропускаем касания в чат под профилем.
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
+                ProfileScreen(
+                    viewModel = vm,
+                    overlayBackdrop = chatBackdrop,
+                    onBack = { profileId = null },
+                    onOpenChat = {
+                        if (id == chatId) profileId = null else navController.navigate("chat/$id")
+                    },
+                    onLeft = { navController.popBackStack(ROUTE_CHATS, inclusive = false) },
+                    onCall = { userId, video -> container.callManager.startCall(userId, video) },
+                    onOpenAdmin = { cid -> navController.navigate("groupadmin/$cid") },
+                    onOpenProfile = { uid -> profileId = uid },
+                    onOpenPersonalChat = { cid -> navController.navigate("chat/$cid") },
+                )
             }
         }
     }

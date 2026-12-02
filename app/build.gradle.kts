@@ -32,11 +32,10 @@ android {
         minSdk = 29
         targetSdk = 36
 
-        // Суффикс версии: -b — бета, -r — релиз.
-        val appVersion = "1.4.4-r"
-        versionCode = 45
+        // Версия без суффиксов: обновления сравниваются по versionCode (см. update.json в релизе).
+        val appVersion = "1.5.0"
+        versionCode = 46
         versionName = appVersion
-        buildConfigField("String", "RELEASE_TYPE", "\"${if (appVersion.endsWith("-r")) "release" else "beta"}\"")
 
         buildConfigField(
             "int",
@@ -163,6 +162,11 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.androidx.media3.transformer)
     implementation(libs.androidx.media3.common)
+    // Плеер раздела «Музыка»: MP3, AAC/M4A, FLAC, OGG/OPUS, WAV, MKA и др.
+    implementation(libs.androidx.media3.exoplayer)
+    // Виджеты рабочего стола
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
     implementation(libs.zxing.core)
 
     implementation(libs.tdl.coroutines)

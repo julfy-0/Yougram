@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +71,7 @@ fun StickerSetSheet(setId: Long, viewModel: ChatViewModel, onDismiss: () -> Unit
                     )
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(76.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).padding(vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).padding(vertical = 8.dp).motionBlurVertical(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {

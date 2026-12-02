@@ -87,7 +87,7 @@ class AppContainer(private val context: Context, previous: AppContainer? = null)
     val autoReply = app.yougram.feature.extras.AutoReplyManager(context.applicationContext, appScope, chatRepository)
 
     /** API плагинов: команды, пункты меню, хуки. UI читает pluginApi.commands / pluginApi.actions. */
-    val pluginApi = PluginApi(context.applicationContext, telegram, chatRepository, plugins)
+    val pluginApi = PluginApi(context.applicationContext, telegram, chatRepository, plugins, settings)
         .also { plugins.api = it }
 
     val accountRepository = AccountRepository(telegram, accountManager)
@@ -111,6 +111,8 @@ class AppContainer(private val context: Context, previous: AppContainer? = null)
         CallLog.init(context.applicationContext)
         // loadAll заново выгружает и загружает плагины: так они привязываются к PluginApi нового аккаунта.
         plugins.loadAll()
+        // После очистки переписок TDLib нужно открыть заново в обычном режиме (заодно сожмётся база).
+        telegram.onLocalChatsDropped = { accountManager.reloadCurrent() }
         telegram.start()
         // Прокси из настроек (в том числе заданный на экране входа) передаём в TDLib при каждом изменении.
         appScope.launch {

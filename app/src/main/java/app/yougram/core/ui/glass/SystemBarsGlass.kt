@@ -30,6 +30,10 @@ val LocalGlass = compositionLocalOf { GlassSettings() }
 fun SystemBarsGlass(
     modifier: Modifier = Modifier,
     background: Color = MaterialTheme.colorScheme.background,
+    /** Слой под содержимым, который тоже попадает в размытие баров (например, размытый чат под профилем-оверлеем). */
+    backgroundContent: (@Composable BoxScope.() -> Unit)? = null,
+    /** Элементы поверх всего, вне источника размытия (например, кнопка со стеклом): получают backdrop для [glass]. */
+    overlay: (@Composable BoxScope.(BackdropState) -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val backdrop = rememberBackdropState()
@@ -43,8 +47,10 @@ fun SystemBarsGlass(
                 .fillMaxSize()
                 .backdropSource(backdrop)
                 .background(background),
-            content = content,
-        )
+        ) {
+            backgroundContent?.invoke(this)
+            content()
+        }
         Box(
             Modifier
                 .align(Alignment.TopCenter)
@@ -59,5 +65,6 @@ fun SystemBarsGlass(
                 .height(bottomInset)
                 .glass(backdrop, glass, RectangleShape),
         )
+        overlay?.invoke(this, backdrop)
     }
 }

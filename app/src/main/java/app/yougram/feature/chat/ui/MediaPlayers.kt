@@ -84,7 +84,15 @@ private fun TextureView.fit(videoW: Int, videoH: Int, crop: Boolean) {
 
 /** Беззвучное зацикленное видео (GIF-анимации, WEBM-стикеры). */
 @Composable
-fun LoopingVideo(path: String, modifier: Modifier = Modifier, muted: Boolean = true, crop: Boolean = true) {
+fun LoopingVideo(
+    path: String,
+    modifier: Modifier = Modifier,
+    muted: Boolean = true,
+    crop: Boolean = true,
+    /** Вызывается, когда первый кадр видео реально показан (подложку-превью можно убирать). */
+    onReady: () -> Unit = {},
+) {
+    val readyState = androidx.compose.runtime.rememberUpdatedState(onReady)
     val player = remember(path) { MediaPlayer() }
     DisposableEffect(player) { onDispose { runCatching { player.release() } } }
     AndroidView(
@@ -103,6 +111,10 @@ fun LoopingVideo(path: String, modifier: Modifier = Modifier, muted: Boolean = t
                             player.setOnVideoSizeChangedListener { _, vw, vh -> view.fit(vw, vh, crop) }
                             player.setOnPreparedListener { it.start() }
                             player.setOnErrorListener { _, _, _ -> true }
+                            player.setOnInfoListener { _, what, _ ->
+                                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) readyState.value()
+                                false
+                            }
                             player.prepareAsync()
                         }
                     }
@@ -121,7 +133,7 @@ fun LoopingVideo(path: String, modifier: Modifier = Modifier, muted: Boolean = t
 
 /** Анимированный стикер .tgs (gzip-JSON Lottie). */
 @Composable
-fun TgsSticker(path: String, modifier: Modifier = Modifier) {
+fun TgsSticker(path: String, modifier: Modifier = Modifier, onReady: () -> Unit = {}) {
     val json by produceState<String?>(null, path) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -131,6 +143,7 @@ fun TgsSticker(path: String, modifier: Modifier = Modifier) {
     }
     val source = json ?: return
     val composition by rememberLottieComposition(LottieCompositionSpec.JsonString(source))
+    androidx.compose.runtime.LaunchedEffect(composition) { if (composition != null) onReady() }
     LottieAnimation(
         composition = composition,
         iterations = LottieConstants.IterateForever,

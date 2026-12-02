@@ -1,37 +1,41 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.feature.settings.telegram
 
-import app.yougram.core.i18n.tr
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Scaffold
-import app.yougram.core.i18n.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import app.yougram.core.i18n.Text
+import app.yougram.core.i18n.tr
+import app.yougram.feature.settings.component.ExpressiveSectionHeader
+import app.yougram.feature.settings.component.HubTile
+import app.yougram.feature.settings.component.HubTileGrid
+import app.yougram.feature.settings.component.LocalExpressiveSettings
+import app.yougram.feature.settings.component.SettingGroup
+import app.yougram.feature.settings.component.SettingRow
+import app.yougram.feature.settings.component.SettingsPageColumn
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Отдельная страница «Telegram» (со своей верхней панелью) в стиле Material 3 Expressive. */
 @Composable
 fun TelegramSettingsScreen(
     onBack: () -> Unit,
@@ -56,30 +60,50 @@ fun TelegramSettingsScreen(
             )
         },
     ) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            SettingsRow("Telegram Premium", Icons.Default.Star, onOpenPremium)
-            SettingsRow("Звёзды Telegram", Icons.Default.Favorite, onOpenStars)
-            SettingsRow("Telegram для бизнеса", Icons.Default.ShoppingCart, onOpenBusiness)
-            SettingsRow("Отправить подарок", Icons.Default.Share, onSendGift)
-            HorizontalDivider()
-            SettingsRow("Задать вопрос", Icons.Default.Email, onAskQuestion)
-            SettingsRow("Вопросы о Telegram", Icons.Default.Info) { uri.openUri("https://telegram.org/faq") }
-            SettingsRow("Возможности Telegram", Icons.Default.Star) { uri.openUri("https://telegram.org/tour") }
-            SettingsRow("Политика конфиденциальности", Icons.Default.Lock) { uri.openUri("https://telegram.org/privacy") }
+        CompositionLocalProvider(LocalExpressiveSettings provides true) {
+            SettingsPageColumn(padding) {
+                ExpressiveSectionHeader("Возможности Telegram")
+                HubTileGrid(
+                    listOf(
+                        HubTile(
+                            title = "Telegram Premium",
+                            subtitle = "Больше лимитов и эксклюзивных функций",
+                            icon = Icons.Filled.Star,
+                            polygon = MaterialShapes.Cookie9Sided,
+                            onClick = onOpenPremium,
+                        ),
+                        HubTile(
+                            title = "Звёзды Telegram",
+                            subtitle = "Оплата в мини-приложениях",
+                            icon = Icons.Filled.Star,
+                            polygon = MaterialShapes.Sunny,
+                            onClick = onOpenStars,
+                        ),
+                        HubTile(
+                            title = "Telegram для бизнеса",
+                            subtitle = "Адрес, часы работы, автоответы",
+                            icon = Icons.Filled.Storefront,
+                            polygon = MaterialShapes.Clover4Leaf,
+                            onClick = onOpenBusiness,
+                        ),
+                        HubTile(
+                            title = "Отправить подарок",
+                            subtitle = "Выберите друга из контактов",
+                            icon = Icons.Filled.CardGiftcard,
+                            polygon = MaterialShapes.Flower,
+                            onClick = onSendGift,
+                        ),
+                    ),
+                )
+
+                ExpressiveSectionHeader("Помощь")
+                SettingGroup {
+                    item { SettingRow("Задать вопрос", icon = Icons.Filled.ChatBubble, onClick = onAskQuestion) }
+                    item { SettingRow("Вопросы о Telegram", icon = Icons.Filled.QuestionMark, onClick = { uri.openUri("https://telegram.org/faq") }) }
+                    item { SettingRow("Возможности Telegram", icon = Icons.Filled.Lightbulb, onClick = { uri.openUri("https://telegram.org/tour") }) }
+                    item { SettingRow("Политика конфиденциальности", icon = Icons.Filled.VerifiedUser, onClick = { uri.openUri("https://telegram.org/privacy") }) }
+                }
+            }
         }
     }
-}
-
-@Composable
-private fun SettingsRow(title: String, icon: ImageVector, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(title) },
-        leadingContent = { Icon(icon, contentDescription = null) },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
 }

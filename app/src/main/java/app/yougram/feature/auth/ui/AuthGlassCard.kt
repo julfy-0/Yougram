@@ -44,7 +44,12 @@ fun AuthGlassCard(
             .fillMaxWidth()
             .glass(backdrop, glass, shape, scheme.surfaceContainerHigh)
             .then(
-                if (halloween) Modifier.border(1.dp, Color(0xFFFF8A1F).copy(alpha = 0.45f), shape) else Modifier,
+                when {
+                    halloween -> Modifier.border(1.dp, Color(0xFFFF8A1F).copy(alpha = 0.45f), shape)
+                    app.yougram.feature.splash.ui.WinterEvent.isActive() ->
+                        Modifier.border(1.dp, app.yougram.feature.splash.ui.WinterIce.copy(alpha = 0.5f), shape)
+                    else -> Modifier
+                },
             )
             .padding(20.dp),
         content = content,

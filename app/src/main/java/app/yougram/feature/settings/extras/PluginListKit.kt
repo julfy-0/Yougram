@@ -1,5 +1,6 @@
 package app.yougram.feature.settings.extras
 
+import app.yougram.core.ui.motionBlurHorizontal
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -55,7 +56,7 @@ internal fun PluginCategoryChips(
     onSelect: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyRow(modifier.motionBlurHorizontal(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         item(key = "__all") { CategoryChip(tr("Все"), selected == null) { onSelect(null) } }
         items(categories, key = { it }) { c ->
             CategoryChip(c, selected == c, Modifier) { onSelect(if (selected == c) null else c) }

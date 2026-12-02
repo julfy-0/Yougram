@@ -84,7 +84,7 @@ object PluginStore {
                 val url = o.optString("url")
                 val sha = o.optString("sha256")
                 if (id.isEmpty() || url.isEmpty() || sha.isEmpty()) return@mapNotNull null
-                // Каталог пишет "api" из manifest.json; плагины вне 2.1..2.3 не показываем: они всё равно не установятся.
+                // Каталог пишет "api" из manifest.json; плагины вне 2.1..2.4 не показываем: они всё равно не установятся.
                 val api = o.optString("api")
                 if (api.isNotEmpty() && !PluginApiVersion.isSupported(api)) return@mapNotNull null
                 val perms = o.optJSONArray("permissions")

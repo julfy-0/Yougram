@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +51,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 
 object YougramNavBarDefaults {
@@ -59,7 +59,7 @@ object YougramNavBarDefaults {
     val Margin = 8.dp
     internal val Slot = 46.dp
     internal val Gap = 2.dp
-    internal val PadH = 10.dp
+    internal val PadH = 7.dp
     internal val PadV = 7.dp
     internal val SearchShape = RoundedCornerShape(13.dp)
     internal const val SearchScale = 0.7f
@@ -68,6 +68,12 @@ object YougramNavBarDefaults {
 
     /** Высота навбара вместе с отступом снизу (без системной панели навигации). */
     val TotalHeight: Dp get() = Height + Margin
+
+    /** Высота навбара для выбранного вида: у прилегающего отступ есть и сверху, и снизу. */
+    fun totalHeight(style: NavBarStyle): Dp = if (style == NavBarStyle.Attached) Height + Margin * 2 else Height + Margin
+
+    internal val AttachedCorner = 24.dp
+    internal val AttachedShape = RoundedCornerShape(topStart = AttachedCorner, topEnd = AttachedCorner)
 
     @Composable
     fun labelStyle(): TextStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
@@ -102,24 +108,40 @@ fun YougramNavBar(
     bottomInset: Dp = YougramNavBarDefaults.navigationBarInset(),
     haptics: Boolean = true,
     progress: () -> Float = { 1f },
+    /** Обычный (парящая «таблетка») или прилегающий (во всю ширину, прижат к низу). */
+    style: NavBarStyle = NavBarStyle.Floating,
 ) {
     val haptic = LocalHapticFeedback.current
+    val attached = style == NavBarStyle.Attached
+    val margin = YougramNavBarDefaults.Margin
     Row(
         modifier
             .offset {
-                val distance = (YougramNavBarDefaults.Height + YougramNavBarDefaults.Margin + bottomInset).roundToPx()
+                val distance = (YougramNavBarDefaults.totalHeight(style) + bottomInset).roundToPx()
                 IntOffset(0, (distance * (1f - progress())).roundToInt())
             }
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, bottom = bottomInset + YougramNavBarDefaults.Margin),
+            .then(
+                if (attached) {
+                    // Стекло под системной панелью навигации рисует приложение отдельной полосой, поэтому панель заканчивается над ней.
+                    Modifier
+                        .padding(bottom = bottomInset)
+                        .navGlass(backdrop, glass, YougramNavBarDefaults.AttachedShape, tint)
+                        .padding(start = 12.dp, end = 12.dp, top = margin, bottom = margin)
+                } else {
+                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = bottomInset + margin)
+                },
+            ),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
                 .height(YougramNavBarDefaults.Height)
-                .navGlass(backdrop, glass, CircleShape, tint)
-                .clip(CircleShape),
+                .then(
+                    if (attached) Modifier
+                    else Modifier.navGlass(backdrop, glass, CircleShape, tint).clip(CircleShape),
+                ),
         ) {
             Box(Modifier.align(Alignment.Center)) {
                 NavTabs(items, selectedId, labelStyleFor) { id ->
@@ -132,8 +154,14 @@ fun YougramNavBar(
             Box(
                 Modifier
                     .size(YougramNavBarDefaults.Height * YougramNavBarDefaults.SearchScale)
-                    .navGlass(backdrop, glass, YougramNavBarDefaults.SearchShape, tint)
-                    .clip(YougramNavBarDefaults.SearchShape)
+                    .then(
+                        if (attached) Modifier
+                            .clip(YougramNavBarDefaults.SearchShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f))
+                        else Modifier
+                            .navGlass(backdrop, glass, YougramNavBarDefaults.SearchShape, tint)
+                            .clip(YougramNavBarDefaults.SearchShape),
+                    )
                     .clickable(onClick = onSearch, role = Role.Button),
                 contentAlignment = Alignment.Center,
             ) {
@@ -178,68 +206,88 @@ private fun NavTab(item: NavBarItem, selected: Boolean, extra: Dp, style: TextSt
         if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant, tween(160), label = "navContent",
     )
     val slot = YougramNavBarDefaults.Slot
+    // Внешний Box без clip: бейдж может чуть выступать за пределы вкладки и не обрезается кругом.
     Box(
         Modifier
+            .zIndex(if (item.badge > 0) 1f else 0f) // вкладка с бейджем рисуется поверх соседей, иначе выбранная таблетка перекрывает бейдж
             .width(slot + extra * frac.coerceIn(0f, 1.12f))
-            .height(slot)
-            .clip(CircleShape)
-            .background(container)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { this.selected = selected },
+            .height(slot),
     ) {
-        Row(
-            Modifier.align(Alignment.CenterStart).wrapContentWidth(Alignment.Start, unbounded = true),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(CircleShape)
+                .background(container)
+                .clickable(role = Role.Tab, onClick = onClick)
+                .semantics { this.selected = selected },
         ) {
-            Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
-                Icon(
-                    item.icon,
-                    contentDescription = if (selected) null else item.label,
-                    tint = content,
-                    modifier = Modifier.size(24.dp),
-                )
-                if (item.badge > 0) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.primary,
-                        contentColor = scheme.onPrimary,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 6.dp, end = 6.dp)
-                            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp),
-                    ) {
-                        Box(Modifier.padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                if (item.badge > 99) "99+" else item.badge.toString(),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+            Row(
+                Modifier.align(Alignment.CenterStart).wrapContentWidth(Alignment.Start, unbounded = true),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(slot), contentAlignment = Alignment.Center) {
+                    Icon(
+                        item.icon,
+                        contentDescription = if (selected) null else item.label,
+                        tint = content,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                if (selected || frac > 0.001f) {
+                    // Оптический центр по высоте шапки букв: линия строки включает запас под выносные элементы,
+                    // из-за чего обычный centerVertically поднимает текст. Смещаем так, чтобы середина
+                    // заглавной буквы (~0.35 кегля над базовой линией) лежала ровно по центру ряда.
+                    var shiftY by remember { mutableFloatStateOf(0f) }
+                    Text(
+                        item.label,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = textAlpha
+                            translationY = shiftY
+                        },
+                        color = content,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = style,
+                        onTextLayout = { r ->
+                            val fs = r.layoutInput.style.fontSize.value.takeUnless { it.isNaN() } ?: 14f
+                            val fsPx = fs * r.layoutInput.density.fontScale * r.layoutInput.density.density
+                            shiftY = r.size.height / 2f - (r.firstBaseline - 0.35f * fsPx)
+                        },
+                    )
                 }
             }
-            if (selected || frac > 0.001f) {
-                // Оптический центр по высоте шапки букв: линия строки включает запас под выносные элементы,
-                // из-за чего обычный centerVertically поднимает текст. Смещаем так, чтобы середина
-                // заглавной буквы (~0.35 кегля над базовой линией) лежала ровно по центру ряда.
-                var shiftY by remember { mutableFloatStateOf(0f) }
-                Text(
-                    item.label,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = textAlpha
-                        translationY = shiftY
-                    },
-                    color = content,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = style,
-                    onTextLayout = { r ->
-                        val fs = r.layoutInput.style.fontSize.value.takeUnless { it.isNaN() } ?: 14f
-                        val fsPx = fs * r.layoutInput.density.fontScale * r.layoutInput.density.density
-                        shiftY = r.size.height / 2f - (r.firstBaseline - 0.35f * fsPx)
-                    },
-                )
-            }
         }
+        if (item.badge > 0) {
+            // Бейдж «сидит» на правом верхнем углу иконки (иконка 24dp по центру слота), а не наезжает на её середину.
+            NavBadge(
+                count = item.badge,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = (slot + 24.dp) / 2 - 10.dp, y = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavBadge(count: Int, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val text = if (count > 99) "99+" else count.toString()
+    Box(
+        modifier
+            .height(16.dp)
+            .defaultMinSize(minWidth = 16.dp)
+            .clip(CircleShape)
+            .background(scheme.primary)
+            .padding(horizontal = if (text.length > 1) 4.dp else 0.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = scheme.onPrimary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }

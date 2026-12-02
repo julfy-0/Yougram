@@ -1,10 +1,10 @@
 package app.yougram.feature.chatlist.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import android.widget.Toast
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import app.yougram.core.ui.rememberReduceMotion
+import app.yougram.core.ui.lazyItemAppear
 import app.yougram.core.settings.SwipeAction
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.positionChange
@@ -21,6 +21,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -103,6 +104,8 @@ fun ChatListScreen(
     folderId: Int? = null,
     swipeAction: SwipeAction = SwipeAction.Off,
     onSwipeAction: (SwipeAction) -> Unit = {},
+    /** Открыть архив; строка «Архив» показывается сверху только во вкладке «Все» и без поискового запроса. null — строки нет. */
+    onOpenArchive: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val allChats by viewModel.chats.collectAsState()
@@ -125,11 +128,12 @@ fun ChatListScreen(
 
     LaunchedEffect(error) { error?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
 
+    val archivedCount = remember(all) { all.count { it.archiveOrder != 0L } }
+    val showArchive = onOpenArchive != null && key == null && query.isBlank()
+
     val listState = rememberLazyListState()
     val motion = MaterialTheme.motionScheme
     val lowTier = rememberDeviceTier() == DeviceTier.Low
-    val reduceMotion = rememberReduceMotion()
-    val fancy = !lowTier && !reduceMotion
     val plates = LocalPlates.current
     val plateStamps by ChatPlateStore.get(context).stamps.collectAsState()
     // Подгружаем следующую порцию, когда дошли почти до конца списка (или он короткий и всё влезло).
@@ -146,7 +150,7 @@ fun ChatListScreen(
             EmptyChats(Modifier.align(Alignment.Center).padding(contentPadding))
         }
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().motionBlurVertical(),
             state = listState,
             contentPadding = PaddingValues(
                 start = 12.dp,
@@ -156,6 +160,12 @@ fun ChatListScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            if (showArchive) {
+                item(key = "archive-entry") {
+                    // Нижний отступ сверх зазора списка (2 dp) отделяет архив от чатов.
+                    ArchiveEntry(archivedCount, Modifier.padding(bottom = 8.dp).lazyItemAppear(listState, "archive-entry"), onOpenArchive!!)
+                }
+            }
             item(key = "plugin-header") {
                 app.yougram.plugin.PluginSlot(
                     app.yougram.plugin.PluginUi.CHAT_LIST_HEADER,
@@ -163,6 +173,8 @@ fun ChatListScreen(
                 )
             }
             itemsIndexed(chats, key = { _, c -> c.id }) { index, chat ->
+                // Строка на экране — чат просматривается: подгружаем его превью (остальные чаты не трогаем).
+                LaunchedEffect(chat.id) { viewModel.chatShown(chat.id) }
                 val haptics = app.yougram.core.ui.rememberHaptics()
                 val selected = chat.id in selection
                 val highlighted = selected || chat.id == selectedChatId
@@ -187,25 +199,11 @@ fun ChatListScreen(
                 val armed by rememberUpdatedState(selected && swipeAction != SwipeAction.Off)
                 val swipeNow by rememberUpdatedState(swipeAction)
                 val swipeHandler by rememberUpdatedState(onSwipeAction)
-                // Появление строки при прокрутке: снизу вверх (или сверху вниз при прокрутке назад) + fade + лёгкий scale.
-                val appear = remember { Animatable(if (fancy && listState.isScrollInProgress) 0f else 1f) }
-                val appearDir = remember { if (listState.lastScrolledForward) 1f else -1f }
-                LaunchedEffect(Unit) {
-                    if (appear.value < 1f) appear.animateTo(1f, motion.defaultEffectsSpec())
-                }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer {
-                            val t = appear.value
-                            if (t < 1f) {
-                                alpha = t
-                                translationY = (1f - t) * 28.dp.toPx() * appearDir
-                                val sc = 0.94f + 0.06f * t
-                                scaleX = sc
-                                scaleY = sc
-                            }
-                        }
+                        // Появление строки при прокрутке.
+                        .lazyItemAppear(listState, chat.id)
                         .graphicsLayer { translationX = shownX }
                         .swipeAfterLongPress(
                             armed = { armed },
@@ -288,6 +286,41 @@ private fun Modifier.swipeAfterLongPress(
         }
         onDrag(0f)
         if (moved && armed() && dx <= -threshold) onSwipe()
+    }
+}
+
+/** Строка «Архив» над списком чатов: отдельная плитка с иконкой и числом архивных чатов. */
+@Composable
+private fun ArchiveEntry(count: Int, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(RowOuterCorner),
+        color = plateColor(PlateArea.Chats),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Archive, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(tr("Архив"), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                if (count > 0) {
+                    Text(
+                        tr("Чатов: {0}", count),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 

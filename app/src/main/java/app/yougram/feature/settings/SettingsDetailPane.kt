@@ -28,10 +28,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yougram.feature.settings.player.MusicPlayerHost
+import app.yougram.feature.settings.player.MusicPlayerSheetState
 import app.yougram.core.di.AppContainer
 import app.yougram.core.ui.glass.backdropSource
 import app.yougram.core.ui.glass.rememberBackdropState
@@ -91,19 +94,51 @@ fun SettingsDetailPane(
                     }
                 }
             }
+            val musicPage = page == SettingsPage.Music || page == SettingsPage.MusicPlaylists || page == SettingsPage.MusicLocal
+            // Место под мини-плеер: плавно растёт, когда в разделе появляется трек.
+            val musicMiniInset = app.yougram.feature.settings.player.rememberMusicMiniInset(musicPage)
+            if (musicPage && !(page == SettingsPage.Music && app.yougram.feature.settings.player.MusicUi.showStore)) {
+                app.yougram.feature.settings.player.MusicTopBar(playlists = page == SettingsPage.MusicPlaylists)
+            }
             Box(Modifier.weight(1f).fillMaxWidth().backdropSource(backdrop)) {
                 val shapeBag = remember(page) { ShapeBag() }
                 CompositionLocalProvider(LocalShapeBag provides shapeBag) {
                     SettingsPageContent(
                         page = page,
                         container = container,
-                        contentPadding = PaddingValues(bottom = navBottom + 8.dp),
+                        contentPadding = PaddingValues(bottom = navBottom + (if (musicPage) 96.dp else 8.dp) + musicMiniInset),
                         onNavigate = onNavigate,
                         onOpenChat = onOpenChat,
                     )
                 }
             }
         }
+        if (page == SettingsPage.Music || page == SettingsPage.MusicPlaylists || page == SettingsPage.MusicLocal) {
+            app.yougram.feature.main.ui.MusicGlassBar(
+                selected = page,
+                onSelect = {
+                    app.yougram.feature.settings.player.MusicUi.query = ""
+                    if (it != page) onNavigate(it)
+                    else app.yougram.feature.settings.player.MusicUi.resetNav()
+                },
+                backdrop = backdrop,
+                glass = glass,
+                bottomInset = navBottom,
+                progress = { 1f },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+        // Плеер на планшете: колонка не шире 640dp, без боковых полей, поверх MusicGlassBar.
+        MusicPlayerHost(
+            state = rememberSaveable(saver = MusicPlayerSheetState.Saver) { MusicPlayerSheetState() },
+            sectionVisible = page == SettingsPage.Music || page == SettingsPage.MusicPlaylists || page == SettingsPage.MusicLocal,
+            backdrop = backdrop,
+            glass = glass,
+            bottomOffset = navBottom,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            collapsedMaxWidth = 640.dp,
+            horizontalMargin = 0.dp,
+        )
         if (page == SettingsPage.Update) {
             UpdateGlassBar(
                 updater = container.updater,

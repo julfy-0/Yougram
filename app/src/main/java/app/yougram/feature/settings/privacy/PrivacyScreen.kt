@@ -1,54 +1,73 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.feature.settings.privacy
 
-import app.yougram.core.i18n.Localization
-import app.yougram.core.i18n.tr
 import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Cake
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Laptop
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import app.yougram.core.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import app.yougram.core.i18n.Localization
+import app.yougram.core.i18n.tr
 import app.yougram.core.settings.MapPreview
 import app.yougram.core.settings.SettingsRepository
 import app.yougram.feature.account.data.PrivacyDetail
 import app.yougram.feature.account.data.PrivacyKey
 import app.yougram.feature.account.data.PrivacyLevel
 import app.yougram.feature.security.data.AppLock
-import app.yougram.feature.security.data.LockType
 import app.yougram.feature.settings.SettingsDetailsViewModel
 import app.yougram.feature.settings.SettingsPage
-import app.yougram.feature.settings.component.ChoiceDialog
-import app.yougram.feature.settings.component.ConfirmDialog
-import app.yougram.feature.settings.component.EditDialog
-import app.yougram.feature.settings.component.SectionLabel
+import app.yougram.feature.settings.component.ExpressiveChoiceSheet
+import app.yougram.feature.settings.component.ExpressiveConfirmDialog
+import app.yougram.feature.settings.component.ExpressiveEditDialog
+import app.yougram.feature.settings.component.ExpressiveSectionHeader
+import app.yougram.feature.settings.component.HubTile
+import app.yougram.feature.settings.component.HubTileGrid
+import app.yougram.feature.settings.component.LocalExpressiveSettings
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SettingsFootnote
@@ -61,10 +80,26 @@ private enum class PrivacyDialog { Password, AutoDelete, Email, Ttl, PaymentData
 private val AutoDeleteOptions = listOf(0, 86_400, 604_800, 2_678_400)
 private val TtlOptionsDays = listOf(30, 90, 180, 365, 548, 730)
 
+/**
+ * Аккаунт и приватность в стиле Material 3 Expressive: вход и пароли, быстрые плитки
+ * («Устройства», «Чёрный список», «Сайты»), кто видит данные, контакты, секретные чаты, автоудаление.
+ */
 @Composable
 fun PrivacyScreen(
     viewModel: SettingsDetailsViewModel,
     appLock: AppLock,
+    settings: SettingsRepository,
+    contentPadding: PaddingValues,
+    onNavigate: (SettingsPage) -> Unit,
+) {
+    CompositionLocalProvider(LocalExpressiveSettings provides true) {
+        PrivacyContent(viewModel, settings, contentPadding, onNavigate)
+    }
+}
+
+@Composable
+private fun PrivacyContent(
+    viewModel: SettingsDetailsViewModel,
     settings: SettingsRepository,
     contentPadding: PaddingValues,
     onNavigate: (SettingsPage) -> Unit,
@@ -83,11 +118,17 @@ fun PrivacyScreen(
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     SettingsPageColumn(contentPadding) {
-        SectionLabel("Безопасность")
+        // --- Вход и пароли ---
+        ExpressiveSectionHeader("Вход и пароли")
         SettingGroup {
             item {
                 SettingRow(
                     "Облачный пароль",
+                    subtitle = when (sec.hasPassword) {
+                        true -> "Включена двухэтапная проверка"
+                        false -> "Рекомендуем включить: защитит вход с нового устройства"
+                        null -> null
+                    },
                     icon = Icons.Filled.VerifiedUser,
                     value = onOff(sec.hasPassword),
                     onClick = { dialog = PrivacyDialog.Password },
@@ -95,10 +136,10 @@ fun PrivacyScreen(
             }
             item {
                 SettingRow(
-                    "Автоудаление сообщений",
-                    icon = Icons.Filled.Timer,
-                    value = sec.autoDeleteSeconds?.let(::autoDeleteLabel) ?: "…",
-                    onClick = { dialog = PrivacyDialog.AutoDelete },
+                    "Почта для входа",
+                    subtitle = sec.loginEmail?.ifEmpty { "Не задана" } ?: "…",
+                    icon = Icons.Filled.Email,
+                    onClick = { dialog = PrivacyDialog.Email },
                 )
             }
             item {
@@ -109,82 +150,62 @@ fun PrivacyScreen(
                     onClick = { toast(tr("Добавление ключей доступа пока не поддерживается")) },
                 )
             }
-            item {
-                SettingRow(
-                    "Почта для входа",
-                    icon = Icons.Filled.Email,
-                    value = sec.loginEmail?.ifEmpty { "Не задана" } ?: "…",
-                    onClick = { dialog = PrivacyDialog.Email },
-                )
-            }
-            item {
-                SettingRow(
-                    "Чёрный список",
-                    icon = Icons.Filled.Block,
-                    value = sec.blocked?.toString() ?: "…",
-                    onClick = { onNavigate(SettingsPage.Blocked) },
-                )
-            }
-            item {
-                SettingRow(
-                    "Устройства",
-                    icon = Icons.Filled.Laptop,
-                    value = state.sessions?.size?.toString() ?: "…",
-                    onClick = { onNavigate(SettingsPage.Devices) },
-                )
-            }
         }
-        SettingsFootnote("Просмотреть список устройств, на которых Ваш аккаунт авторизован в приложении Telegram.")
 
-        SectionLabel("Конфиденциальность")
+        // --- Доступ и устройства: быстрые плитки ---
+        ExpressiveSectionHeader("Доступ и устройства")
+        HubTileGrid(
+            listOf(
+                HubTile(
+                    title = "Устройства",
+                    subtitle = "Активные сеансы",
+                    icon = Icons.Filled.Laptop,
+                    polygon = MaterialShapes.Cookie9Sided,
+                    onClick = { onNavigate(SettingsPage.Devices) },
+                    status = state.sessions?.size?.toString(),
+                ),
+                HubTile(
+                    title = "Чёрный список",
+                    subtitle = "Заблокированные пользователи",
+                    icon = Icons.Filled.Block,
+                    polygon = MaterialShapes.Clover4Leaf,
+                    onClick = { onNavigate(SettingsPage.Blocked) },
+                    status = sec.blocked?.toString(),
+                ),
+                HubTile(
+                    title = "Авторизованные сайты",
+                    subtitle = "Сайты, где Вы вошли через Telegram",
+                    icon = Icons.Filled.Public,
+                    polygon = MaterialShapes.SoftBurst,
+                    onClick = { onNavigate(SettingsPage.Websites) },
+                ),
+            ),
+        )
+
+        // --- Кто видит мои данные ---
+        ExpressiveSectionHeader("Конфиденциальность")
         SettingGroup {
             PrivacyKey.entries.forEach { key ->
-                item { PrivacyRow(key, state.privacyDetail[key]) { editing = key } }
+                item {
+                    val trailing: (@Composable () -> Unit)? = if (key.premium) {
+                        { PremiumStar() }
+                    } else {
+                        null
+                    }
+                    SettingRow(
+                        key.title,
+                        subtitle = state.privacyDetail[key]?.valueLabel() ?: "…",
+                        icon = key.icon(),
+                        trailing = trailing,
+                        onClick = { editing = key },
+                    )
+                }
             }
         }
+        SettingsFootnote("Нажмите на пункт, чтобы выбрать, кто это видит, и настроить исключения.")
 
-        SectionLabel("Удалить мой аккаунт")
-        SettingGroup {
-            item {
-                SettingRow(
-                    "Если я не захожу",
-                    value = sec.ttlDays?.let { monthsLabel(it) } ?: "…",
-                    onClick = { dialog = PrivacyDialog.Ttl },
-                )
-            }
-        }
-        SettingsFootnote("Если Вы ни разу не заглянете в Telegram за это время, аккаунт будет удалён вместе со всеми сообщениями и контактами.")
-
-        SectionLabel("Боты и сайты")
-        SettingGroup {
-            item { SettingRow("Удалить данные о платежах и доставке", onClick = { dialog = PrivacyDialog.PaymentData }) }
-            item { SettingRow("Авторизованные сайты", onClick = { onNavigate(SettingsPage.Websites) }) }
-        }
-        SettingsFootnote("Сайты, где Вы авторизовались через Telegram.")
-
-        SectionLabel("Контакты")
-        SettingGroup {
-            item { SettingRow("Удалить импортированные контакты", onClick = { dialog = PrivacyDialog.ImportedContacts }) }
-            item {
-                SwitchRow("Синхронизировать контакты", prefs.syncContacts, { v ->
-                    settings.updatePrivacyPrefs { it.copy(syncContacts = v) }
-                })
-            }
-            item { SwitchRow("Подсказка людей при поиске", sec.topChats ?: true, viewModel::setTopChats) }
-        }
-        SettingsFootnote("Показывать пользователей, которым Вы часто пишете, вверху в разделе поиска.")
-
-        SectionLabel("Секретные чаты")
-        SettingGroup {
-            item { SettingRow("Предпросмотр карты", value = prefs.mapPreview.label, onClick = { dialog = PrivacyDialog.MapPreview }) }
-            item {
-                SwitchRow("Предпросмотр ссылок", prefs.linkPreview, { v ->
-                    settings.updatePrivacyPrefs { it.copy(linkPreview = v) }
-                })
-            }
-        }
-
-        SectionLabel("Мои номер и юзернейм")
+        // --- Мои номер и юзернейм ---
+        ExpressiveSectionHeader("Мои номер и юзернейм")
         SettingGroup {
             item {
                 SwitchRow(
@@ -192,6 +213,7 @@ fun PrivacyScreen(
                     prefs.hideOwnContacts,
                     { v -> settings.updatePrivacyPrefs { it.copy(hideOwnContacts = v) } },
                     subtitle = "В настройках, списке аккаунтов и своём профиле",
+                    icon = Icons.Filled.VisibilityOff,
                 )
             }
             item {
@@ -200,15 +222,102 @@ fun PrivacyScreen(
                     prefs.hideOwnContactsOnRecord,
                     { v -> settings.updatePrivacyPrefs { it.copy(hideOwnContactsOnRecord = v) } },
                     subtitle = "Пока идёт запись или трансляция экрана",
+                    icon = Icons.Filled.Visibility,
                 )
             }
         }
         SettingsFootnote("Скрывается только в этом клиенте, на сервере ничего не меняется.")
+
+        // --- Контакты ---
+        ExpressiveSectionHeader("Контакты")
+        SettingGroup {
+            item {
+                SwitchRow(
+                    "Синхронизировать контакты",
+                    prefs.syncContacts,
+                    { v -> settings.updatePrivacyPrefs { it.copy(syncContacts = v) } },
+                    icon = Icons.Filled.Sync,
+                )
+            }
+            item {
+                SwitchRow(
+                    "Подсказка людей при поиске",
+                    sec.topChats ?: true,
+                    viewModel::setTopChats,
+                    subtitle = "Показывать пользователей, которым Вы часто пишете, вверху в разделе поиска.",
+                    icon = Icons.Filled.Search,
+                )
+            }
+            item {
+                SettingRow(
+                    "Удалить импортированные контакты",
+                    icon = Icons.Filled.Contacts,
+                    onClick = { dialog = PrivacyDialog.ImportedContacts },
+                )
+            }
+        }
+
+        // --- Секретные чаты ---
+        ExpressiveSectionHeader("Секретные чаты")
+        SettingGroup {
+            item {
+                SettingRow(
+                    "Предпросмотр карты",
+                    icon = Icons.Filled.Map,
+                    value = prefs.mapPreview.label,
+                    onClick = { dialog = PrivacyDialog.MapPreview },
+                )
+            }
+            item {
+                SwitchRow(
+                    "Предпросмотр ссылок",
+                    prefs.linkPreview,
+                    { v -> settings.updatePrivacyPrefs { it.copy(linkPreview = v) } },
+                    icon = Icons.Filled.Link,
+                )
+            }
+        }
+
+        // --- Автоудаление ---
+        ExpressiveSectionHeader("Автоудаление")
+        SettingGroup {
+            item {
+                SettingRow(
+                    "Автоудаление сообщений",
+                    icon = Icons.Filled.Timer,
+                    value = sec.autoDeleteSeconds?.let(::autoDeleteLabel) ?: "…",
+                    onClick = { dialog = PrivacyDialog.AutoDelete },
+                )
+            }
+            item {
+                SettingRow(
+                    "Если я не захожу",
+                    subtitle = "Удалить мой аккаунт",
+                    icon = Icons.AutoMirrored.Filled.Logout,
+                    value = sec.ttlDays?.let { monthsLabel(it) } ?: "…",
+                    onClick = { dialog = PrivacyDialog.Ttl },
+                )
+            }
+        }
+        SettingsFootnote("Если Вы ни разу не заглянете в Telegram за это время, аккаунт будет удалён вместе со всеми сообщениями и контактами.")
+
+        // --- Боты и сайты ---
+        ExpressiveSectionHeader("Боты и сайты")
+        SettingGroup {
+            item {
+                SettingRow(
+                    "Удалить данные о платежах и доставке",
+                    icon = Icons.Filled.Delete,
+                    onClick = { dialog = PrivacyDialog.PaymentData },
+                )
+            }
+        }
     }
 
     when (dialog) {
         PrivacyDialog.Password -> if (sec.hasPassword == true) {
-            EditDialog(
+            ExpressiveEditDialog(
+                icon = Icons.Filled.VerifiedUser,
                 title = "Облачный пароль",
                 labels = listOf("Текущий пароль", "Новый пароль (пусто — отключить)", "Подсказка"),
                 initial = listOf("", "", ""),
@@ -220,7 +329,8 @@ fun PrivacyScreen(
                 onDismiss = { dialog = null },
             )
         } else {
-            EditDialog(
+            ExpressiveEditDialog(
+                icon = Icons.Filled.VerifiedUser,
                 title = "Установить пароль",
                 labels = listOf("Пароль", "Подсказка"),
                 initial = listOf("", ""),
@@ -232,7 +342,8 @@ fun PrivacyScreen(
                 onDismiss = { dialog = null },
             )
         }
-        PrivacyDialog.AutoDelete -> ChoiceDialog(
+        PrivacyDialog.AutoDelete -> ExpressiveChoiceSheet(
+            icon = Icons.Filled.Timer,
             title = "Автоудаление сообщений",
             options = AutoDeleteOptions,
             selected = sec.autoDeleteSeconds,
@@ -243,7 +354,8 @@ fun PrivacyScreen(
             },
             onDismiss = { dialog = null },
         )
-        PrivacyDialog.Email -> EditDialog(
+        PrivacyDialog.Email -> ExpressiveEditDialog(
+            icon = Icons.Filled.Email,
             title = "Почта для входа",
             labels = listOf("Новый адрес"),
             initial = listOf(""),
@@ -253,8 +365,10 @@ fun PrivacyScreen(
             },
             onDismiss = { dialog = null },
         )
-        PrivacyDialog.Ttl -> ChoiceDialog(
+        PrivacyDialog.Ttl -> ExpressiveChoiceSheet(
+            icon = Icons.AutoMirrored.Filled.Logout,
             title = "Если я не захожу",
+            subtitle = "Удалить мой аккаунт",
             options = TtlOptionsDays,
             selected = sec.ttlDays,
             label = ::monthsLabel,
@@ -264,7 +378,8 @@ fun PrivacyScreen(
             },
             onDismiss = { dialog = null },
         )
-        PrivacyDialog.PaymentData -> ConfirmDialog(
+        PrivacyDialog.PaymentData -> ExpressiveConfirmDialog(
+            icon = Icons.Filled.Delete,
             title = "Данные о платежах",
             text = "Сохранённые данные доставки и платёжная информация будут удалены.",
             confirmLabel = "Удалить",
@@ -274,7 +389,8 @@ fun PrivacyScreen(
             },
             onDismiss = { dialog = null },
         )
-        PrivacyDialog.ImportedContacts -> ConfirmDialog(
+        PrivacyDialog.ImportedContacts -> ExpressiveConfirmDialog(
+            icon = Icons.Filled.Contacts,
             title = "Импортированные контакты",
             text = "Контакты, загруженные в Telegram с устройства, будут удалены с серверов.",
             confirmLabel = "Удалить",
@@ -284,7 +400,8 @@ fun PrivacyScreen(
             },
             onDismiss = { dialog = null },
         )
-        PrivacyDialog.MapPreview -> ChoiceDialog(
+        PrivacyDialog.MapPreview -> ExpressiveChoiceSheet(
+            icon = Icons.Filled.Map,
             title = "Предпросмотр карты",
             options = MapPreview.entries,
             selected = prefs.mapPreview,
@@ -299,7 +416,8 @@ fun PrivacyScreen(
     }
 
     if (state.emailCodeSent) {
-        EditDialog(
+        ExpressiveEditDialog(
+            icon = Icons.Filled.Email,
             title = "Код подтверждения",
             labels = listOf("Код из письма"),
             initial = listOf(""),
@@ -309,8 +427,10 @@ fun PrivacyScreen(
     }
 
     editing?.let { key ->
-        ChoiceDialog(
+        ExpressiveChoiceSheet(
+            icon = key.icon(),
             title = key.title,
+            subtitle = "Кто может это видеть",
             options = PrivacyLevel.entries,
             selected = state.privacy[key],
             label = { it.label },
@@ -323,29 +443,30 @@ fun PrivacyScreen(
     }
 }
 
-/** Строка приватности без иконки: название (для Premium со звездой) и значение справа. */
 @Composable
-private fun PrivacyRow(key: PrivacyKey, detail: PrivacyDetail?, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(key.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-        if (key.premium) {
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.Filled.Star, contentDescription = "Premium", tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
-        }
-        Spacer(Modifier.weight(1f))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            detail?.valueLabel() ?: "…",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
+private fun PremiumStar() {
+    Icon(
+        Icons.Filled.Star,
+        contentDescription = "Premium",
+        tint = MaterialTheme.colorScheme.tertiary,
+        modifier = Modifier.size(20.dp),
+    )
+}
+
+/** Иконка пункта приватности. */
+private fun PrivacyKey.icon(): ImageVector = when (this) {
+    PrivacyKey.PhoneNumber -> Icons.Filled.Phone
+    PrivacyKey.LastSeen -> Icons.Filled.Schedule
+    PrivacyKey.ProfilePhoto -> Icons.Filled.AccountCircle
+    PrivacyKey.Forwards -> Icons.Filled.Share
+    PrivacyKey.Calls -> Icons.Filled.Call
+    PrivacyKey.VoiceMessages -> Icons.Filled.Mic
+    PrivacyKey.Messages -> Icons.Filled.Forum
+    PrivacyKey.Birthdate -> Icons.Filled.Cake
+    PrivacyKey.Gifts -> Icons.Filled.CardGiftcard
+    PrivacyKey.Bio -> Icons.Filled.Info
+    PrivacyKey.SavedMusic -> Icons.Filled.MusicNote
+    PrivacyKey.Invites -> Icons.Filled.GroupAdd
 }
 
 /** «Никто (+25)»: общее правило и число исключений (разрешить «+», запретить «−»). */
@@ -354,7 +475,8 @@ private fun PrivacyDetail.valueLabel(): String {
         if (allowCount > 0) add("+$allowCount")
         if (restrictCount > 0) add("-$restrictCount")
     }
-    return if (parts.isEmpty()) level.label else "${level.label} (${parts.joinToString(" ")})"
+    val base = tr(level.label)
+    return if (parts.isEmpty()) base else "$base (${parts.joinToString(" ")})"
 }
 
 private fun onOff(value: Boolean?): String = when (value) {

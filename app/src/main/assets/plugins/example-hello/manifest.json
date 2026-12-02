@@ -1,10 +1,10 @@
 {
   "id": "com.yougram.example.hello",
   "name": "Hello World",
-  "version": "2.3.0",
-  "api": "2.3",
+  "version": "2.4.0",
+  "api": "2.4",
   "author": "Yougram Example",
-  "description": "Встроенный пример C++ плагина (SDK 2.3): команда /ping отвечает текстом из настроек.",
+  "description": "Встроенный пример C++ плагина (SDK 2.4): команда /ping отвечает текстом из настроек.",
   "entry": "libyg_example_hello.so",
   "icon": "icon.png",
   "bundled": true,

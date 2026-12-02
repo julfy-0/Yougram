@@ -110,6 +110,9 @@ class ChatListViewModel(private val repository: ChatRepository) : ViewModel() {
         }
     }
 
+    /** Чат показан в списке: добирает его последнее сообщение, если оно ещё не пришло. */
+    fun chatShown(chatId: Long) = repository.chatShown(chatId)
+
     /** Подгружает следующую порцию текущего списка чатов; безопасно вызывать часто. */
     fun loadMore(folder: Int? = _selectedFolder.value) {
         val key = folder?.takeIf { id -> folders.value.any { it.id == id } }

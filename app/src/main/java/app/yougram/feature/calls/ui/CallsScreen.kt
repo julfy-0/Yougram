@@ -2,6 +2,8 @@
 
 package app.yougram.feature.calls.ui
 
+import app.yougram.core.ui.motionBlurVertical
+import app.yougram.core.ui.lazyItemAppear
 import app.yougram.core.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,7 +85,7 @@ fun CallsScreen(
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().motionBlurVertical(),
             state = listState,
             contentPadding = PaddingValues(
                 start = 12.dp,
@@ -105,7 +107,7 @@ fun CallsScreen(
             }
             itemsIndexed(calls, key = { _, c -> c.messageId }) { index, call ->
                 Surface(
-                    modifier = Modifier.fillMaxWidth().animateItem(),
+                    modifier = Modifier.fillMaxWidth().lazyItemAppear(listState, call.messageId).animateItem(),
                     shape = segmentShape(index, calls.size),
                     color = plateColor(PlateArea.Calls),
                 ) {

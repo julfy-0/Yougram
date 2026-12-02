@@ -1,47 +1,84 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.feature.settings.general
 
-import app.yougram.core.i18n.tr
 import android.net.TrafficStats
 import android.os.Process
 import android.text.format.Formatter
 import android.widget.Toast
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import app.yougram.core.i18n.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yougram.core.i18n.Text
+import app.yougram.core.i18n.tr
 import app.yougram.core.settings.SettingsRepository
+import app.yougram.core.ui.component.TextButton
 import app.yougram.feature.auth.ui.ProxyManagerDialog
 import app.yougram.feature.settings.SettingsDetailsViewModel
-import app.yougram.feature.settings.component.ChoiceDialog
-import app.yougram.feature.settings.component.ConfirmDialog
-import app.yougram.feature.settings.component.SectionLabel
+import app.yougram.feature.settings.component.DangerButton
+import app.yougram.feature.settings.component.ExpressiveChoiceSheet
+import app.yougram.feature.settings.component.ExpressiveConfirmDialog
+import app.yougram.feature.settings.component.ExpressiveSectionHeader
+import app.yougram.feature.settings.component.HubSummaryCard
+import app.yougram.feature.settings.component.LocalExpressiveSettings
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SettingsFootnote
 import app.yougram.feature.settings.component.SettingsPageColumn
 import app.yougram.feature.settings.component.SwitchRow
+import app.yougram.feature.settings.component.ToneBadge
+import app.yougram.feature.settings.component.segmentShape
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val CallsSavingOptions = listOf("Никогда", "Только в роуминге", "Всегда")
 
-private enum class DataDialog { ClearCache, ResetAutoDownload, CallsSaving, Proxy, Drafts, StorageWarn, StorageCap }
+private enum class DataDialog { ClearCache, ResetAutoDownload, CallsSaving, Proxy, Drafts, StorageWarn, StorageCap, CacheTtl, Breakdown }
 
 private const val GB = 1L shl 30
 
@@ -63,20 +100,6 @@ private fun appTrafficBytes(): Long {
 }
 
 @Composable
-private fun DangerRow(title: String, onClick: () -> Unit) {
-    Text(
-        title,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Medium,
-        color = MaterialTheme.colorScheme.error,
-    )
-}
-
-@Composable
 fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRepository, contentPadding: PaddingValues) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsState()
@@ -92,154 +115,317 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
     val storage = state.storage
     fun size(bytes: Long) = Formatter.formatFileSize(context, bytes)
 
-    SettingsPageColumn(contentPadding) {
-        SectionLabel("Использование сети и кэша")
-        SettingGroup {
-            item { SettingRow("Использование памяти", icon = Icons.Filled.Storage, value = storage?.let { size(it.filesBytes + it.databaseBytes) } ?: "…") }
-            item { SettingRow("Использование трафика", icon = Icons.Filled.BarChart, value = size(traffic)) }
-            item { SettingRow("Очистить кэш", subtitle = "Файлы можно скачать заново", icon = Icons.Filled.Delete, onClick = { viewModel.loadCacheSizes(); dialog = DataDialog.ClearCache }) }
-        }
+    CompositionLocalProvider(LocalExpressiveSettings provides true) {
+        SettingsPageColumn(contentPadding) {
+            HubSummaryCard(
+                title = storage?.let { size(it.filesBytes + it.databaseBytes) } ?: "…",
+                subtitle = "Занято приложением на устройстве",
+                icon = Icons.Filled.PieChart,
+                polygon = MaterialShapes.Cookie9Sided,
+                chips = if (storage != null) {
+                    listOf(
+                        tr("Файлы · {0}", size(storage.filesBytes)) to true,
+                        tr("База · {0}", size(storage.databaseBytes)) to true,
+                    )
+                } else emptyList(),
+            )
 
-        SectionLabel("Лимиты памяти")
-        SettingGroup {
-            item {
-                SettingRow(
-                    "Предупреждать при занятой памяти",
-                    subtitle = "Покажем уведомление с кнопкой очистки кэша",
-                    value = gbLabel(prefs.storageWarnBytes, "Выкл."),
-                    onClick = { dialog = DataDialog.StorageWarn },
-                )
+            ExpressiveSectionHeader("Использование сети и кэша")
+            SettingGroup {
+                item { SettingRow("Использование памяти", subtitle = "Нажмите, чтобы увидеть, что занимает место", icon = Icons.Filled.Storage, value = storage?.let { size(it.filesBytes + it.databaseBytes) } ?: "…", onClick = { dialog = DataDialog.Breakdown }) }
+                item { SettingRow("Использование трафика", icon = Icons.Filled.BarChart, value = size(traffic)) }
+                item {
+                    SettingRow(
+                        "Сжать базу данных",
+                        subtitle = "Освобождает место, которое база Telegram заняла и не вернула. Выполнится при следующем запуске приложения",
+                        icon = Icons.Filled.Compress,
+                        onClick = {
+                            app.yougram.core.telegram.requestDbCompact(context)
+                            Toast.makeText(context, tr("Перезапустите приложение — база сожмётся при запуске"), Toast.LENGTH_LONG).show()
+                        },
+                    )
+                }
             }
-            item {
-                SettingRow(
-                    "Лимит автозагрузки",
-                    subtitle = "Выше этого объёма ничего не скачивается само",
-                    value = gbLabel(prefs.autoDownloadCapBytes, "Без лимита"),
-                    onClick = { dialog = DataDialog.StorageCap },
-                )
+            DangerButton("Очистить память", Icons.Filled.Delete, onClick = { viewModel.loadCacheSizes(); dialog = DataDialog.ClearCache })
+            SettingsFootnote("Медиа, файлы и переписки на устройстве — всё можно загрузить заново.")
+
+            ExpressiveSectionHeader("Лимиты памяти")
+            SettingGroup {
+                item {
+                    SwitchRow(
+                        "Лёгкая база",
+                        prefs.lightDatabase,
+                        { v -> settings.updateDataPrefs { it.copy(lightDatabase = v) } },
+                        subtitle = "Не хранить сообщения на устройстве: база почти не растёт, история грузится с сервера. Нужен перезапуск",
+                    )
+                }
+                item {
+                    SettingRow(
+                        "Автоочистка кэша",
+                        subtitle = "Удалять файлы, которые давно не открывали. Срабатывает при запуске приложения",
+                        icon = Icons.Filled.Timer,
+                        value = if (prefs.cacheTtlDays <= 0) "Выкл." else tr("{0} дн.", prefs.cacheTtlDays),
+                        onClick = { dialog = DataDialog.CacheTtl },
+                    )
+                }
+                item {
+                    SettingRow(
+                        "Предупреждать при занятой памяти",
+                        subtitle = "Покажем уведомление с кнопкой очистки кэша",
+                        icon = Icons.Filled.Warning,
+                        value = gbLabel(prefs.storageWarnBytes, "Выкл."),
+                        onClick = { dialog = DataDialog.StorageWarn },
+                    )
+                }
+                item {
+                    SettingRow(
+                        "Лимит автозагрузки",
+                        subtitle = "Выше этого объёма ничего не скачивается само",
+                        icon = Icons.Filled.CloudDownload,
+                        value = gbLabel(prefs.autoDownloadCapBytes, "Без лимита"),
+                        onClick = { dialog = DataDialog.StorageCap },
+                    )
+                }
             }
-        }
-        SettingsFootnote("Считается вся память приложения: скачанные файлы и база. Фото, видео и файлы выше лимита по-прежнему можно скачать вручную — нажатием на сообщение. Превью, стикеры и аватарки загружаются всегда, они маленькие.")
+            SettingsFootnote("Считается вся память приложения: скачанные файлы и база. Фото, видео и файлы выше лимита по-прежнему можно скачать вручную — нажатием на сообщение. Превью, стикеры и аватарки загружаются всегда, они маленькие.")
 
-        SectionLabel("Автозагрузка медиа")
-        SettingGroup {
-            item { SwitchRow("Через мобильную сеть", prefs.autoMobile, { v -> settings.updateDataPrefs { it.copy(autoMobile = v) } }, subtitle = "Фото, Видео (10 MB), Файлы (1 MB)") }
-            item { SwitchRow("Через сети Wi-Fi", prefs.autoWifi, { v -> settings.updateDataPrefs { it.copy(autoWifi = v) } }, subtitle = "Фото, Видео (15 MB), Файлы (3 MB)") }
-            item { SwitchRow("В роуминге", prefs.autoRoaming, { v -> settings.updateDataPrefs { it.copy(autoRoaming = v) } }, subtitle = "Фото") }
-            item { DangerRow("Сбросить настройки") { dialog = DataDialog.ResetAutoDownload } }
-        }
-
-        SectionLabel("Сохранять в галерее")
-        SettingGroup {
-            item { SwitchRow("Личные чаты", prefs.saveToGalleryPrivate, { v -> settings.updateDataPrefs { it.copy(saveToGalleryPrivate = v) } }, subtitle = yesNo(prefs.saveToGalleryPrivate)) }
-            item { SwitchRow("Группы", prefs.saveToGalleryGroups, { v -> settings.updateDataPrefs { it.copy(saveToGalleryGroups = v) } }, subtitle = yesNo(prefs.saveToGalleryGroups)) }
-            item { SwitchRow("Каналы", prefs.saveToGalleryChannels, { v -> settings.updateDataPrefs { it.copy(saveToGalleryChannels = v) } }, subtitle = yesNo(prefs.saveToGalleryChannels)) }
-        }
-
-        SectionLabel("Стриминг")
-        SettingGroup {
-            item { SwitchRow("Стриминг аудиофайлов и видео", prefs.streamMedia, { v -> settings.updateDataPrefs { it.copy(streamMedia = v) } }) }
-            item { SwitchRow("Stream MKV Videos β", prefs.streamMkv, { v -> settings.updateDataPrefs { it.copy(streamMkv = v) } }) }
-            item { SwitchRow("Stream ALL Videos β", prefs.streamAll, { v -> settings.updateDataPrefs { it.copy(streamAll = v) } }) }
-        }
-        SettingsFootnote("Когда это возможно, приложение будет воспроизводить видеозаписи и музыку, не дожидаясь завершения загрузки.")
-
-        SectionLabel("Звонки")
-        SettingGroup {
-            item {
-                SettingRow(
-                    "Экономия трафика",
-                    value = CallsSavingOptions.getOrElse(prefs.callsDataSaving) { CallsSavingOptions[1] },
-                    onClick = { dialog = DataDialog.CallsSaving },
-                )
+            ExpressiveSectionHeader("Автозагрузка медиа")
+            SettingGroup {
+                item { SwitchRow("Через мобильную сеть", prefs.autoMobile, { v -> settings.updateDataPrefs { it.copy(autoMobile = v) } }, subtitle = "Фото, Видео (10 MB), Файлы (1 MB)") }
+                item { SwitchRow("Через сети Wi-Fi", prefs.autoWifi, { v -> settings.updateDataPrefs { it.copy(autoWifi = v) } }, subtitle = "Фото, Видео (15 MB), Файлы (3 MB)") }
+                item { SwitchRow("В роуминге", prefs.autoRoaming, { v -> settings.updateDataPrefs { it.copy(autoRoaming = v) } }, subtitle = "Фото") }
+                item { SettingRow("Сбросить настройки", subtitle = "Вернуть значения по умолчанию", icon = Icons.Filled.Restore, onClick = { dialog = DataDialog.ResetAutoDownload }) }
             }
+
+            ExpressiveSectionHeader("Сохранять в галерее")
+            SettingGroup {
+                item { SwitchRow("Личные чаты", prefs.saveToGalleryPrivate, { v -> settings.updateDataPrefs { it.copy(saveToGalleryPrivate = v) } }, subtitle = yesNo(prefs.saveToGalleryPrivate), icon = Icons.Filled.Person) }
+                item { SwitchRow("Группы", prefs.saveToGalleryGroups, { v -> settings.updateDataPrefs { it.copy(saveToGalleryGroups = v) } }, subtitle = yesNo(prefs.saveToGalleryGroups), icon = Icons.Filled.Groups) }
+                item { SwitchRow("Каналы", prefs.saveToGalleryChannels, { v -> settings.updateDataPrefs { it.copy(saveToGalleryChannels = v) } }, subtitle = yesNo(prefs.saveToGalleryChannels), icon = Icons.Filled.Campaign) }
+            }
+
+            ExpressiveSectionHeader("Стриминг")
+            SettingGroup {
+                item { SwitchRow("Стриминг аудиофайлов и видео", prefs.streamMedia, { v -> settings.updateDataPrefs { it.copy(streamMedia = v) } }, icon = Icons.Filled.PlayCircle) }
+                item { SwitchRow("Stream MKV Videos β", prefs.streamMkv, { v -> settings.updateDataPrefs { it.copy(streamMkv = v) } }) }
+                item { SwitchRow("Stream ALL Videos β", prefs.streamAll, { v -> settings.updateDataPrefs { it.copy(streamAll = v) } }) }
+            }
+            SettingsFootnote("Когда это возможно, приложение будет воспроизводить видеозаписи и музыку, не дожидаясь завершения загрузки.")
+
+            ExpressiveSectionHeader("Звонки")
+            SettingGroup {
+                item {
+                    SettingRow(
+                        "Экономия трафика",
+                        icon = Icons.Filled.Call,
+                        value = CallsSavingOptions.getOrElse(prefs.callsDataSaving) { CallsSavingOptions[1] },
+                        onClick = { dialog = DataDialog.CallsSaving },
+                    )
+                }
+            }
+
+            ExpressiveSectionHeader("Прокси")
+            SettingGroup {
+                item {
+                    SettingRow(
+                        "Прокси-серверы",
+                        icon = Icons.Filled.VpnKey,
+                        value = proxies.firstOrNull { it.id == activeProxyId }?.title
+                            ?: if (proxies.isEmpty()) null else tr("Выключен · сохранено: {0}", proxies.size),
+                        onClick = { dialog = DataDialog.Proxy },
+                    )
+                }
+            }
+
+            DangerButton("Удалить черновики", Icons.Filled.Delete, onClick = { dialog = DataDialog.Drafts })
         }
 
-        SectionLabel("Прокси")
-        SettingGroup {
-            item {
-                SettingRow(
-                    "Прокси-серверы",
-                    value = proxies.firstOrNull { it.id == activeProxyId }?.title
-                        ?: if (proxies.isEmpty()) null else tr("Выключен · сохранено: {0}", proxies.size),
-                    onClick = { dialog = DataDialog.Proxy },
-                )
-            }
-            item { SettingRow("Удалить черновики", onClick = { dialog = DataDialog.Drafts }) }
+        when (dialog) {
+            DataDialog.ClearCache -> ClearCacheDialog(
+                sizes = state.cacheSizes,
+                formatSize = { size(it) },
+                chatsBytes = storage?.databaseBytes,
+                onConfirm = { categories, chats ->
+                    viewModel.clearCache(categories, andChats = chats)
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            DataDialog.StorageWarn -> ExpressiveChoiceSheet(
+                icon = Icons.Filled.Warning,
+                title = "Предупреждать при",
+                options = WarnOptions,
+                selected = prefs.storageWarnBytes,
+                label = { gbLabel(it, "Не предупреждать") },
+                onSelect = { v ->
+                    settings.updateDataPrefs { it.copy(storageWarnBytes = v) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            DataDialog.Breakdown -> StorageBreakdownDialog(::size) { dialog = null }
+            DataDialog.CacheTtl -> ExpressiveChoiceSheet(
+                icon = Icons.Filled.Timer,
+                title = "Автоочистка кэша",
+                options = listOf(0, 3, 7, 30),
+                selected = prefs.cacheTtlDays,
+                label = { if (it <= 0) "Выключена" else tr("Старше {0} дн.", it) },
+                onSelect = { v ->
+                    settings.updateDataPrefs { it.copy(cacheTtlDays = v) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            DataDialog.StorageCap -> ExpressiveChoiceSheet(
+                icon = Icons.Filled.CloudDownload,
+                title = "Лимит автозагрузки",
+                options = CapOptions,
+                selected = prefs.autoDownloadCapBytes,
+                label = { gbLabel(it, "Без лимита") },
+                onSelect = { v ->
+                    settings.updateDataPrefs { it.copy(autoDownloadCapBytes = v) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            DataDialog.CallsSaving -> ExpressiveChoiceSheet(
+                icon = Icons.Filled.Call,
+                title = "Экономия трафика",
+                options = CallsSavingOptions.indices.toList(),
+                selected = prefs.callsDataSaving,
+                label = { CallsSavingOptions[it] },
+                onSelect = { v ->
+                    settings.updateDataPrefs { it.copy(callsDataSaving = v) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            DataDialog.ResetAutoDownload -> ExpressiveConfirmDialog(
+                icon = Icons.Filled.Restore,
+                title = "Сбросить настройки?",
+                text = "Параметры автозагрузки медиа вернутся к значениям по умолчанию.",
+                confirmLabel = "Сбросить",
+                destructive = false,
+                onConfirm = {
+                    settings.updateDataPrefs { it.copy(autoMobile = true, autoWifi = true, autoRoaming = true, storageWarnBytes = 5L shl 30, autoDownloadCapBytes = 10L shl 30) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            DataDialog.Proxy -> ProxyManagerDialog(
+                proxies = proxies,
+                activeId = activeProxyId,
+                onSelect = settings::selectProxy,
+                onSave = settings::saveProxy,
+                onDelete = settings::deleteProxy,
+                onDismiss = { dialog = null },
+            )
+            DataDialog.Drafts -> ExpressiveConfirmDialog(
+                icon = Icons.Filled.Delete,
+                title = "Удалить черновики?",
+                text = "Все несохранённые черновики сообщений будут удалены.",
+                confirmLabel = "Удалить",
+                onConfirm = {
+                    Toast.makeText(context, tr("Удаление черновиков появится после интеграции с TDLib"), Toast.LENGTH_SHORT).show()
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            null -> Unit
         }
     }
+}
 
-    when (dialog) {
-        DataDialog.ClearCache -> ClearCacheDialog(
-            sizes = state.cacheSizes,
-            formatSize = { size(it) },
-            onConfirm = { categories ->
-                viewModel.clearCache(categories)
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
-        DataDialog.StorageWarn -> ChoiceDialog(
-            title = "Предупреждать при",
-            options = WarnOptions,
-            selected = prefs.storageWarnBytes,
-            label = { gbLabel(it, "Не предупреждать") },
-            onSelect = { v ->
-                settings.updateDataPrefs { it.copy(storageWarnBytes = v) }
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
-        DataDialog.StorageCap -> ChoiceDialog(
-            title = "Лимит автозагрузки",
-            options = CapOptions,
-            selected = prefs.autoDownloadCapBytes,
-            label = { gbLabel(it, "Без лимита") },
-            onSelect = { v ->
-                settings.updateDataPrefs { it.copy(autoDownloadCapBytes = v) }
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
-        DataDialog.ResetAutoDownload -> ConfirmDialog(
-            title = "Сбросить настройки?",
-            text = "Параметры автозагрузки медиа вернутся к значениям по умолчанию.",
-            confirmLabel = "Сбросить",
-            onConfirm = {
-                settings.updateDataPrefs { it.copy(autoMobile = true, autoWifi = true, autoRoaming = true, storageWarnBytes = 5L shl 30, autoDownloadCapBytes = 10L shl 30) }
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
-        DataDialog.CallsSaving -> ChoiceDialog(
-            title = "Экономия трафика",
-            options = CallsSavingOptions.indices.toList(),
-            selected = prefs.callsDataSaving,
-            label = { CallsSavingOptions[it] },
-            onSelect = { v ->
-                settings.updateDataPrefs { it.copy(callsDataSaving = v) }
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
-        DataDialog.Proxy -> ProxyManagerDialog(
-            proxies = proxies,
-            activeId = activeProxyId,
-            onSelect = settings::selectProxy,
-            onSave = settings::saveProxy,
-            onDelete = settings::deleteProxy,
-            onDismiss = { dialog = null },
-        )
-        DataDialog.Drafts -> ConfirmDialog(
-            title = "Удалить черновики?",
-            text = "Все несохранённые черновики сообщений будут удалены.",
-            confirmLabel = "Удалить",
-            onConfirm = {
-                Toast.makeText(context, tr("Удаление черновиков появится после интеграции с TDLib"), Toast.LENGTH_SHORT).show()
-                dialog = null
-            },
-            onDismiss = { dialog = null },
-        )
-        null -> Unit
+/** Разбивка памяти приложения по папкам: помогает понять, что именно занимает место. */
+@Composable
+private fun StorageBreakdownDialog(formatSize: (Long) -> String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val rows by produceState<List<Pair<String, Long>>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            fun walk(f: java.io.File): Long =
+                if (f.isFile) f.length() else f.listFiles().orEmpty().sumOf { walk(it) }
+            val out = mutableListOf<Pair<String, Long>>()
+            fun add(label: String, f: java.io.File?) {
+                if (f != null && f.exists()) out += label to walk(f)
+            }
+            // Внутренняя память: база Telegram, модель ИИ, настройки.
+            context.filesDir.listFiles().orEmpty().forEach { f ->
+                // Папку аккаунта TDLib раскладываем по файлам (db.sqlite, журнал, binlog): видно, что именно растёт.
+                val kids = if (f.isDirectory && (f.name == "tdlib" || f.name.startsWith("account_"))) f.listFiles().orEmpty() else emptyArray()
+                if (kids.isEmpty()) add("Внутренняя: ${f.name}", f)
+                else kids.forEach { add("Внутренняя: ${f.name}/${it.name}", it) }
+            }
+            add("Кэш приложения", context.cacheDir)
+            add("Кэш кода", context.codeCacheDir)
+            // Файлы на «внешней» части памяти приложения; папки аккаунтов раскладываем по типам.
+            context.getExternalFilesDir(null)?.listFiles().orEmpty().forEach { dir ->
+                if (dir.isDirectory && dir.name.endsWith("_files")) {
+                    dir.listFiles().orEmpty().forEach { add("Файлы: ${it.name}", it) }
+                } else add("Файлы: ${dir.name}", dir)
+            }
+            out.filter { it.second > 0 }.sortedByDescending { it.second }.take(14)
+        }
     }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(32.dp),
+        icon = {
+            ToneBadge(
+                polygon = MaterialShapes.Cookie9Sided,
+                icon = Icons.Filled.Storage,
+                container = scheme.primaryContainer,
+                content = scheme.onPrimaryContainer,
+                size = 64.dp,
+                iconSize = 30.dp,
+            )
+        },
+        title = { Text("Что занимает место", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+        text = {
+            val list = rows
+            if (list == null) {
+                Text("Считаем…", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            } else if (list.isEmpty()) {
+                Text("Данных нет", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+            } else {
+                val max = list.maxOf { it.second }.coerceAtLeast(1L).toFloat()
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    list.forEachIndexed { index, (name, bytes) ->
+                        Surface(
+                            shape = segmentShape(index, list.size),
+                            color = scheme.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        name,
+                                        Modifier.weight(1f).padding(end = 12.dp),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Surface(shape = CircleShape, color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer) {
+                                        Text(
+                                            formatSize(bytes),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                    }
+                                }
+                                LinearProgressIndicator(
+                                    progress = { bytes / max },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+    )
 }

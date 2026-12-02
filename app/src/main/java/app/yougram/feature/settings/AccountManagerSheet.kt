@@ -2,6 +2,7 @@
 
 package app.yougram.feature.settings
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -147,7 +148,7 @@ fun AccountManagerContent(
         LazyColumn(
             // Расстояние между плитками сегментированного списка в Expressive — 2 dp.
             verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.heightIn(max = 360.dp),
+            modifier = Modifier.heightIn(max = 360.dp).motionBlurVertical(),
         ) {
             itemsIndexed(accounts, key = { _, acc -> acc.id }) { index, acc ->
                 val isActive = acc.id == activeId

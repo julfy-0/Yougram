@@ -1,5 +1,6 @@
 package app.yougram.feature.auth.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import androidx.compose.ui.graphics.Color
 import app.yougram.feature.splash.ui.HalloweenEvent
@@ -115,22 +116,30 @@ fun AuthScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .motionBlurVertical().verticalScroll(rememberScrollState())
                     .heightIn(min = minHeight)
                     .padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val halloween = HalloweenEvent.isActive()
+                val winter = !halloween && app.yougram.feature.splash.ui.WinterEvent.isActive()
                 Text(
                     "Yougram",
                     style = MaterialTheme.typography.displaySmallEmphasized,
-                    color = if (halloween) Color(0xFFFF8A1F) else Color.Unspecified,
+                    color = when {
+                        halloween -> Color(0xFFFF8A1F)
+                        winter -> app.yougram.core.ui.theme.WinterAccent
+                        else -> Color.Unspecified
+                    },
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (halloween) "🎃 Happy Halloween! Telegram, настроенный под вас"
-                    else "Telegram, настроенный под вас",
+                    when {
+                        halloween -> "🎃 Happy Halloween! Telegram, настроенный под вас"
+                        winter -> "❄️ С Новым годом! Telegram, настроенный под вас"
+                        else -> "Telegram, настроенный под вас"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,

@@ -1,8 +1,29 @@
 package app.yougram.feature.settings.general
 
+import app.yougram.core.ui.motionBlurHorizontal
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import app.yougram.core.settings.PlateArea
+import app.yougram.core.ui.glass.plateColor
+import app.yougram.feature.settings.component.segmentShape
+import app.yougram.feature.settings.extras.CategoryChip
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,9 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Unarchive
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +56,7 @@ import app.yougram.feature.settings.component.SectionLabel
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SettingsFootnote
+import app.yougram.feature.settings.component.SettingsStatusText
 import app.yougram.feature.settings.component.SettingsPageColumn
 import dev.g000sha256.tdl.TdlClient
 import dev.g000sha256.tdl.dto.ReactionTypeEmoji
@@ -113,9 +133,10 @@ fun StickersScreen(client: TdlClient, contentPadding: PaddingValues) {
                     subtitle = "Ставится на сообщение быстрым действием",
                     belowFullWidth = true,
                     below = {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth().motionBlurHorizontal().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             QuickReactions.forEach { e ->
-                                FilterChip(
+                                CategoryChip(
+                                    title = e,
                                     selected = reaction == e,
                                     onClick = {
                                         reaction = e
@@ -124,7 +145,6 @@ fun StickersScreen(client: TdlClient, contentPadding: PaddingValues) {
                                                 .onFailure(::fail)
                                         }
                                     },
-                                    label = { Text(e) },
                                 )
                             }
                         }
@@ -134,17 +154,17 @@ fun StickersScreen(client: TdlClient, contentPadding: PaddingValues) {
         }
 
         SectionLabel("Наборы стикеров")
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().motionBlurHorizontal().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             StickerTab.entries.forEachIndexed { i, t ->
-                FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(t.title) })
+                CategoryChip(title = t.title, selected = tab == i, onClick = { tab = i })
             }
         }
 
         val list = rows
         if (list == null) {
-            SettingsFootnote("Загрузка…")
+            SettingsStatusText("Загрузка…")
         } else if (list.isEmpty()) {
-            SettingsFootnote(
+            SettingsStatusText(
                 when (current) {
                     StickerTab.Mine -> "Установленных наборов нет."
                     StickerTab.Archived -> "Архив пуст."
@@ -152,39 +172,92 @@ fun StickersScreen(client: TdlClient, contentPadding: PaddingValues) {
                 },
             )
         } else {
-            SettingGroup {
+            // Как в плагинах: больше двух наборов — связанная группа (крупные углы снаружи, малые между
+            // карточками, зазор 2dp); один или два остаются отдельными карточками.
+            val connected = list.size > 2
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (connected) 2.dp else 8.dp)) {
                 list.forEachIndexed { index, s ->
-                    item {
-                        SettingRow(
-                            title = s.title,
-                            subtitle = tr("{0} стикеров", s.count) + if (s.official) " · " + tr("официальный") else "",
-                            trailing = {
-                                Row {
-                                    when (current) {
-                                        StickerTab.Mine -> {
-                                            IconButton(onClick = { move(index, -1) }, enabled = index > 0) { Icon(Icons.Filled.ArrowUpward, tr("Выше")) }
-                                            IconButton(onClick = { move(index, 1) }, enabled = index < list.lastIndex) { Icon(Icons.Filled.ArrowDownward, tr("Ниже")) }
-                                            IconButton(onClick = { change(s.id, installed = true, archived = true) }) { Icon(Icons.Filled.Archive, tr("В архив")) }
-                                            IconButton(onClick = { change(s.id, installed = false, archived = false) }) {
-                                                Icon(Icons.Filled.Delete, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
-                                        StickerTab.Archived -> {
-                                            IconButton(onClick = { change(s.id, installed = true, archived = false) }) { Icon(Icons.Filled.Unarchive, tr("Вернуть")) }
-                                            IconButton(onClick = { change(s.id, installed = false, archived = false) }) {
-                                                Icon(Icons.Filled.Delete, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
-                                            }
-                                        }
-                                        StickerTab.Trending -> IconButton(onClick = { change(s.id, installed = true, archived = false) }) {
-                                            Icon(Icons.Filled.Add, tr("Добавить"))
-                                        }
+                    key(s.id) {
+                        StickerSetCard(
+                            set = s,
+                            shape = if (connected) segmentShape(index, list.size) else CardShape,
+                        ) {
+                            when (current) {
+                                StickerTab.Mine -> {
+                                    IconButton(onClick = { move(index, -1) }, enabled = index > 0) { Icon(Icons.Filled.ArrowUpward, tr("Выше")) }
+                                    IconButton(onClick = { move(index, 1) }, enabled = index < list.lastIndex) { Icon(Icons.Filled.ArrowDownward, tr("Ниже")) }
+                                    IconButton(onClick = { change(s.id, installed = true, archived = true) }) { Icon(Icons.Filled.Archive, tr("В архив")) }
+                                    IconButton(onClick = { change(s.id, installed = false, archived = false) }) {
+                                        Icon(Icons.Filled.DeleteOutline, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
-                            },
-                        )
+                                StickerTab.Archived -> {
+                                    IconButton(onClick = { change(s.id, installed = true, archived = false) }) { Icon(Icons.Filled.Unarchive, tr("Вернуть")) }
+                                    IconButton(onClick = { change(s.id, installed = false, archived = false) }) {
+                                        Icon(Icons.Filled.DeleteOutline, tr("Удалить"), tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                StickerTab.Trending -> FilledTonalButton(onClick = { change(s.id, installed = true, archived = false) }) {
+                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Добавить")
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+private val CardShape = RoundedCornerShape(28.dp)
+
+/** Карточка набора стикеров в стиле карточек плагинов: плитка-иконка, название, чипы и действия внизу. */
+@Composable
+private fun StickerSetCard(
+    set: SetRow,
+    shape: androidx.compose.ui.graphics.Shape,
+    actions: @Composable () -> Unit,
+) {
+    Surface(shape = shape, color = plateColor(PlateArea.Settings), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        set.title.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "S",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
+                    Text(set.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        tr("{0} стикеров", set.count),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (set.official) {
+                    SetChip(tr("официальный"))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Spacer(Modifier.weight(1f))
+                actions()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetChip(text: String) {
+    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Text(text, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
     }
 }

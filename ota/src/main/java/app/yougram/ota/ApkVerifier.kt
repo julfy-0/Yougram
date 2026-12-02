@@ -38,18 +38,6 @@ internal class ApkVerifier(context: Context, private val config: OtaConfig) {
         }
     }
 
-    /** Проверка скачанного ZIP-архива (до распаковки): размер и sha256 самого архива. */
-    fun verifyArchive(file: File, info: UpdateInfo) {
-        if (info.packedSizeBytes > 0) {
-            check(file.length() == info.packedSizeBytes) {
-                config.tr("архив скачался не полностью ({0} из {1} байт)", file.length(), info.packedSizeBytes)
-            }
-        }
-        info.packedSha256?.let { expected ->
-            check(sha256(file).equals(expected, ignoreCase = true)) { config.tr("контрольная сумма не совпала, файл повреждён") }
-        }
-    }
-
     private fun signers(info: PackageInfo): Set<String> {
         val si = info.signingInfo ?: return emptySet()
         val certs = if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory

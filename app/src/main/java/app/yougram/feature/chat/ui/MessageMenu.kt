@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Visibility
@@ -115,6 +116,8 @@ private class MenuAction(
     val icon: ImageVector,
     val label: String,
     val danger: Boolean = false,
+    /** Не закрывать меню после нажатия (пункт открывает вложенное меню). */
+    val keepOpen: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -165,7 +168,10 @@ fun MessageMenu(
     val pluginApi = app.yougram.plugin.LocalPluginApi.current
     val pluginActions = pluginApi?.actions?.collectAsState()?.value.orEmpty().filter { it.where == "message_menu" }
     val hidden = app.yougram.plugin.rememberPluginHiddenSet()
-    val actions = buildList {
+    // Открыто ли вложенное меню плагинов.
+    var pluginsOpen by remember { mutableStateOf(false) }
+    val mergePlugins = pluginActions.size >= 2
+    val mainActions = buildList {
         if (app.yougram.plugin.PluginUi.MENU_REPLY !in hidden) add(MenuAction(Icons.AutoMirrored.Filled.Reply, tr("Ответить")) { onReply() })
         if (onCopy != null) add(MenuAction(Icons.Filled.ContentCopy, tr("Копировать")) { onCopy() })
         if (onCopyLink != null) add(MenuAction(Icons.Filled.Link, tr("Копировать ссылку")) { onCopyLink() })
@@ -184,19 +190,31 @@ fun MessageMenu(
             )
         }
         if (canShadowBan && app.yougram.plugin.PluginUi.MENU_SHADOW_BAN !in hidden) add(MenuAction(Icons.Filled.VisibilityOff, tr("Теневой бан автора")) { onShadowBan() })
-        // Пункты плагинов (register_action, where = message_menu).
-        pluginActions.forEach { a ->
-            add(MenuAction(app.yougram.plugin.PluginUi.icon(a.icon), a.title) { pluginApi?.invokeAction(a, chatId, message.id) })
+        // Пункты плагинов (register_action, where = message_menu): если их несколько — одна кнопка «Плагины»,
+        // по нажатию открывается такое же меню, но только с пунктами плагинов.
+        if (mergePlugins) {
+            add(MenuAction(Icons.Filled.Extension, tr("Плагины"), keepOpen = true) { pluginsOpen = true })
+        } else {
+            pluginActions.forEach { a ->
+                add(MenuAction(app.yougram.plugin.PluginUi.icon(a.icon), a.title) { pluginApi?.invokeAction(a, chatId, message.id) })
+            }
         }
         if (onReport != null && !message.isOutgoing) add(MenuAction(Icons.Filled.Report, tr("Пожаловаться")) { onReport() })
         if (app.yougram.plugin.PluginUi.MENU_DELETE !in hidden) add(MenuAction(Icons.Filled.Delete, tr("Удалить"), danger = true) { onDelete() })
     }
+    val pluginMenuActions = pluginActions.map { a ->
+        MenuAction(app.yougram.plugin.PluginUi.icon(a.icon), a.title) { pluginApi?.invokeAction(a, chatId, message.id) }
+    }
+    val inPlugins = pluginsOpen && mergePlugins
+    val actions = if (inPlugins) pluginMenuActions else mainActions
+    // Назад / тап мимо: из меню плагинов — в основное меню, из основного — закрыть.
+    val dismissOrBack: () -> Unit = { if (inPlugins) pluginsOpen = false else onDismiss() }
 
     // Окно на весь экран: всё, что за ним (чат, панели, шапка), размывается; сообщение рисуется поверх чётко.
     val outgoing = message.isOutgoing
     val bmp = anchor?.bitmap
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissOrBack,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         // В секретных чатах у диалога своё окно: без FLAG_SECURE копия сообщения попала бы в скриншоты.
@@ -218,7 +236,7 @@ fun MessageMenu(
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { origin = it.positionOnScreen() }
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismissOrBack),
             contentAlignment = Alignment.Center,
         ) {
             if (anchor != null && bmp != null) {
@@ -243,7 +261,7 @@ fun MessageMenu(
                 val startPad = if (outgoing) edge else left.coerceAtLeast(edge)
                 val endPad = if (outgoing) (screenW - (left + msgW)).coerceAtLeast(edge) else edge
                 // Где сообщение окажется в итоге; в начале оно стоит на своём старом месте.
-                val finalTop = startTop + pillPx + gap + actionsPx + gap
+                val finalTop = startTop + (if (inPlugins || reactions.isEmpty()) 0 else pillPx + gap) + actionsPx + gap
                 val fromShift = (top - finalTop).toFloat()
                 Column(
                     Modifier
@@ -258,7 +276,7 @@ fun MessageMenu(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
                 ) {
-                    ReactionsPill(reactions, mine, onReact, onDismiss, popIn.onSizeChanged { pillPx = it.height })
+                    if (!inPlugins && reactions.isNotEmpty()) ReactionsPill(reactions, mine, onReact, onDismiss, popIn.onSizeChanged { pillPx = it.height })
                     ActionsList(actions, onDismiss, popIn.onSizeChanged { actionsPx = it.height })
                     // Сообщение «уезжает» с прежнего места под меню.
                     Image(
@@ -272,7 +290,7 @@ fun MessageMenu(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    ReactionsPill(reactions, mine, onReact, onDismiss, popIn)
+                    if (!inPlugins && reactions.isNotEmpty()) ReactionsPill(reactions, mine, onReact, onDismiss, popIn)
                     TimePill(message, isRead, popIn)
                     ActionsList(actions, onDismiss, popIn)
                 }
@@ -353,7 +371,7 @@ private fun ActionsList(actions: List<MenuAction>, onDismiss: () -> Unit, modifi
                 bottomStart = if (index == actions.lastIndex) GroupOuter else GroupInner,
                 bottomEnd = if (index == actions.lastIndex) GroupOuter else GroupInner,
             )
-            MenuItem(action, shape) { action.onClick(); onDismiss() }
+            MenuItem(action, shape) { action.onClick(); if (!action.keepOpen) onDismiss() }
         }
     }
 }

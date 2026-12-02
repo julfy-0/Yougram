@@ -3,8 +3,6 @@
 package app.yougram.feature.settings
 
 import app.yougram.core.i18n.tr
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -25,71 +22,39 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.BatterySaver
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.SystemUpdate
-import app.yougram.core.ui.component.LinearWavyProgressIndicator
-import app.yougram.ota.AppUpdater
-import app.yougram.ota.UpdateState
-import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Laptop
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.QuestionMark
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.SwitchAccount
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.SystemUpdate
+import app.yougram.core.ui.component.LinearWavyProgressIndicator
 import app.yougram.core.ui.component.LoadingIndicator
-import androidx.compose.material3.AlertDialog
+import app.yougram.ota.AppUpdater
+import app.yougram.ota.UpdateState
 import androidx.compose.material3.ButtonGroupDefaults
-import app.yougram.core.ui.component.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import app.yougram.core.i18n.Text
 import androidx.compose.material3.toShape
-import app.yougram.core.ui.component.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,14 +66,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -118,15 +77,18 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.yougram.BuildConfig
 import app.yougram.core.settings.SettingsRepository
 import app.yougram.core.ui.component.FileAvatar
-import app.yougram.feature.account.data.AccountEntry
 import app.yougram.feature.account.data.AccountManager
 import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.chat.data.FileState
 import app.yougram.feature.chat.data.ProfileItem
-import app.yougram.feature.settings.component.SectionLabel
+import app.yougram.feature.settings.component.ExpressiveSectionHeader
+import app.yougram.feature.settings.component.HubTile
+import app.yougram.feature.settings.component.HubTileGrid
+import app.yougram.feature.settings.component.LocalExpressiveSettings
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
-import app.yougram.plugin.NativePluginManager
+import app.yougram.feature.settings.component.SettingsPageColumn
+import app.yougram.feature.settings.component.ToneBadge
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -175,7 +137,11 @@ enum class SettingsPage(val title: String) {
     CreateHub("Создать / Добавить"),
     SystemHub("Система"),
     Update("Обновление"),
-    Assistant("ИИ-ассистент");
+    Assistant("ИИ-ассистент"),
+    Music("Музыка"),
+    MusicPlaylists("Библиотека"),
+    MusicLocal("На устройстве"),
+    Contacts("Контакты");
 
     /** Страница, на которую ведёт «Назад». */
     val parent: SettingsPage
@@ -216,134 +182,193 @@ fun SettingsHomeScreen(
     }
     val language = Locale.getDefault().let { it.getDisplayLanguage(it).replaceFirstChar { c -> c.uppercase() } }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            if (uri != null) {
-                val file = java.io.File(context.cacheDir, "avatar_${System.currentTimeMillis()}.jpg")
-                val ok = runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        file.outputStream().use { input.copyTo(it) }
-                    } != null
-                }.getOrDefault(false)
-                if (ok) viewModel.setAvatar(file.absolutePath)
-                else Toast.makeText(context, tr("Не удалось прочитать изображение"), Toast.LENGTH_SHORT).show()
-            }
-        }
-        var showAvatars by remember { mutableStateOf(false) }
-        val changeAvatar = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-        if (showAvatars && state.avatars.isNotEmpty()) {
-            app.yougram.feature.chat.ui.PhotoViewer(
-                items = state.avatars,
-                startIndex = 0,
-                fileState = { viewModel.fileState(it) },
-                download = { id, priority -> viewModel.download(id, priority) },
-                onDismiss = { showAvatars = false },
-                allowSave = true,
-                onDelete = { viewModel.deleteAvatar(it) },
-            )
-        }
-        ProfileHeader(
-            state = state,
-            viewModel = viewModel,
-            accountManager = accountManager,
-            settings = settings,
-            // Тап по аватару — просмотр (если фото нет, сразу выбор нового), значок камеры — смена.
-            onOpenAvatar = { if (state.avatars.isNotEmpty()) showAvatars = true else changeAvatar() },
-            onChangeAvatar = changeAvatar,
-            onEditProfile = { onNavigate(SettingsPage.Account) },
-            onOpenAccountManager = openAccountManager,
-            onOpenProfile = { state.profile?.id?.let(onOpenProfile) },
-        )
-
-        app.yougram.plugin.PluginSlot(app.yougram.plugin.PluginUi.SETTINGS_HOME, layout = app.yougram.plugin.PluginSlotLayout.Column)
-
-        val pluginHidden = app.yougram.plugin.rememberPluginHiddenSet()
-
-        SectionLabel("ИИ-ассистент")
-        SettingGroup {
-            item { SettingRow("ИИ-ассистент", subtitle = "Помощь по настройкам, работает на устройстве", icon = Icons.Filled.AutoAwesome, onClick = { onNavigate(SettingsPage.Assistant) }) }
-        }
-
-        // «О приложении» и обновление — сразу под профилем, в одной группе.
-        SectionLabel("Обновление")
-        val openUpdate = { onNavigate(SettingsPage.Update) }
-        SettingGroup {
-            item { SettingRow("О приложении", subtitle = "Версия, баннер, информация", icon = Icons.Filled.Info, onClick = { onNavigate(SettingsPage.About) }) }
-            item { SettingRow("Плагины", subtitle = "Оформление, безопасность и т.д.", icon = Icons.Filled.Extension, onClick = { onNavigate(SettingsPage.Plugins) }) }
-            if (app.yougram.plugin.PluginUi.SETTINGS_UPDATE !in pluginHidden) item {
-                when (val u = update) {
-                    UpdateState.Idle, UpdateState.Checking -> SettingRow(
-                        title = "Проверка обновлений…", icon = Icons.Filled.SystemUpdate,
-                        onClick = openUpdate,
-                    )
-                    UpdateState.UpToDate -> SettingRow(
-                        title = "Обновления", icon = Icons.Filled.SystemUpdate,
-                        value = "Открыть", onClick = openUpdate,
-                    )
-                    is UpdateState.Available -> SettingRow(
-                        title = tr("Доступна версия {0}", u.info.versionName),
-                        subtitle = "Нажмите, чтобы посмотреть изменения",
-                        icon = Icons.Filled.SystemUpdate,
-                        value = "Открыть", onClick = openUpdate,
-                    )
-                    is UpdateState.Downloading -> SettingRow(
-                        title = tr("Загрузка {0}%", (u.progress * 100).toInt()), icon = Icons.Filled.SystemUpdate,
-                        onClick = openUpdate,
-                        below = {
-                            LinearWavyProgressIndicator(progress = { u.progress }, modifier = Modifier.fillMaxWidth())
-                        },
-                    )
-                    is UpdateState.Ready -> SettingRow(
-                        title = tr("Версия {0} скачана", u.info.versionName),
-                        subtitle = "Нажмите, чтобы установить",
-                        icon = Icons.Filled.SystemUpdate,
-                        value = "Установить", onClick = openUpdate,
-                    )
-                    is UpdateState.Error -> SettingRow(
-                        title = u.message, icon = Icons.Filled.SystemUpdate,
-                        value = "Открыть", onClick = openUpdate,
-                    )
+    CompositionLocalProvider(LocalExpressiveSettings provides true) {
+        SettingsPageColumn(contentPadding) {
+            val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                if (uri != null) {
+                    val file = java.io.File(context.cacheDir, "avatar_${System.currentTimeMillis()}.jpg")
+                    val ok = runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            file.outputStream().use { input.copyTo(it) }
+                        } != null
+                    }.getOrDefault(false)
+                    if (ok) viewModel.setAvatar(file.absolutePath)
+                    else Toast.makeText(context, tr("Не удалось прочитать изображение"), Toast.LENGTH_SHORT).show()
                 }
             }
-        }
+            var showAvatars by remember { mutableStateOf(false) }
+            val changeAvatar = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            if (showAvatars && state.avatars.isNotEmpty()) {
+                app.yougram.feature.chat.ui.PhotoViewer(
+                    items = state.avatars,
+                    startIndex = 0,
+                    fileState = { viewModel.fileState(it) },
+                    download = { id, priority -> viewModel.download(id, priority) },
+                    onDismiss = { showAvatars = false },
+                    allowSave = true,
+                    onDelete = { viewModel.deleteAvatar(it) },
+                )
+            }
+            ProfileHeader(
+                state = state,
+                viewModel = viewModel,
+                accountManager = accountManager,
+                settings = settings,
+                // Тап по аватару — просмотр (если фото нет, сразу выбор нового), значок камеры — смена.
+                onOpenAvatar = { if (state.avatars.isNotEmpty()) showAvatars = true else changeAvatar() },
+                onChangeAvatar = changeAvatar,
+                onEditProfile = { onNavigate(SettingsPage.Account) },
+                onOpenAccountManager = openAccountManager,
+                onOpenProfile = { state.profile?.id?.let(onOpenProfile) },
+            )
 
-        val all = homeEntries(state.devices?.toString(), language)
-        val byId = all.associateBy { it.id }
-        val savedLayout by settings.homeLayout.collectAsState()
-        val layout = remember(savedLayout) { HomeLayout.normalize(HomeLayout.parse(savedLayout), all.map { it.id }) }
+            app.yougram.plugin.PluginSlot(app.yougram.plugin.PluginUi.SETTINGS_HOME, layout = app.yougram.plugin.PluginSlotLayout.Column)
 
-        layout.forEach { section ->
-            // Вкладки, скрытые плагинами, не рисуем; секция без видимых вкладок пропадает целиком.
-            val visible = section.entries.filter { (app.yougram.plugin.PluginUi.SETTINGS_ENTRY_PREFIX + it) !in pluginHidden }
-            if (visible.isNotEmpty()) {
-                SectionLabel(section.title)
-                SettingGroup {
-                    visible.forEach { id ->
-                        val e = byId[id] ?: return@forEach
-                        item { HomeEntryRow(e, onNavigate) }
+            val pluginHidden = app.yougram.plugin.rememberPluginHiddenSet()
+            val openUpdate = { onNavigate(SettingsPage.Update) }
+
+            // Обновление: когда оно есть, это крупная заметная карточка; иначе — спокойная строка статуса.
+            if (app.yougram.plugin.PluginUi.SETTINGS_UPDATE !in pluginHidden) {
+                when (update) {
+                    is UpdateState.Available, is UpdateState.Downloading, is UpdateState.Ready ->
+                        UpdateCard(update, openUpdate)
+                    else -> SettingGroup {
+                        item { UpdateStatusRow(update, openUpdate) }
                     }
                 }
             }
-        }
 
-        Text(
-            "Yougram ${BuildConfig.VERSION_NAME}",
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(role = Role.Button) { onNavigate(SettingsPage.About) }
-                .heightIn(min = 48.dp)
-                .padding(vertical = 12.dp),
-            textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // Быстрые разделы: ассистент, плагины, сведения о приложении.
+            HubTileGrid(
+                listOf(
+                    HubTile(
+                        title = "ИИ-ассистент",
+                        subtitle = "Помощь по настройкам, работает на устройстве",
+                        icon = Icons.Filled.AutoAwesome,
+                        polygon = MaterialShapes.SoftBurst,
+                        onClick = { onNavigate(SettingsPage.Assistant) },
+                    ),
+                    HubTile(
+                        title = "Плагины",
+                        subtitle = "Оформление, безопасность и т.д.",
+                        icon = Icons.Filled.Extension,
+                        polygon = MaterialShapes.Clover4Leaf,
+                        onClick = { onNavigate(SettingsPage.Plugins) },
+                    ),
+                    HubTile(
+                        title = "О приложении",
+                        subtitle = "Версия, баннер, информация",
+                        icon = Icons.Filled.Info,
+                        polygon = MaterialShapes.Cookie6Sided,
+                        onClick = { onNavigate(SettingsPage.About) },
+                    ),
+                ),
+            )
+
+            val all = homeEntries(state.devices?.toString(), language)
+            val byId = all.associateBy { it.id }
+            val savedLayout by settings.homeLayout.collectAsState()
+            val layout = remember(savedLayout) { HomeLayout.normalize(HomeLayout.parse(savedLayout), all.map { it.id }) }
+
+            layout.forEach { section ->
+                // Вкладки, скрытые плагинами, не рисуем; секция без видимых вкладок пропадает целиком.
+                val visible = section.entries.filter { (app.yougram.plugin.PluginUi.SETTINGS_ENTRY_PREFIX + it) !in pluginHidden }
+                if (visible.isNotEmpty()) {
+                    ExpressiveSectionHeader(section.title)
+                    SettingGroup {
+                        visible.forEach { id ->
+                            val e = byId[id] ?: return@forEach
+                            item { HomeEntryRow(e, onNavigate) }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                "Yougram ${BuildConfig.VERSION_NAME}",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button) { onNavigate(SettingsPage.About) }
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 12.dp),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Крупная карточка «есть обновление / идёт загрузка / готово к установке»: нажатие открывает страницу обновления. */
+@Composable
+private fun UpdateCard(update: UpdateState, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val title: String
+    val subtitle: String
+    var progress: Float? = null
+    when (update) {
+        is UpdateState.Available -> {
+            title = tr("Доступна версия {0}", update.info.versionName)
+            subtitle = tr("Нажмите, чтобы посмотреть изменения")
+        }
+        is UpdateState.Downloading -> {
+            title = tr("Загрузка {0}%", (update.progress * 100).toInt())
+            subtitle = tr("Версия {0}", update.info.versionName)
+            progress = update.progress
+        }
+        is UpdateState.Ready -> {
+            title = tr("Версия {0} скачана", update.info.versionName)
+            subtitle = tr("Нажмите, чтобы установить")
+        }
+        else -> return
+    }
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(32.dp),
+        color = scheme.tertiaryContainer,
+        contentColor = scheme.onTertiaryContainer,
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                ToneBadge(
+                    polygon = MaterialShapes.SoftBurst,
+                    icon = Icons.Filled.SystemUpdate,
+                    container = scheme.tertiary,
+                    content = scheme.onTertiary,
+                    size = 56.dp,
+                    iconSize = 26.dp,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.onTertiaryContainer.copy(alpha = 0.8f))
+                }
+            }
+            val p = progress
+            if (p != null) {
+                LinearWavyProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/** Строка статуса, когда обновления нет: проверка, последняя версия или ошибка. */
+@Composable
+private fun UpdateStatusRow(update: UpdateState, onClick: () -> Unit) {
+    when (update) {
+        UpdateState.Idle, UpdateState.Checking -> SettingRow(
+            title = "Проверка обновлений…", icon = Icons.Filled.SystemUpdate,
+            onClick = onClick,
         )
+        UpdateState.UpToDate -> SettingRow(
+            title = "Обновления", icon = Icons.Filled.SystemUpdate,
+            value = "Открыть", onClick = onClick,
+        )
+        is UpdateState.Error -> SettingRow(
+            title = update.message, icon = Icons.Filled.SystemUpdate,
+            value = "Открыть", onClick = onClick,
+        )
+        else -> Unit
     }
 }
 
@@ -358,8 +383,9 @@ internal class HomeEntry(
 
 /** Все вкладки главного экрана настроек; [devices] и [language] — значения справа у «Устройства» и «Язык». */
 internal fun homeEntries(devices: String?, language: String?): List<HomeEntry> = listOf(
-    HomeEntry("appearance", "Внешний вид и чаты", "Тема, панели, настройки чатов, папки", Icons.Filled.Tune, null, SettingsPage.Appearance),
-    HomeEntry("client", "Настройки клиента", "Призрак, шпион, фильтры и др.", Icons.Filled.VisibilityOff, null, SettingsPage.Extras),
+    HomeEntry("appearance", "Внешний вид и чаты", "Тема, панели, настройки чатов, папки", AppearanceChatsIcon, null, SettingsPage.Appearance),
+    HomeEntry("client", "Настройки клиента", "Призрак, шпион, фильтры и др.", ClientIcon, null, SettingsPage.Extras),
+    HomeEntry("contacts", "Контакты", "Ваши контакты Telegram", Icons.Filled.People, null, SettingsPage.Contacts),
     HomeEntry("account", "Аккаунт", "Номер телефона, имя пользователя", Icons.Filled.Person, null, SettingsPage.Account),
     HomeEntry("security", "Безопасность", "Пин-код, отпечаток, кто видит ваши данные", Icons.Filled.Lock, null, SettingsPage.Privacy),
     HomeEntry("devices", "Устройства", "Активные сеансы", Icons.Filled.Laptop, devices, SettingsPage.Devices),
@@ -395,7 +421,7 @@ private fun ProfileHeader(
 
     Surface(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = RoundedCornerShape(40.dp),
         color = scheme.primaryContainer,
         contentColor = scheme.onPrimaryContainer,
     ) {
@@ -425,16 +451,16 @@ private fun ProfileHeader(
                         Modifier
                             .align(Alignment.BottomEnd)
                             .offset(x = (-4).dp, y = (-2).dp)
-                            .size(32.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(scheme.primary)
                             .clickable(role = Role.Button, onClickLabel = "Изменить аватар", onClick = onChangeAvatar),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (state.avatarUpdating) {
-                            LoadingIndicator(Modifier.size(18.dp), color = scheme.onPrimary)
+                            LoadingIndicator(Modifier.size(20.dp), color = scheme.onPrimary)
                         } else {
-                            Icon(Icons.Filled.CameraAlt, contentDescription = tr("Изменить аватар"), tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.CameraAlt, contentDescription = tr("Изменить аватар"), tint = scheme.onPrimary, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -453,7 +479,7 @@ private fun ProfileHeader(
                         if (premium) {
                             Spacer(Modifier.width(6.dp))
                             Box(
-                                Modifier.size(24.dp).clip(CircleShape).background(scheme.tertiaryContainer),
+                                Modifier.size(24.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(scheme.tertiaryContainer),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -482,7 +508,7 @@ private fun ProfileHeader(
                     // Связанная группа Expressive (connected button group): «Аккаунты» + «Изменить профиль».
                     // Внешние углы полностью скруглены, внутренние (стык) маленькие, зазор между кнопками 2dp;
                     // при нажатии кнопка перетекает в «таблетку».
-                    val groupOuter = 22.dp
+                    val groupOuter = 24.dp
                     val groupInner = 4.dp
                     Row(
                         modifier = Modifier.padding(top = 10.dp),
@@ -491,7 +517,7 @@ private fun ProfileHeader(
                     ) {
                         androidx.compose.material3.Button(
                             onClick = onOpenAccountManager,
-                            modifier = Modifier.weight(1f, fill = false).height(44.dp),
+                            modifier = Modifier.weight(1f, fill = false).height(48.dp),
                             shapes = androidx.compose.material3.ButtonDefaults.shapes(
                                 shape = RoundedCornerShape(
                                     topStart = groupOuter, bottomStart = groupOuter,
@@ -514,8 +540,8 @@ private fun ProfileHeader(
                         // Быстрый вход в редактирование: имя, «О себе», username, день рождения, телефон.
                         androidx.compose.material3.Button(
                             onClick = onEditProfile,
-                            // Квадрат 1:1, высота равна высоте кнопки «Аккаунты» (44dp).
-                            modifier = Modifier.size(44.dp),
+                            // Квадрат 1:1, высота равна высоте кнопки «Аккаунты» (48dp).
+                            modifier = Modifier.size(48.dp),
                             shapes = androidx.compose.material3.ButtonDefaults.shapes(
                                 shape = RoundedCornerShape(
                                     topStart = groupInner, bottomStart = groupInner,
@@ -543,7 +569,7 @@ data class SettingsHomeState(
     val error: String? = null,
 )
 
-class SettingsHomeViewModel(private val repository: ChatRepository) : ViewModel() {
+class SettingsHomeViewModel(val repository: ChatRepository) : ViewModel() {
     private val _state = MutableStateFlow(SettingsHomeState())
     val state: StateFlow<SettingsHomeState> = _state.asStateFlow()
 

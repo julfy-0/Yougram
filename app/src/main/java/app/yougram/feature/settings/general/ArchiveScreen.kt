@@ -31,6 +31,7 @@ import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.settings.component.SectionLabel
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingsFootnote
+import app.yougram.feature.settings.component.SettingsStatusText
 import app.yougram.feature.settings.component.SettingsPageColumn
 import kotlinx.coroutines.launch
 
@@ -54,7 +55,7 @@ fun ArchiveScreen(
 
     SettingsPageColumn(contentPadding) {
         if (archived.isEmpty()) {
-            SettingsFootnote("Архив пуст. Чат можно отправить в архив долгим нажатием в списке чатов.")
+            SettingsStatusText("Архив пуст. Чат можно отправить в архив долгим нажатием в списке чатов.")
         } else {
             SectionLabel(tr("Архивные чаты ({0})", archived.size))
             SettingGroup {

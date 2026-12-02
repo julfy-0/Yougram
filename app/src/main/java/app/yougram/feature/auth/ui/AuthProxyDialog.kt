@@ -1,5 +1,6 @@
 package app.yougram.feature.auth.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -63,7 +64,7 @@ internal fun ProxyManagerDialog(
         title = { Text("Прокси") },
         text = {
             Column(
-                Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                Modifier.heightIn(max = 380.dp).motionBlurVertical().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 ProxyRow(
@@ -192,7 +193,7 @@ internal fun ProxyEditDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Новый прокси" else "Изменить прокси") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.motionBlurVertical().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("socks5" to "SOCKS5", "http" to "HTTP", "mtproto" to "MTProto").forEach { (key, label) ->
                         FilterChip(selected = type == key, onClick = { type = key }, label = { Text(label) })

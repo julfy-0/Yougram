@@ -2,6 +2,9 @@
 
 package app.yougram.feature.settings
 
+import app.yougram.core.ui.motionBlurVertical
+import app.yougram.core.ui.LocalScrollAppear
+import androidx.compose.runtime.CompositionLocalProvider
 import app.yougram.core.i18n.Localization
 import app.yougram.core.i18n.tr
 import androidx.compose.foundation.background
@@ -17,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.BatterySaver
@@ -69,9 +73,10 @@ private class SearchEntry(
 
 /** Все страницы настроек, по которым ищет кнопка поиска, когда открыта вкладка «Настройки». */
 private val searchEntries = listOf(
-    SearchEntry("Внешний вид и чаты", "Тема, панели, чаты, обои, баннер и значок, папки", Icons.Filled.Tune, SettingsPage.Appearance,
+    SearchEntry("Внешний вид и чаты", "Тема, панели, чаты, обои, баннер и значок, папки", AppearanceChatsIcon, SettingsPage.Appearance,
         "внешний вид шрифт шрифты жирность курсив навбар заголовки тема цвет акцент размытие блюр плотность панели стекло плашки иконка значок лаунчер неон классическая голубая зелёная чаты размер текста анимации пузыри обои баннер профиля значок бейдж бейджик метка хеллоуин тыква поиск сверху папки"),
-    SearchEntry("Настройки клиента", "Призрак, шпион, фильтры и др.", Icons.Filled.VisibilityOff, SettingsPage.Extras,
+    SearchEntry("Моушен-блюр", "Внешний вид и чаты", Icons.Filled.Tune, SettingsPage.Appearance),
+    SearchEntry("Настройки клиента", "Призрак, шпион, фильтры и др.", ClientIcon, SettingsPage.Extras,
         "режим призрака шпион удалённые сообщения архив клиент фильтры"),
     SearchEntry(SettingsPage.Ghost.title, null, Icons.Filled.VisibilityOff, SettingsPage.Ghost, "призрак скрытность"),
     SearchEntry(SettingsPage.Spy.title, null, Icons.Filled.VisibilityOff, SettingsPage.Spy, "шпион архив удалённые"),
@@ -81,6 +86,7 @@ private val searchEntries = listOf(
     SearchEntry(SettingsPage.MessageFilters.title, null, Icons.Filled.VisibilityOff, SettingsPage.MessageFilters, "фильтр сообщений"),
     SearchEntry(SettingsPage.SharedFilters.title, null, Icons.Filled.VisibilityOff, SettingsPage.SharedFilters, "фильтр общие"),
     SearchEntry(SettingsPage.ShadowBan.title, null, Icons.Filled.VisibilityOff, SettingsPage.ShadowBan, "бан теневой"),
+    SearchEntry("Контакты", "Ваши контакты Telegram", Icons.Filled.People, SettingsPage.Contacts, "контакты люди друзья телефонная книга"),
     SearchEntry("Плагины", "Оформление, безопасность и т.д.", Icons.Filled.Extension, SettingsPage.Plugins, "плагин модуль расширение ygplugin"),
     SearchEntry("Энергосбережение", "Экономия заряда", Icons.Filled.BatterySaver, SettingsPage.PowerSaving, "батарея заряд"),
     SearchEntry("Аккаунт", "Номер телефона, имя пользователя", Icons.Filled.Person, SettingsPage.Account, "телефон имя username профиль аватар"),
@@ -121,46 +127,48 @@ fun SettingsSearchResults(
                     it.keywords.contains(q) || tr(it.keywords).lowercase().contains(q)
         }
     }
-    Column(
-        modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding)
-            .padding(horizontal = 12.dp),
-    ) {
-        if (found.isEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().padding(top = 48.dp, start = 16.dp, end = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    Modifier
-                        .size(96.dp)
-                        .clip(MaterialShapes.Cookie9Sided.toShape())
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
-                    contentAlignment = Alignment.Center,
+    CompositionLocalProvider(LocalScrollAppear provides true) {
+        Column(
+            modifier
+                .fillMaxSize()
+                .motionBlurVertical().verticalScroll(rememberScrollState())
+                .padding(contentPadding)
+                .padding(horizontal = 12.dp),
+        ) {
+            if (found.isEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 48.dp, start = 16.dp, end = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.SearchOff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(44.dp),
+                    Box(
+                        Modifier
+                            .size(96.dp)
+                            .clip(MaterialShapes.Cookie9Sided.toShape())
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.SearchOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(44.dp),
+                        )
+                    }
+                    Text("Ничего не найдено", style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
+                    Text(
+                        "Попробуйте другое слово, например «тема», «размытие» или «пин-код»",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
                     )
                 }
-                Text("Ничего не найдено", style = MaterialTheme.typography.titleLargeEmphasized, textAlign = TextAlign.Center)
-                Text(
-                    "Попробуйте другое слово, например «тема», «размытие» или «пин-код»",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        } else {
-            SectionLabel(tr("Найдено: {0}", found.size))
-            SettingGroup {
-                found.forEach { e ->
-                    item { SettingRow(e.title, subtitle = e.subtitle, icon = e.icon, onClick = { onOpen(e.page) }) }
+            } else {
+                SectionLabel(tr("Найдено: {0}", found.size))
+                SettingGroup {
+                    found.forEach { e ->
+                        item { SettingRow(e.title, subtitle = e.subtitle, icon = e.icon, onClick = { onOpen(e.page) }) }
+                    }
                 }
             }
         }

@@ -7,10 +7,12 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.chat.data.FileState
+import app.yougram.feature.chat.data.GroupMemberItem
 import app.yougram.feature.chat.data.GroupPerms
 import app.yougram.feature.chat.data.MediaItem
 import app.yougram.feature.chat.data.MessageItem
 import app.yougram.feature.chat.data.ProfileDetails
+import app.yougram.feature.chat.data.ProfileGifts
 import app.yougram.feature.chat.data.UserDossier
 import app.yougram.feature.chat.data.UsernameCheck
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +33,11 @@ data class ProfileUiState(
     val deleted: List<MessageItem> = emptyList(),
     /** Все аватарки профиля (от новых к старым) для просмотра и скачивания. */
     val avatars: List<MediaItem> = emptyList(),
+    /** Подарки, выставленные в профиле (пусто — блок не показывается). */
+    val gifts: ProfileGifts = ProfileGifts(0, emptyList()),
+    /** Участники группы для просмотра. */
+    val members: List<GroupMemberItem> = emptyList(),
+    val membersLoading: Boolean = false,
     val error: String? = null,
     val left: Boolean = false,
 )
@@ -52,6 +59,10 @@ class ProfileViewModel(
         viewModelScope.launch {
             val avatars = runCatching { repository.avatarHistory(chatId) }.getOrDefault(emptyList())
             _state.update { it.copy(avatars = avatars) }
+        }
+        viewModelScope.launch {
+            val gifts = runCatching { repository.profileGifts(chatId) }.getOrDefault(ProfileGifts(0, emptyList()))
+            _state.update { it.copy(gifts = gifts) }
         }
         viewModelScope.launch {
             val music = repository.profileAudios(chatId)
@@ -135,6 +146,18 @@ class ProfileViewModel(
                 repository.setMuted(chatId, target)
             } catch (e: Exception) {
                 _state.update { it.copy(details = current, error = e.message) }
+            }
+        }
+    }
+
+    fun loadMembers(query: String = "") {
+        _state.update { it.copy(membersLoading = true) }
+        viewModelScope.launch {
+            try {
+                val list = repository.loadGroupMembers(chatId, query)
+                _state.update { it.copy(members = list, membersLoading = false) }
+            } catch (e: Exception) {
+                _state.update { it.copy(membersLoading = false, error = e.message) }
             }
         }
     }

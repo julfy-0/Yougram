@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.search.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import android.text.format.DateUtils
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +76,7 @@ fun GlobalSearchScreen(
 
     val loading = state.loadingPeople || state.loadingMessages
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().motionBlurVertical(),
         state = listState,
         contentPadding = PaddingValues(
             start = 12.dp,

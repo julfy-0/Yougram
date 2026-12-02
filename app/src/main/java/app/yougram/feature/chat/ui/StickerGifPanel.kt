@@ -1,7 +1,8 @@
 package app.yougram.feature.chat.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +18,23 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import app.yougram.core.ui.component.LoadingIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Gif
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.StickyNote2
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import app.yougram.core.i18n.Text
-import app.yougram.core.ui.component.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -33,14 +44,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.yougram.core.i18n.Text
+import app.yougram.core.ui.component.LoadingIndicator
 import app.yougram.core.ui.component.rememberFileBitmap
+import app.yougram.core.ui.motionBlurHorizontal
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.feature.chat.data.FileState
 import app.yougram.feature.chat.data.GifItem
 import app.yougram.feature.chat.data.StickerFmt
@@ -48,6 +63,7 @@ import app.yougram.feature.chat.data.StickerItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 
+/** Миниатюра стикера: без подложки и фона, только сам стикер; пружинное нажатие. */
 @Composable
 fun StickerThumb(sticker: StickerItem, viewModel: ChatViewModel, size: Dp, onClick: () -> Unit) {
     val fileId = sticker.thumbFileId ?: sticker.fileId
@@ -56,7 +72,7 @@ fun StickerThumb(sticker: StickerItem, viewModel: ChatViewModel, size: Dp, onCli
     val bitmap = rememberFileBitmap(state.path, 256)
     val needsFull = sticker.thumbFileId == null && sticker.format != StickerFmt.STATIC
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+        Modifier.size(size).pickerPressable(RoundedCornerShape(20.dp), onClick),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -64,6 +80,60 @@ fun StickerThumb(sticker: StickerItem, viewModel: ChatViewModel, size: Dp, onCli
             needsFull -> Text(sticker.emoji, fontSize = 28.sp)
             else -> LoadingIndicator(Modifier.size(24.dp))
         }
+    }
+}
+
+/** Круглая кнопка-иконка ряда наборов; выбранная морфится в скруглённый квадрат primaryContainer. */
+@Composable
+private fun SetChip(selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+    val corner by animateDpAsState(
+        targetValue = if (selected) 16.dp else 22.dp,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "setCorner",
+    )
+    val container by animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "setColor",
+    )
+    val shape = RoundedCornerShape(corner)
+    Surface(
+        modifier = Modifier.size(44.dp).pickerPressable(shape, onClick),
+        shape = shape,
+        color = container,
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+/** Пустое состояние: фигура Expressive с иконкой и пояснением. */
+@Composable
+private fun PickerEmpty(icon: ImageVector, message: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = MaterialShapes.Cookie6Sided.toShape(),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {}
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+        Text(
+            message,
+            modifier = Modifier.padding(top = 12.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -96,8 +166,15 @@ fun StickerTab(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             singleLine = true,
             placeholder = { Text("Поиск стикеров или эмодзи") },
-            shape = RoundedCornerShape(28.dp),
-            // Полупрозрачное поле, чтобы блюр панели просвечивал и под ним.
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Filled.Close, contentDescription = null)
+                    }
+                }
+            },
+            shape = CircleShape,
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = pickerChipColor(false),
                 unfocusedContainerColor = pickerChipColor(false),
@@ -107,42 +184,53 @@ fun StickerTab(
             ),
         )
         LazyRow(
-            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(vertical = 6.dp).motionBlurHorizontal(),
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             item {
-                TextButton(onClick = { selected = 0L }) {
-                    Text(if (selected == 0L) "✓ Недавние" else "🕘 Недавние")
+                SetChip(selected = selected == 0L, onClick = { selected = 0L }) {
+                    Icon(
+                        Icons.Filled.History,
+                        contentDescription = null,
+                        tint = if (selected == 0L) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             items(sets, key = { it.id }) { set ->
-                val cover = set.cover
-                if (cover != null) {
-                    StickerThumb(cover, viewModel, 44.dp) { selected = set.id }
-                } else {
-                    TextButton(onClick = { selected = set.id }) { Text(set.title.take(2)) }
+                SetChip(selected = selected == set.id, onClick = { selected = set.id }) {
+                    val cover = set.cover
+                    if (cover != null) {
+                        StickerThumb(cover, viewModel, 36.dp) { selected = set.id }
+                    } else {
+                        Text(set.title.take(2), style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
             item {
-                TextButton(onClick = onPickFile) { Text("Из файла") }
+                SetChip(selected = false, onClick = onPickFile) {
+                    Icon(
+                        Icons.Filled.AddPhotoAlternate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         if (stickers.isEmpty()) {
-            Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    if (query.isNotBlank()) "По этому запросу стикеры не найдены" else "Нет недавних стикеров. Выберите набор выше.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
-            }
+            PickerEmpty(
+                icon = Icons.Filled.StickyNote2,
+                message = if (query.isNotBlank()) "По этому запросу стикеры не найдены"
+                else "Нет недавних стикеров. Выберите набор выше.",
+                modifier = Modifier.height(240.dp),
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(76.dp),
-                modifier = Modifier.fillMaxWidth().height(260.dp),
-                contentPadding = PaddingValues(12.dp),
+                modifier = Modifier.fillMaxWidth().height(260.dp).motionBlurVertical(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 items(stickers, key = { it.fileId }) { sticker ->
                     StickerThumb(sticker, viewModel, 76.dp) {
@@ -162,19 +250,21 @@ private fun GifThumb(gif: GifItem, viewModel: ChatViewModel, onClick: () -> Unit
         .collectAsState(FileState())
     LaunchedEffect(fileId) { fileId?.let { viewModel.download(it, 8) } }
     val bitmap = rememberFileBitmap(state.path, 384)
-    Box(
-        Modifier.size(110.dp).clip(RoundedCornerShape(20.dp)).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    Surface(
+        modifier = Modifier.size(110.dp).pickerPressable(RoundedCornerShape(24.dp), onClick),
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
-        when {
-            bitmap != null -> Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            fileId != null && state.active -> LoadingIndicator(Modifier.size(24.dp))
-            else -> Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text("GIF", style = MaterialTheme.typography.titleMedium)
-                Text("▶", color = MaterialTheme.colorScheme.primary)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            when {
+                bitmap != null -> Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                fileId != null && state.active -> LoadingIndicator(Modifier.size(24.dp))
+                else -> Icon(
+                    Icons.Filled.Gif,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(40.dp),
+                )
             }
         }
     }
@@ -185,22 +275,39 @@ fun GifTab(viewModel: ChatViewModel, onPickFile: () -> Unit, onSent: () -> Unit)
     val gifs by viewModel.gifs.collectAsState()
     LaunchedEffect(Unit) { viewModel.loadGifs() }
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-            TextButton(onClick = onPickFile) { Text("Выбрать GIF / MP4") }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier.height(44.dp).pickerPressable(CircleShape, onPickFile),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text(
+                        "Выбрать GIF / MP4",
+                        modifier = Modifier.padding(start = 8.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
         }
         if (gifs.isEmpty()) {
-            Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "Сохранённых GIF пока нет. Добавьте GIF в избранное в Telegram или выберите файл с устройства.",
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
-            }
+            PickerEmpty(
+                icon = Icons.Filled.Gif,
+                message = "Сохранённых GIF пока нет. Добавьте GIF в избранное в Telegram или выберите файл с устройства.",
+                modifier = Modifier.height(240.dp),
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(110.dp),
-                modifier = Modifier.fillMaxWidth().height(280.dp),
+                modifier = Modifier.fillMaxWidth().height(280.dp).motionBlurVertical(),
                 contentPadding = PaddingValues(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),

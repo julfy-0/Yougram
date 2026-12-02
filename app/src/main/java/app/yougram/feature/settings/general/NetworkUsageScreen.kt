@@ -1,32 +1,49 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.feature.settings.general
 
 import android.text.format.DateFormat
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CellTower
+import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Timelapse
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import app.yougram.core.i18n.tr
 import app.yougram.core.telegram.getOrThrow
-import app.yougram.feature.settings.component.ConfirmDialog
-import app.yougram.feature.settings.component.SectionLabel
+import app.yougram.feature.settings.component.DangerButton
+import app.yougram.feature.settings.component.ExpressiveConfirmDialog
+import app.yougram.feature.settings.component.ExpressiveSectionHeader
+import app.yougram.feature.settings.component.HubSummaryCard
+import app.yougram.feature.settings.component.HubToggleCard
+import app.yougram.feature.settings.component.LocalExpressiveSettings
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SettingsFootnote
+import app.yougram.feature.settings.component.SettingsStatusText
 import app.yougram.feature.settings.component.SettingsPageColumn
-import app.yougram.feature.settings.component.SwitchRow
 import dev.g000sha256.tdl.TdlClient
 import dev.g000sha256.tdl.dto.NetworkStatisticsEntryCall
 import dev.g000sha256.tdl.dto.NetworkStatisticsEntryFile
@@ -79,6 +96,24 @@ private suspend fun loadUsage(client: TdlClient, onlyCurrent: Boolean): NetworkU
     return NetworkUsage(stats.sinceDate, mobile, roaming, wifi, other, calls, seconds)
 }
 
+/** Строка трафика одного типа сети с полоской доли от общего объёма. */
+@Composable
+private fun UsageRow(title: String, icon: ImageVector, value: String, subtitle: String?, progress: Float) {
+    SettingRow(
+        title = title,
+        icon = icon,
+        value = value,
+        subtitle = subtitle,
+        belowFullWidth = true,
+        below = {
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            )
+        },
+    )
+}
+
 @Composable
 fun NetworkUsageScreen(client: TdlClient, contentPadding: PaddingValues) {
     val context = LocalContext.current
@@ -96,69 +131,80 @@ fun NetworkUsageScreen(client: TdlClient, contentPadding: PaddingValues) {
     }
     LaunchedEffect(onlyCurrent) { refresh() }
 
-    fun size(b: Long) = Formatter.formatFileSize(context, b)
-    fun line(t: Traffic) = tr("↑ {0}  ↓ {1}", size(t.sent), size(t.received))
-    fun minutes(sec: Double) = tr("{0} мин", (sec / 60).toInt())
+    fun size(b: Long): String = Formatter.formatFileSize(context, b)
+    fun line(t: Traffic): String = tr("↑ {0}  ↓ {1}", size(t.sent), size(t.received))
+    fun minutes(sec: Double): String = tr("{0} мин", (sec / 60).toInt())
 
-    SettingsPageColumn(contentPadding) {
-        SectionLabel("Период")
-        SettingGroup {
-            item {
-                SwitchRow(
-                    "Только с запуска",
-                    onlyCurrent,
-                    { onlyCurrent = it },
-                    subtitle = "Иначе — за всё время с последнего сброса",
-                )
+    val u: NetworkUsage? = usage
+    // Звонки уже входят в трафик по типам сети, поэтому в сумму идут только четыре корзины.
+    val total: Long = if (u != null) u.mobile.total + u.wifi.total + u.roaming.total + u.other.total else 0L
+    fun share(t: Traffic?): Float =
+        if (t == null || total <= 0L) 0f else (t.total.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+
+    CompositionLocalProvider(LocalExpressiveSettings provides true) {
+        SettingsPageColumn(contentPadding) {
+            HubSummaryCard(
+                title = if (u != null) size(total) else "…",
+                subtitle = "Всего трафика за период",
+                icon = Icons.Filled.DataUsage,
+                polygon = MaterialShapes.Clover4Leaf,
+                chips = listOf((if (onlyCurrent) tr("С запуска") else tr("За всё время")) to true),
+            )
+
+            HubToggleCard(
+                title = "Только с запуска",
+                subtitle = "Иначе — за всё время с последнего сброса",
+                icon = Icons.Filled.Timelapse,
+                polygon = MaterialShapes.Cookie6Sided,
+                checked = onlyCurrent,
+                onCheckedChange = { onlyCurrent = it },
+            )
+
+            ExpressiveSectionHeader("Трафик по типам сети")
+            SettingGroup {
+                item { UsageRow("Мобильная сеть", Icons.Filled.CellTower, u?.mobile?.let { size(it.total) } ?: "…", u?.mobile?.let { line(it) }, share(u?.mobile)) }
+                item { UsageRow("Wi-Fi", Icons.Filled.Wifi, u?.wifi?.let { size(it.total) } ?: "…", u?.wifi?.let { line(it) }, share(u?.wifi)) }
+                item { UsageRow("Роуминг", Icons.Filled.SwapVert, u?.roaming?.let { size(it.total) } ?: "…", u?.roaming?.let { line(it) }, share(u?.roaming)) }
+                item { UsageRow("Другая сеть", Icons.Filled.Public, u?.other?.let { size(it.total) } ?: "…", u?.other?.let { line(it) }, share(u?.other)) }
             }
-        }
 
-        val u = usage
-        SectionLabel("Трафик по типам сети")
-        SettingGroup {
-            item { SettingRow("Мобильная сеть", icon = Icons.Filled.CellTower, value = u?.let { size(it.mobile.total) } ?: "…", subtitle = u?.let { line(it.mobile) }) }
-            item { SettingRow("Wi-Fi", icon = Icons.Filled.Wifi, value = u?.let { size(it.wifi.total) } ?: "…", subtitle = u?.let { line(it.wifi) }) }
-            item { SettingRow("Роуминг", icon = Icons.Filled.SwapVert, value = u?.let { size(it.roaming.total) } ?: "…", subtitle = u?.let { line(it.roaming) }) }
-            item { SettingRow("Другая сеть", icon = Icons.Filled.Public, value = u?.let { size(it.other.total) } ?: "…", subtitle = u?.let { line(it.other) }) }
-        }
-
-        SectionLabel("Звонки")
-        SettingGroup {
-            item {
-                SettingRow(
-                    "Трафик звонков",
-                    icon = Icons.Filled.Call,
-                    value = u?.let { size(it.calls.total) } ?: "…",
-                    subtitle = u?.let { tr("{0} · {1}", line(it.calls), minutes(it.callSeconds)) },
-                )
-            }
-        }
-
-        if (failed) SettingsFootnote("Не удалось получить статистику. Проверьте соединение.")
-        else if (u != null && !onlyCurrent && u.sinceDateSec > 0) {
-            val date = DateFormat.getMediumDateFormat(context).format(Date(u.sinceDateSec * 1000L))
-            SettingsFootnote(tr("Статистика ведётся с {0}.", date))
-        }
-
-        SectionLabel("Сброс")
-        SettingGroup {
-            item { SettingRow("Сбросить статистику", subtitle = "Счётчики начнутся с нуля", icon = Icons.Filled.Delete, onClick = { confirmReset = true }) }
-        }
-    }
-
-    if (confirmReset) {
-        ConfirmDialog(
-            title = "Сбросить статистику?",
-            text = "Счётчики трафика обнулятся. Это не удаляет файлы и сообщения.",
-            confirmLabel = "Сбросить",
-            onConfirm = {
-                confirmReset = false
-                scope.launch {
-                    runCatching { client.resetNetworkStatistics().getOrThrow() }
-                    refresh()
+            ExpressiveSectionHeader("Звонки")
+            SettingGroup {
+                item {
+                    SettingRow(
+                        title = "Трафик звонков",
+                        icon = Icons.Filled.Call,
+                        value = if (u != null) size(u.calls.total) else "…",
+                        subtitle = if (u != null) tr("{0} · {1}", line(u.calls), minutes(u.callSeconds)) else null,
+                    )
                 }
-            },
-            onDismiss = { confirmReset = false },
-        )
+            }
+
+            if (failed) {
+                SettingsStatusText("Не удалось получить статистику. Проверьте соединение.")
+            } else if (u != null && !onlyCurrent && u.sinceDateSec > 0) {
+                val date = DateFormat.getMediumDateFormat(context).format(Date(u.sinceDateSec * 1000L))
+                SettingsStatusText(tr("Статистика ведётся с {0}.", date))
+            }
+
+            DangerButton("Сбросить статистику", Icons.Filled.Delete, onClick = { confirmReset = true })
+        }
+
+        if (confirmReset) {
+            ExpressiveConfirmDialog(
+                icon = Icons.Filled.Delete,
+                title = "Сбросить статистику?",
+                text = "Счётчики трафика обнулятся. Это не удаляет файлы и сообщения.",
+                confirmLabel = "Сбросить",
+                onConfirm = {
+                    confirmReset = false
+                    scope.launch {
+                        runCatching { client.resetNetworkStatistics().getOrThrow() }
+                        refresh()
+                    }
+                },
+                onDismiss = { confirmReset = false },
+            )
+        }
     }
 }

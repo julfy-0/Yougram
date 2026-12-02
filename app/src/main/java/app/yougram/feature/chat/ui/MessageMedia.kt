@@ -78,7 +78,7 @@ import kotlinx.coroutines.flow.flowOf
 
 private const val AnimationAutoLimit = 8L shl 20
 private const val VideoAutoLimit = 15L shl 20
-private const val PhotoAutoLimit = 50L shl 20
+private const val PhotoAutoLimit = 15L shl 20
 
 /** Медиа внутри пузыря: фото/видео/GIF/стикер с превью или строка документа. */
 @Composable
@@ -252,16 +252,19 @@ private fun StickerView(media: MediaItem, viewModel: ChatViewModel, full: FileSt
     val staticBitmap = if (!isTgs && !isWebm) rememberFileBitmap(path, 384) else null
     val lowTier = app.yougram.core.ui.rememberDeviceTier() == app.yougram.core.ui.DeviceTier.Low
 
+    // Статичное превью — только пока анимация не показала первый кадр. Стикер прозрачный, и если оставить
+    // превью под ним, оно просвечивает «призраком» вокруг анимации.
+    var animReady by remember(path) { mutableStateOf(false) }
     Box(Modifier.width(160.dp).aspectRatio(ratio), contentAlignment = Alignment.Center) {
         val fallback = staticBitmap ?: previewBitmap
         when {
             path != null && isTgs && !lowTier -> {
-                fallback?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                TgsSticker(path, Modifier.fillMaxSize())
+                if (!animReady) fallback?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                TgsSticker(path, Modifier.fillMaxSize(), onReady = { animReady = true })
             }
             path != null && isWebm && !lowTier -> {
-                fallback?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-                LoopingVideo(path, Modifier.fillMaxSize(), crop = false)
+                if (!animReady) fallback?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                LoopingVideo(path, Modifier.fillMaxSize(), crop = false, onReady = { animReady = true })
             }
             fallback != null -> Image(fallback, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else -> LoadingIndicator(Modifier.size(24.dp))
@@ -290,7 +293,12 @@ private fun VisualMedia(media: MediaItem, viewModel: ChatViewModel, full: FileSt
     val mini = remember(media.miniThumb) {
         media.miniThumb?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
     }
-    val previewBitmap = rememberFileBitmap(preview.path, 640)
+    // Пока файл не скачан, превью декодируем в 1/4 от оригинала (для фото и для видео); после скачивания
+    // фото показываем из полного файла, а видео — миниатюру в обычном размере.
+    val quarterSide = (maxOf(media.width, media.height) / 4).let { if (it <= 0) 320 else it.coerceIn(96, 640) }
+    val downloaded = full.path != null
+    val previewBitmap = rememberFileBitmap(preview.path, if (downloaded) 640 else quarterSide)
+    val fullPhotoBitmap = if (media.kind == MediaKind.PHOTO && downloaded) rememberFileBitmap(full.path, 640) else null
     val ratio = if (media.width > 0 && media.height > 0) {
         (media.width.toFloat() / media.height).coerceIn(0.6f, 1.8f)
     } else 1f
@@ -320,6 +328,9 @@ private fun VisualMedia(media: MediaItem, viewModel: ChatViewModel, full: FileSt
             previewBitmap?.let {
                 Image(it, null, Modifier.fillMaxSize().then(blurMod), contentScale = ContentScale.Crop)
             }
+        }
+        fullPhotoBitmap?.let {
+            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         gifBitmap?.let {
             Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

@@ -386,6 +386,18 @@ class AccountRepository(
         return StorageInfo(filesBytes = s.filesSize, databaseBytes = s.databaseSize)
     }
 
+    /**
+     * Удаляет с устройства сохранённые переписки (сообщения и список чатов в базе TDLib) и освобождает место.
+     * На сервере ничего не удаляется. Клиент TDLib перезапускается дважды: без базы сообщений (TDLib стирает их)
+     * и снова в обычном режиме со сжатием db.sqlite. Возвращает false, если перезапуск сделать нельзя.
+     */
+    fun clearLocalChats(): Boolean {
+        val manager = accountManager ?: return false
+        telegram.requestLocalChatsDrop()
+        manager.reloadCurrent()
+        return true
+    }
+
     /** Удаляет кэшированные файлы (медиа можно скачать заново). Пустые списки — без ограничений по типам и чатам. */
     suspend fun clearCache() {
         client.optimizeStorage(

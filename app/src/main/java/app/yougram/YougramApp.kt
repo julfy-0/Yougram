@@ -40,6 +40,7 @@ class YougramApp : Application() {
         first.start()
         app.yougram.feature.update.UpdateCheckWorker.schedule(this)
         app.yougram.feature.update.UpdatePoller.start(this)
+        app.yougram.feature.widget.WidgetUpdater.start(this)
     }
 
     /**

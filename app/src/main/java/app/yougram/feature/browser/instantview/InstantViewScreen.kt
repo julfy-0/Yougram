@@ -1,5 +1,7 @@
 package app.yougram.feature.browser.instantview
 
+import app.yougram.core.ui.motionBlurHorizontal
+import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +90,7 @@ fun InstantViewScreen(
         val p = page
         when {
             p != null -> LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().motionBlurVertical(),
                 contentPadding = PaddingValues(
                     start = 20.dp, end = 20.dp,
                     top = barHeight + 8.dp, bottom = bottomInset + 32.dp,
@@ -201,7 +203,7 @@ private fun IvBlockView(
         is IvBlock.Footer -> Text(annotated(block.text, onOpen), style = ty.bodySmall, color = muted)
         is IvBlock.Preformatted -> Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(cs.surfaceVariant)
-                .horizontalScroll(rememberScrollState()).padding(12.dp),
+                .motionBlurHorizontal().horizontalScroll(rememberScrollState()).padding(12.dp),
         ) {
             Text(
                 annotated(block.text, onOpen),
@@ -270,7 +272,7 @@ private fun IvBlockView(
         }
         is IvBlock.Table -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!block.caption.isBlank) Text(annotated(block.caption, onOpen), style = ty.titleSmall, fontWeight = FontWeight.SemiBold)
-            Column(Modifier.horizontalScroll(rememberScrollState())) {
+            Column(Modifier.motionBlurHorizontal().horizontalScroll(rememberScrollState())) {
                 for (row in block.rows) {
                     Row {
                         for (cell in row) {

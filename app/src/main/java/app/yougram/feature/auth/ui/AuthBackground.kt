@@ -33,6 +33,11 @@ import androidx.compose.ui.unit.dp
 import app.yougram.core.ui.rememberReduceMotion
 import app.yougram.feature.splash.ui.HalloweenEvent
 import app.yougram.feature.splash.ui.halloweenFall
+import app.yougram.feature.splash.ui.WinterBgBottom
+import app.yougram.feature.splash.ui.WinterBgTop
+import app.yougram.feature.splash.ui.WinterEvent
+import app.yougram.feature.splash.ui.WinterIce
+import app.yougram.feature.splash.ui.winterFall
 
 /**
  * Фон за стеклянной карточкой входа. Пока идёт хэллоуинский ивент — тыквенный фон с падающими тыквами,
@@ -42,6 +47,10 @@ import app.yougram.feature.splash.ui.halloweenFall
 fun AuthBackground(modifier: Modifier = Modifier) {
     if (HalloweenEvent.isActive()) {
         HalloweenAuthBackground(modifier)
+        return
+    }
+    if (WinterEvent.isActive()) {
+        WinterAuthBackground(modifier)
         return
     }
     // Слабое железо или «Удалить анимации»: фигуры стоят на месте, бесконечный transition не создаётся.
@@ -76,6 +85,35 @@ private fun HalloweenAuthBackground(modifier: Modifier) {
                 glow(Offset(w * 0.3f, h * 0.98f), w * 0.65f, orange)
             }
             .then(if (reduceMotion) Modifier else Modifier.halloweenFall(speedScale = 1.2f, darkBackground = dark)),
+    )
+}
+
+/** Зимний фон: ночное небо (тёмная тема) или морозно-голубой (светлая), ледяное свечение и снегопад. */
+@Composable
+private fun WinterAuthBackground(modifier: Modifier) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val top = if (dark) WinterBgTop else Color(0xFFF2F8FF)
+    val bottom = if (dark) WinterBgBottom else Color(0xFFCFE6FA)
+    val reduceMotion = rememberReduceMotion()
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(top, bottom)))
+            .drawBehind {
+                val w = size.width
+                val h = size.height
+                val glowAlpha = if (dark) 0.30f else 0.45f
+                fun glow(c: Offset, r: Float, color: Color) = drawCircle(
+                    brush = Brush.radialGradient(listOf(color.copy(alpha = glowAlpha), Color.Transparent), center = c, radius = r),
+                    radius = r,
+                    center = c,
+                )
+                glow(Offset(w * 0.2f, h * 0.12f), w * 0.8f, WinterIce)
+                glow(Offset(w * 0.85f, h * 0.7f), w * 0.7f, Color(0xFF6C7BFF))
+                glow(Offset(w * 0.3f, h * 0.98f), w * 0.65f, WinterIce)
+            }
+            .then(if (reduceMotion) Modifier else Modifier.winterFall(speedScale = 1.2f, darkBackground = dark, density = 28)),
     )
 }
 

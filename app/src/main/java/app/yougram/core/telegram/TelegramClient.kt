@@ -176,16 +176,25 @@ class TelegramClient(
             return
         }
         val dbDir = File(context.filesDir, accountDirName).apply { mkdirs() }
-        val filesDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "${accountDirName}_files")
-            .apply { mkdirs() }
-        client.setTdlibParameters(
+        // Пока TDLib не открыл базу: сбрасываем раздутый журнал и (по просьбе пользователя) сжимаем db.sqlite.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { DbCompactor.run(context, dbDir, isMainAccount = accountDirName == "tdlib") }
+        }
+        val filesDir = filesDirectory().apply { mkdirs() }
+        // Запрошена очистка переписок: один запуск без базы сообщений — TDLib сам удаляет из db.sqlite
+        // сохранённые сообщения и список чатов (на сервере всё остаётся).
+        val dropMessages = DbCompactor.isDropMessagesPending(context, accountDirName)
+        val lightDb = context.getSharedPreferences("yougram_settings", android.content.Context.MODE_PRIVATE)
+            .getBoolean("d_light_db", false)
+        val result = client.setTdlibParameters(
             useTestDc = false,
             databaseDirectory = dbDir.absolutePath,
             filesDirectory = filesDir.absolutePath,
             databaseEncryptionKey = byteArrayOf(),
             useFileDatabase = true,
             useChatInfoDatabase = true,
-            useMessageDatabase = true,
+            // Режим экономии: без локальной копии сообщений база почти не растёт (история грузится с сервера).
+            useMessageDatabase = !lightDb && !dropMessages,
             useSecretChats = false,
             apiId = BuildConfig.TG_API_ID,
             apiHash = BuildConfig.TG_API_HASH,
@@ -194,9 +203,36 @@ class TelegramClient(
             systemVersion = Build.VERSION.RELEASE,
             applicationVersion = BuildConfig.VERSION_NAME,
         )
+        if (dropMessages && result is TdlResult.Success) {
+            // База открыта без сообщений — значит, TDLib их уже стёр. Дальше нужен обычный запуск
+            // (с базой сообщений, если «Лёгкая база» выключена) и сжатие db.sqlite перед ним.
+            DbCompactor.onMessagesDropped(context, accountDirName)
+            val reload = onLocalChatsDropped
+            if (reload != null) {
+                reload()
+                return
+            }
+        }
         client.setOption(name = "notification_group_count_max", value = OptionValueInteger(value = 25L))
         client.setOption(name = "notification_group_size_max", value = OptionValueInteger(value = 10L))
     }
+
+    /** Папка, где TDLib хранит скачанные файлы этого аккаунта. */
+    fun filesDirectory(): File =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "${accountDirName}_files")
+
+    /**
+     * Удалить сохранённые на устройстве переписки при следующем запуске клиента.
+     * Сам перезапуск делает вызывающий (перезагрузка контейнера аккаунта).
+     */
+    fun requestLocalChatsDrop() = DbCompactor.requestDropMessages(context, accountDirName)
+
+    /**
+     * Вызывается, когда TDLib удалил переписки и клиент нужно перезапустить уже в обычном режиме
+     * (тогда же сожмётся база). Ставит [app.yougram.core.di.AppContainer].
+     */
+    @Volatile
+    var onLocalChatsDropped: (() -> Unit)? = null
 }
 
 private const val AUTHENTICATION_TOKEN_OPTION = "authentication_token"
@@ -208,3 +244,5 @@ fun <T> TdlResult<T>.getOrThrow(): T = when (this) {
 }
 
 class TelegramException(val code: Int, override val message: String) : Exception(message)
+/** Попросить сжать базу TDLib при следующем запуске (см. [DbCompactor]). */
+fun requestDbCompact(context: android.content.Context) = DbCompactor.requestCompact(context)

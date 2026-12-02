@@ -1,5 +1,6 @@
 package app.yougram.feature.settings.extras
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -124,7 +125,7 @@ fun PluginSettingsDialog(plugin: InstalledPlugin, manager: NativePluginManager, 
                             .fillMaxSize()
                             .navigationBarsPadding()
                             .imePadding()
-                            .verticalScroll(rememberScrollState())
+                            .motionBlurVertical().verticalScroll(rememberScrollState())
                             .padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

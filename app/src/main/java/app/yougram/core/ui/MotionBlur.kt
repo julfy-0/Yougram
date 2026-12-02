@@ -1,10 +1,12 @@
 package app.yougram.core.ui
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.composed
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -19,36 +21,48 @@ import kotlinx.coroutines.channels.Channel
 import kotlin.math.abs
 
 private class MotionBlurState {
-    // Накопленный за кадр сдвиг (px), пишется из NestedScrollConnection, читается циклом кадров.
-    var accX = 0f
-    var accY = 0f
-    var blurX by mutableFloatStateOf(0f)
-    var blurY by mutableFloatStateOf(0f)
+    // Накопленный за кадр сдвиг (px) по оси скролла, пишется из NestedScrollConnection, читается циклом кадров.
+    var acc = 0f
+    var blur by mutableFloatStateOf(0f)
     val wake = Channel<Unit>(Channel.CONFLATED)
 }
 
-private const val DEAD_ZONE = 5f // px/кадр: медленную прокрутку не размываем
-private const val GAIN = 0.3f
-private const val MAX_BLUR = 14f // σ в px
+// Значения при интенсивности 100 %; сила и предел размытия умножаются на неё.
+private const val DEAD_ZONE = 4f // px/кадр: медленную прокрутку не размываем
+private const val GAIN = 0.45f
+private const val MAX_BLUR = 22f // радиус в px
+
+/** Интенсивность моушен-блюра из настроек: 0 — выключен, 1 — стандартная, [MAX] — вдвое сильнее. */
+object MotionBlurIntensity {
+    const val DEFAULT = 1f
+    const val MAX = 2f
+    var value by mutableFloatStateOf(DEFAULT)
+}
 
 /**
- * Моушен-блюр для всего содержимого: ловит прокрутку любого вложенного скролла (списки, пейджеры,
- * обычный scroll, в том числе fling) и размывает слой по направлению движения — вертикально при
- * прокрутке вверх/вниз, горизонтально при листании. Цикл по кадрам живёт только пока есть движение.
- * Отключён на слабых устройствах и при выключенных системных анимациях.
- * Вешать на корневой контейнер в Activity.
+ * Моушен-блюр только для прокручиваемого содержимого: вешается на модификатор самого скролла
+ * (LazyColumn, LazyRow, сетки, пейджеры, verticalScroll/horizontalScroll) и размывает только его слой,
+ * поэтому панели, шапки и всё неподвижное вокруг остаются чёткими. Реагирует только на прокрутку
+ * по своей оси: вертикальный скролл — размытие по вертикали, горизонтальный — по горизонтали.
+ * Цикл по кадрам живёт только пока есть движение. Отключён на слабых устройствах и при выключенных
+ * системных анимациях, а также при интенсивности 0 в настройках. Модификатор должен стоять ДО самого скролла в цепочке (снаружи от него).
  */
-@Composable
-fun Modifier.globalMotionBlur(): Modifier {
+fun Modifier.motionBlurVertical(): Modifier = motionBlur(Orientation.Vertical)
+
+fun Modifier.motionBlurHorizontal(): Modifier = motionBlur(Orientation.Horizontal)
+
+private fun Modifier.motionBlur(axis: Orientation): Modifier = composed {
     val fancy = rememberDeviceTier() != DeviceTier.Low && !rememberReduceMotion()
-    if (!fancy) return this
+    // derivedStateOf: пока двигают ползунок, списки перекомпонуются только при включении и выключении.
+    val off by remember { derivedStateOf { MotionBlurIntensity.value <= 0f } }
+    if (!fancy || off) return@composed Modifier
     val state = remember { MotionBlurState() }
-    val connection = remember(state) {
+    val connection = remember(state, axis) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (consumed != Offset.Zero) {
-                    state.accX += consumed.x
-                    state.accY += consumed.y
+                val d = if (axis == Orientation.Vertical) consumed.y else consumed.x
+                if (d != 0f) {
+                    state.acc += d
                     state.wake.trySend(Unit)
                 }
                 return Offset.Zero
@@ -57,31 +71,25 @@ fun Modifier.globalMotionBlur(): Modifier {
     }
     LaunchedEffect(state) {
         for (ignored in state.wake) {
-            var smoothX = 0f
-            var smoothY = 0f
-            state.accX = 0f
-            state.accY = 0f
+            var smooth = 0f
+            state.acc = 0f
             while (true) {
                 withFrameNanos { }
-                val dx = abs(state.accX)
-                val dy = abs(state.accY)
-                state.accX = 0f
-                state.accY = 0f
-                smoothX = smoothX * 0.75f + dx * 0.25f
-                smoothY = smoothY * 0.75f + dy * 0.25f
-                state.blurX = ((smoothX - DEAD_ZONE) * GAIN).coerceIn(0f, MAX_BLUR)
-                state.blurY = ((smoothY - DEAD_ZONE) * GAIN).coerceIn(0f, MAX_BLUR)
-                if (smoothX < 0.5f && smoothY < 0.5f) break
+                val d = abs(state.acc)
+                state.acc = 0f
+                smooth = smooth * 0.75f + d * 0.25f
+                state.blur = ((smooth - DEAD_ZONE) * GAIN).coerceIn(0f, MAX_BLUR) * MotionBlurIntensity.value
+                if (smooth < 0.5f) break
             }
-            state.blurX = 0f
-            state.blurY = 0f
+            state.blur = 0f
         }
     }
-    return this
+    Modifier
         .nestedScroll(connection)
         .graphicsLayer {
-            val bx = state.blurX
-            val by = state.blurY
-            renderEffect = if (bx > 0.3f || by > 0.3f) BlurEffect(bx, by, TileMode.Decal) else null
+            val b = state.blur
+            renderEffect = if (b > 0.3f) {
+                if (axis == Orientation.Vertical) BlurEffect(0f, b, TileMode.Decal) else BlurEffect(b, 0f, TileMode.Decal)
+            } else null
         }
 }

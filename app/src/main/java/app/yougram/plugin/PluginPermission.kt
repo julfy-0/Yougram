@@ -8,5 +8,9 @@ object PluginPermission {
     const val HOOKS = "hooks"
     const val UI = "ui"
     const val IPC = "ipc"
-    val ALL = listOf(CHAT_READ, CHAT_SEND, CHAT_MODIFY, NETWORK, HOOKS, UI, IPC)
+    /** API 2.4: тема, шрифт, обои, цвета пузырей. */
+    const val THEME = "theme"
+    /** API 2.4: имя, «О себе» и фото своего профиля. */
+    const val PROFILE = "profile"
+    val ALL = listOf(CHAT_READ, CHAT_SEND, CHAT_MODIFY, NETWORK, HOOKS, UI, IPC, THEME, PROFILE)
 }

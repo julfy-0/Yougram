@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -57,7 +58,7 @@ fun ReplyKeyboardPanel(
         modifier
             .fillMaxWidth()
             .heightIn(max = 300.dp)
-            .verticalScroll(rememberScrollState())
+            .motionBlurVertical().verticalScroll(rememberScrollState())
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

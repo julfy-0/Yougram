@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import app.yougram.feature.settings.appearance.HalloweenPromo
 import app.yougram.feature.settings.appearance.markHalloweenPromoSeen
 import app.yougram.feature.settings.appearance.shouldShowHalloweenPromo
+import app.yougram.feature.settings.appearance.WinterPromo
+import app.yougram.feature.settings.appearance.markWinterPromoSeen
+import app.yougram.feature.settings.appearance.shouldShowWinterPromo
 import app.yougram.feature.splash.ui.LaunchSplash
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import app.yougram.core.ui.component.LocalOwnCustomBanner
-import app.yougram.core.ui.globalMotionBlur
 import app.yougram.core.ui.component.OwnCustomBanner
 import app.yougram.core.ui.glass.LocalGlass
 import app.yougram.core.ui.glass.LocalPlates
@@ -119,6 +121,10 @@ class MainActivity : ComponentActivity() {
             var promoPending by rememberSaveable {
                 mutableStateOf(savedInstanceState == null && shouldShowHalloweenPromo(this@MainActivity))
             }
+            // Экран зимнего ивента: так же, один раз при запуске.
+            var winterPromoPending by rememberSaveable {
+                mutableStateOf(savedInstanceState == null && shouldShowWinterPromo(this@MainActivity))
+            }
 
             // После входа: запрашиваем разрешение на уведомления и поднимаем фоновое соединение.
             LaunchedEffect(authStep == AuthStep.Ready, notifPrefs.backgroundConnection) {
@@ -174,7 +180,7 @@ class MainActivity : ComponentActivity() {
                             if (ownUserId != 0L && customBannerVersion > 0L) OwnCustomBanner(ownUserId, customBannerVersion) else null,
                     LocalBadgeChecker provides container.chatRepository::checkBadge,
                 ) {
-                    Box(Modifier.fillMaxSize().globalMotionBlur()) {
+                    Box(Modifier.fillMaxSize()) {
                         LockGate(container.appLock, promptEnabled = !showSplash) {
                             // Смена аккаунта: новое поколение контейнера сбрасывает навигацию, rememberSaveable и ViewModel.
                             val storesOwner = remember(container.generation) { accountStores.ownerFor(container.generation) }
@@ -184,12 +190,22 @@ class MainActivity : ComponentActivity() {
                         }
                         // Заставка при холодном запуске (при повороте экрана не повторяется).
                         if (showSplash) LaunchSplash(onFinished = { showSplash = false })
+                        // Собственные окна плагинов (API 2.4): только когда приложение открыто и не заблокировано заставкой.
+                        if (!showSplash && authStep == AuthStep.Ready) app.yougram.plugin.PluginDialogHost()
                         // Рассказ про ивент: после заставки и входа в аккаунт, один раз.
                         if (promoPending && !showSplash && authStep == AuthStep.Ready) {
                             HalloweenPromo(
                                 onClose = {
                                     markHalloweenPromoSeen(this@MainActivity)
                                     promoPending = false
+                                },
+                            )
+                        }
+                        if (winterPromoPending && !promoPending && !showSplash && authStep == AuthStep.Ready) {
+                            WinterPromo(
+                                onClose = {
+                                    markWinterPromoSeen(this@MainActivity)
+                                    winterPromoPending = false
                                 },
                             )
                         }

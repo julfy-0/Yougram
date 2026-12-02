@@ -1,5 +1,8 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.feature.settings.general
 
+import app.yougram.core.ui.motionBlurHorizontal
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,10 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,15 +30,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.yougram.core.i18n.Text
 import app.yougram.core.i18n.tr
 import app.yougram.core.telegram.getOrThrow
 import app.yougram.feature.chat.data.ChatRepository
-import app.yougram.feature.settings.component.SectionLabel
+import app.yougram.feature.settings.component.ExpressiveEmptyState
+import app.yougram.feature.settings.component.ExpressiveLoadingBox
+import app.yougram.feature.settings.component.ExpressiveSectionHeader
+import app.yougram.feature.settings.component.LocalExpressiveSettings
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
-import app.yougram.feature.settings.component.SettingsFootnote
 import app.yougram.feature.settings.component.SettingsPageColumn
+import app.yougram.feature.settings.extras.CategoryChip
 import dev.g000sha256.tdl.TdlClient
 import dev.g000sha256.tdl.dto.NotificationSettingsScope
 import dev.g000sha256.tdl.dto.NotificationSettingsScopeChannelChats
@@ -83,40 +90,51 @@ fun NotificationExceptionsScreen(
         }
     }
 
-    SettingsPageColumn(contentPadding) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ScopeTitles.forEachIndexed { i, title ->
-                FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(title) })
+    CompositionLocalProvider(LocalExpressiveSettings provides true) {
+        SettingsPageColumn(contentPadding) {
+            Row(
+                Modifier.fillMaxWidth().motionBlurHorizontal().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ScopeTitles.forEachIndexed { i, title ->
+                    CategoryChip(title = tr(title), selected = tab == i, onClick = { tab = i })
+                }
             }
-        }
 
-        val list = rows
-        when {
-            list == null -> SettingsFootnote("Загрузка…")
-            list.isEmpty() -> SettingsFootnote("Исключений нет: все чаты используют общие настройки уведомлений.")
-            else -> {
-                SectionLabel(tr("Чаты с особыми настройками ({0})", list.size))
-                SettingGroup {
-                    list.forEach { row ->
-                        item {
-                            SettingRow(
-                                title = row.title,
-                                subtitle = if (row.muted) "Уведомления выключены" else "Уведомления включены, настройки особые",
-                                onClick = { onOpenChat(row.chatId) },
-                                trailing = {
-                                    IconButton(onClick = {
-                                        scope.launch {
-                                            runCatching { chats.setMuted(row.chatId, !row.muted) }
-                                            reload++
+            val list = rows
+            when {
+                list == null -> ExpressiveLoadingBox()
+                list.isEmpty() -> ExpressiveEmptyState(
+                    polygon = MaterialShapes.Cookie9Sided,
+                    icon = Icons.Filled.Notifications,
+                    title = "Исключений нет",
+                    text = "Все чаты используют общие настройки уведомлений.",
+                )
+                else -> {
+                    ExpressiveSectionHeader("Чаты с особыми настройками", count = list.size)
+                    SettingGroup {
+                        list.forEach { row ->
+                            item {
+                                SettingRow(
+                                    title = row.title,
+                                    subtitle = if (row.muted) "Уведомления выключены" else "Уведомления включены, настройки особые",
+                                    icon = if (row.muted) Icons.Filled.NotificationsOff else Icons.Filled.Notifications,
+                                    onClick = { onOpenChat(row.chatId) },
+                                    trailing = {
+                                        IconButton(onClick = {
+                                            scope.launch {
+                                                runCatching { chats.setMuted(row.chatId, !row.muted) }
+                                                reload++
+                                            }
+                                        }) {
+                                            Icon(
+                                                if (row.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
+                                                contentDescription = tr(if (row.muted) "Включить уведомления" else "Выключить уведомления"),
+                                            )
                                         }
-                                    }) {
-                                        Icon(
-                                            if (row.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff,
-                                            contentDescription = tr(if (row.muted) "Включить уведомления" else "Выключить уведомления"),
-                                        )
-                                    }
-                                },
-                            )
+                                    },
+                                )
+                            }
                         }
                     }
                 }

@@ -1,5 +1,0 @@
-ninja: Entering directory `C:\Users\sdc99\StudioProjects\Yougram\plugin-host\.cxx\Debug\1b4x6e2b\arm64-v8a'
-[1/4] Building CXX object CMakeFiles/yg_example_hello.dir/example_hello.cpp.o
-[2/4] Building CXX object CMakeFiles/yougram_plugin_host.dir/yougram_plugin_host.cpp.o
-[3/4] Linking CXX shared library C:\Users\sdc99\StudioProjects\Yougram\plugin-host\build\intermediates\cxx\Debug\1b4x6e2b\obj\arm64-v8a\libyg_example_hello.so
-[4/4] Linking CXX shared library C:\Users\sdc99\StudioProjects\Yougram\plugin-host\build\intermediates\cxx\Debug\1b4x6e2b\obj\arm64-v8a\libyougram_plugin_host.so

@@ -43,11 +43,31 @@ object PluginMethods {
         "toast" to PluginPermission.UI,
         "copy_to_clipboard" to PluginPermission.UI,
         "send_to_plugin" to PluginPermission.IPC,
+        // ---- API 2.4 ----
+        "send_sticker" to PluginPermission.CHAT_SEND,
+        "send_animation" to PluginPermission.CHAT_SEND,
+        "send_album" to PluginPermission.CHAT_SEND,
+        "animate_message" to PluginPermission.CHAT_MODIFY,
+        "animate_stop" to PluginPermission.CHAT_MODIFY,
+        "theme_get" to PluginPermission.THEME,
+        "theme_set" to PluginPermission.THEME,
+        "theme_reset" to PluginPermission.THEME,
+        "font_set" to PluginPermission.THEME,
+        "wallpaper_set" to PluginPermission.THEME,
+        "wallpaper_clear" to PluginPermission.THEME,
+        "set_profile" to PluginPermission.PROFILE,
+        "set_profile_photo" to PluginPermission.PROFILE,
+        "show_dialog" to PluginPermission.UI,
+        "close_dialog" to PluginPermission.UI,
+        "hide_ui" to PluginPermission.UI,
+        "show_ui" to PluginPermission.UI,
+        "render_image" to PluginPermission.UI,
     )
 
     /** Методы, меняющие что-то в Telegram: на них действует лимит частоты, чтобы плагин не устроил флуд. */
     val THROTTLED: Set<String> = setOf(
         "send_message", "send_photo", "send_document", "forward_message",
         "edit_message", "delete_message", "react", "pin_message",
+        "send_sticker", "send_animation", "send_album", "set_profile", "set_profile_photo",
     )
 }

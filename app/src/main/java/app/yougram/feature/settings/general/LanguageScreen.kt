@@ -1,5 +1,6 @@
 package app.yougram.feature.settings.general
 
+import app.yougram.core.ui.motionBlurVertical
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -145,7 +146,7 @@ private fun CreateLanguageDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("Новая локализация")) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.motionBlurVertical().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },

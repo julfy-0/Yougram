@@ -1,5 +1,6 @@
 package app.yougram.feature.main.ui
 
+import app.yougram.core.ui.motionBlurHorizontal
 import app.yougram.core.i18n.tr
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -126,6 +127,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -149,13 +151,17 @@ import app.yougram.feature.chat.search.ui.GlobalSearchViewModel
 import app.yougram.feature.chat.ui.GlassPickerPanel
 import app.yougram.feature.chatlist.ui.ChatListScreen
 import app.yougram.feature.chatlist.ui.ChatListViewModel
-import app.yougram.feature.contacts.ui.ContactsScreen
-import app.yougram.feature.contacts.ui.ContactsViewModel
 import app.yougram.feature.settings.AccountManagerContent
 import app.yougram.feature.settings.LocalOpenAccountManager
 import app.yougram.feature.settings.SettingsPage
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.foundation.layout.fillMaxHeight
 import app.yougram.feature.settings.SettingsPageContent
@@ -163,9 +169,19 @@ import app.yougram.feature.settings.extras.PluginStoreChipsHeight
 import app.yougram.feature.settings.extras.PluginStoreSearch
 import app.yougram.feature.settings.extras.PluginStoreSearchHeight
 import app.yougram.feature.settings.extras.PluginStoreTopBar
+import app.yougram.feature.settings.player.ChatMusicPlayerOverlay
+import app.yougram.feature.settings.player.MusicChipsHeight
+import app.yougram.feature.settings.player.MusicPlayer
+import app.yougram.feature.settings.player.MusicPlayerHost
+import app.yougram.feature.settings.player.MusicPlayerSheetState
+import app.yougram.feature.settings.player.MusicSearchHeight
+import app.yougram.feature.settings.player.musicBarHeight
+import app.yougram.feature.settings.player.MusicTopBar
+import app.yougram.feature.settings.player.MusicUi
+import app.yougram.feature.settings.player.rememberMusicMiniInset
 import app.yougram.feature.settings.SettingsSearchResults
 import app.yougram.feature.settings.about.UpdateGlassBar
-import app.yougram.feature.splash.ui.halloweenFall
+import app.yougram.feature.splash.ui.eventFall
 import app.yougram.feature.stories.data.StoryRef
 import app.yougram.feature.stories.ui.StoriesBar
 import app.yougram.feature.stories.ui.StoriesViewModel
@@ -174,7 +190,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 
 enum class MainTab(val title: String, val icon: ImageVector) {
-    Contacts("Контакты", Icons.Filled.People),
+    Music("Музыка", Icons.Filled.MusicNote),
     Calls("Звонки", Icons.Filled.Call),
     Chats("Чаты", Icons.Filled.ChatBubble),
     Settings("Настройки", Icons.Filled.Settings),
@@ -185,7 +201,7 @@ enum class MainTab(val title: String, val icon: ImageVector) {
 
         /** Порядок из сохранённой строки: неизвестные и повторы отбрасываются, недостающие вкладки добавляются в конец. */
         fun parseOrder(saved: String?): List<MainTab> {
-            val parsed = saved?.split(',')?.mapNotNull { n -> entries.firstOrNull { it.name == n } }?.distinct().orEmpty()
+            val parsed = saved?.split(',')?.mapNotNull { n -> entries.firstOrNull { it.name == (if (n == "Contacts") "Music" else n) } }?.distinct().orEmpty()
             return parsed + entries.filter { it !in parsed }
         }
 
@@ -196,8 +212,8 @@ enum class MainTab(val title: String, val icon: ImageVector) {
 private val TopBarContentHeight = 56.dp
 private val FolderBarHeight = 48.dp
 private val StoriesBarHeight = 88.dp
-private val BottomBarHeight = 64.dp
-private val BottomBarMargin = 8.dp
+internal val BottomBarHeight = 64.dp
+internal val BottomBarMargin = 8.dp
 
 private val SearchBlurRadius = 24.dp
 /** Радиус размытия уходящей вкладки при переключении вкладок. */
@@ -233,6 +249,9 @@ private class HideOnScrollConnection(
     }
 }
 
+/** Подсказка о нехватке места в «О себе» показывается один раз за запуск, а не при каждой смене настроек. */
+private var badgeTooLongShown = false
+
 @Composable
 fun MainScreen(
     container: AppContainer,
@@ -255,13 +274,22 @@ fun MainScreen(
     val badgeOn by container.settings.badge.collectAsState()
     val navOrderRaw by container.settings.navOrder.collectAsState()
     val navOrder = remember(navOrderRaw) { MainTab.parseOrder(navOrderRaw) }
+    val navBarStyle by container.settings.navBarStyle.collectAsState()
     val ownBanner by container.settings.banner.collectAsState()
     val badgeContext = LocalContext.current
     val ownBadgeStyle by container.settings.badgeStyle.collectAsState()
     LaunchedEffect(badgeOn, ownBanner, ownBadgeStyle) {
-        val ok = runCatching { container.chatRepository.syncOwnBadge(badgeOn, ownBanner, ownBadgeStyle) }.getOrDefault(false)
-        if (!ok && badgeOn) {
-            Toast.makeText(badgeContext, tr("Не удалось обновить метку или баннер Yougram в профиле (проверьте длину «О себе»)"), Toast.LENGTH_LONG).show()
+        // Сеть или TDLib могут быть не готовы сразу после запуска: повторяем без шума и жалуемся только на нехватку места.
+        var result = app.yougram.feature.chat.data.BadgeSync.Failed
+        for (attempt in 0 until 3) {
+            result = runCatching { container.chatRepository.syncOwnBadge(badgeOn, ownBanner, ownBadgeStyle) }
+                .getOrDefault(app.yougram.feature.chat.data.BadgeSync.Failed)
+            if (result != app.yougram.feature.chat.data.BadgeSync.Failed) break
+            kotlinx.coroutines.delay(5_000L * (attempt + 1))
+        }
+        if (badgeOn && result == app.yougram.feature.chat.data.BadgeSync.TooLong && !badgeTooLongShown) {
+            badgeTooLongShown = true
+            Toast.makeText(badgeContext, tr("Метка Yougram не помещается в «О себе». Сократите текст «О себе» или выключите значок"), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -270,6 +298,10 @@ fun MainScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var barsVisible by rememberSaveable { mutableStateOf(true) }
     var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.Home) }
+    val musicPlayer = rememberSaveable(saver = MusicPlayerSheetState.Saver) { MusicPlayerSheetState() }
+    // Полноэкранный плеер по кнопке в верхней панели: раскрывается из места, где кнопка нажата.
+    var musicOverlayOpen by remember { mutableStateOf(false) }
+    var musicOverlayOrigin by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
 
     // История переходов (вкладка + страница настроек): жест «назад» возвращает на предыдущий экран.
     val backStack = remember { mutableStateListOf<Pair<MainTab, SettingsPage>>() }
@@ -298,9 +330,11 @@ fun MainScreen(
             while (backStack.isNotEmpty() && backStack.last().first == MainTab.Settings) backStack.removeAt(backStack.lastIndex)
             settingsPage = SettingsPage.Home
         }
-        backStack.add(tab to SettingsPage.Home)
+        // Музыка помнит свою внутреннюю страницу («Главная» / «Библиотека»), остальные вкладки — Home.
+        backStack.add(tab to (if (tab == MainTab.Music) settingsPage else SettingsPage.Home))
         if (backStack.size > 30) backStack.removeAt(0)
         tab = newTab
+        settingsPage = if (newTab == MainTab.Music) SettingsPage.Music else SettingsPage.Home
     }
     var accountSheetOpen by remember { mutableStateOf(false) }
     // Открыть страницу настроек: справа (планшет) или подэкраном внутри вкладки (телефон).
@@ -309,6 +343,11 @@ fun MainScreen(
         else navigateTo(MainTab.Settings, page)
     }
     LaunchedEffect(tab) { if (tab != MainTab.Settings) onSettingsTabLeft() }
+    // На вкладке «Музыка» settingsPage хранит внутреннюю страницу раздела и всегда должна быть музыкальной.
+    LaunchedEffect(tab, settingsPage) {
+        if (tab == MainTab.Music && settingsPage !in MusicPages) settingsPage = SettingsPage.Music
+    }
+    val inMusicTab = tab == MainTab.Music
 
     val chatListViewModel: ChatListViewModel = viewModel(
         factory = ChatListViewModel.factory(container.chatRepository),
@@ -349,13 +388,20 @@ fun MainScreen(
     )
     // Магазин плагинов: поиск и категории живут в верхней панели, контент опускается ниже них.
     val storePage = tab == MainTab.Settings && settingsPage in PluginStorePages
-    val storeBarTarget = if (storePage) {
-        PluginStoreSearchHeight + (if (PluginStoreSearch.categories.size > 1) PluginStoreChipsHeight else 0.dp)
-    } else 0.dp
+    // Музыка: так же — поиск (и фильтры на «Всей музыке») в верхней панели. В каталоге магазина музыки свой поиск.
+    val musicPage = inMusicTab && settingsPage in MusicPages &&
+            !(settingsPage == SettingsPage.Music && MusicUi.showStore)
+    val storeBarTarget = when {
+        storePage -> PluginStoreSearchHeight + (if (PluginStoreSearch.categories.size > 1) PluginStoreChipsHeight else 0.dp)
+        musicPage -> musicBarHeight(library = settingsPage == SettingsPage.MusicPlaylists)
+        else -> 0.dp
+    }
     val storeBar by animateDpAsState(storeBarTarget, label = "storeBar")
+    // Под мини-плеер: отступ плавно растёт, когда в разделе «Музыка» появляется трек, и уходит, когда плеера нет.
+    val musicMiniInset = rememberMusicMiniInset(inMusicTab)
     val contentPadding = PaddingValues(
         top = topInset + TopBarContentHeight + 8.dp + storeBar,
-        bottom = bottomInset + (if (bareSettingsSubpage) 16.dp else BottomBarHeight + 24.dp),
+        bottom = bottomInset + (if (bareSettingsSubpage) 16.dp else BottomBarHeight + 24.dp) + musicMiniInset,
     )
 
     // Папки — часть верхней панели (только на вкладке «Чаты»), поэтому списку чатов нужен отступ больше.
@@ -431,7 +477,7 @@ fun MainScreen(
     // Анимация 0..1 читается только в фазе layout (через лямбды), поэтому не вызывает рекомпозиций.
     val barsProgress = animateFloatAsState(
         // В настройках верхняя панель не прячется никогда.
-        targetValue = if (barsVisible || searching || selectionActive || tab == MainTab.Settings) 1f else 0f,
+        targetValue = if (barsVisible || searching || selectionActive || tab == MainTab.Settings || inMusicTab) 1f else 0f,
         animationSpec = barsSpec,
         label = "barsProgress",
     )
@@ -462,7 +508,7 @@ fun MainScreen(
         }
     }
 
-    BackHandler(enabled = backStack.isNotEmpty() || inSettingsSubpage) {
+    BackHandler(enabled = (backStack.isNotEmpty() || inSettingsSubpage) && !MusicUi.playerExpanded) {
         haptics(app.yougram.core.ui.Haptics.Kind.Tick)
         goBack()
     }
@@ -473,7 +519,7 @@ fun MainScreen(
     }
 
     // Что сейчас показано: вкладка и (для настроек) подэкран. Смена этого значения запускает анимацию.
-    val screen = tab to (if (tab == MainTab.Settings) settingsPage else SettingsPage.Home)
+    val screen = tab to (if (tab == MainTab.Settings || tab == MainTab.Music) settingsPage else SettingsPage.Home)
 
     Box(Modifier.fillMaxSize()) {
         // Слой с содержимым: именно его размытая копия видна под панелями.
@@ -491,7 +537,9 @@ fun MainScreen(
                     // «Новые» ↔ «Все» в магазине плагинов: без сдвига, поле поиска остаётся на месте.
                     val bothStore = initialState.first == MainTab.Settings && targetState.first == MainTab.Settings &&
                             initialState.second in PluginStorePages && targetState.second in PluginStorePages
-                    if (bothStore) {
+                    val bothMusic = initialState.first == MainTab.Music && targetState.first == MainTab.Music &&
+                            initialState.second in MusicPages && targetState.second in MusicPages
+                    if (bothStore || bothMusic) {
                         fadeIn(tween(200)) togetherWith fadeOut(tween(200))
                     } else {
                         // Открытие (другая вкладка или более глубокий подэкран) — справа налево,
@@ -535,7 +583,7 @@ fun MainScreen(
                             Box(Modifier.fillMaxSize().then(if (underSearchBlur > 0.dp) Modifier.blur(underSearchBlur) else Modifier)) {
                                 HorizontalPager(
                                     state = folderPager,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.fillMaxSize().motionBlurHorizontal(),
                                     key = { page -> if (page == 0) -1 else foldersNow.value.getOrNull(page - 1)?.id ?: (-2 - page) },
                                 ) { page ->
                                     Box(Modifier.fillMaxSize().skipWhenOffscreen()) {
@@ -558,6 +606,7 @@ fun MainScreen(
                                             },
                                             selectedChatId = selectedChatId,
                                             folderId = foldersNow.value.getOrNull(page - 1)?.id,
+                                            onOpenArchive = { openSettingsPage(SettingsPage.Archive) },
                                         )
                                     }
                                 }
@@ -579,12 +628,19 @@ fun MainScreen(
                                 )
                             }
                         }
-                        MainTab.Contacts -> ContactsScreen(
-                            viewModel = viewModel<ContactsViewModel>(factory = ContactsViewModel.factory(container.chatRepository)),
-                            contentPadding = contentPadding,
-                            onOpenChat = onOpenChat,
-                            query = if (searching) query else "",
-                        )
+                        MainTab.Music -> {
+                            val shapeBag = remember(currentPage) { ShapeBag() }
+                            CompositionLocalProvider(LocalShapeBag provides shapeBag) {
+                                SettingsPageContent(
+                                    page = if (currentPage in MusicPages) currentPage else SettingsPage.Music,
+                                    container = container,
+                                    contentPadding = contentPadding,
+                                    onNavigate = { openSettingsPage(it) },
+                                    onOpenChat = onOpenChat,
+                                    onOpenProfile = onOpenProfile,
+                                )
+                            }
+                        }
                         MainTab.Calls -> CallsScreen(
                             viewModel = viewModel<CallsViewModel>(factory = CallsViewModel.factory(container.chatRepository)),
                             contentPadding = contentPadding,
@@ -606,11 +662,12 @@ fun MainScreen(
                                         onNavigate = { openSettingsPage(it) },
                                         onOpenChat = onOpenChat,
                                         onOpenProfile = onOpenProfile,
+                                        query = if (searching) query else "",
                                     )
                                 }
                             }
                             AnimatedVisibility(
-                                visible = searching && query.isNotBlank(),
+                                visible = searching && query.isNotBlank() && currentPage != SettingsPage.Contacts,
                                 enter = fadeIn(searchFade),
                                 exit = fadeOut(fastFade),
                             ) {
@@ -649,14 +706,14 @@ fun MainScreen(
             )
         } else
             GlassTopBar(
-                title = if (inSettingsSubpage) settingsPage.title else tab.title,
-                roundedTitle = tab == MainTab.Settings,
+                title = if (inSettingsSubpage || inMusicTab) settingsPage.title else tab.title,
+                roundedTitle = tab == MainTab.Settings || inMusicTab,
                 searching = searching,
                 searchHint = when (tab) {
                     MainTab.Chats -> "Чаты, контакты, сообщения"
-                    MainTab.Contacts -> "Поиск контактов"
+                    MainTab.Music -> "Поиск музыки"
                     MainTab.Calls -> "Поиск звонков"
-                    MainTab.Settings -> "Поиск по настройкам"
+                    MainTab.Settings -> if (settingsPage == SettingsPage.Contacts) "Поиск контактов" else "Поиск по настройкам"
                 },
                 query = query,
                 onQueryChange = { query = it },
@@ -664,9 +721,10 @@ fun MainScreen(
                     searching = false
                     query = ""
                 },
-                onBack = if (inSettingsSubpage) {
+                onBack = if (inSettingsSubpage || (inMusicTab && backStack.isNotEmpty())) {
                     { goBack() }
                 } else null,
+                searchWithBack = tab == MainTab.Settings && settingsPage == SettingsPage.Contacts,
                 folders = if (showFolders) folders else emptyList(),
                 folderUnread = folderUnread,
                 selectionCount = if (selectionActive) selection.size else 0,
@@ -704,8 +762,16 @@ fun MainScreen(
                 onAddStory = { onOpenStories(0L, 0) },
                 searchOnTop = chatPrefs.searchOnTop,
                 onSearch = { searching = true },
+                onMusic = { rect ->
+                    musicOverlayOrigin = rect
+                    musicOverlayOpen = true
+                },
                 storeBarHeight = storeBar,
-                storeContent = if (storePage) ({ PluginStoreTopBar() }) else null,
+                storeContent = when {
+                    storePage -> ({ PluginStoreTopBar() })
+                    musicPage -> ({ MusicTopBar(playlists = settingsPage == SettingsPage.MusicPlaylists) })
+                    else -> null
+                },
                 backdrop = backdrop,
                 glass = glass,
                 topInset = topInset,
@@ -754,7 +820,8 @@ fun MainScreen(
         } else {
             // Пока открыт менеджер аккаунтов, навбар уезжает вниз за край экрана.
             val navHidden = (accountSheetOpen && tab == MainTab.Settings) ||
-                    (tab == MainTab.Settings && settingsPage != SettingsPage.Home)
+                    (tab == MainTab.Settings && settingsPage != SettingsPage.Home) ||
+                    inMusicTab
             val navProgress by animateFloatAsState(
                 targetValue = if (navHidden) 0f else 1f,
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
@@ -800,6 +867,7 @@ fun MainScreen(
                 bottomInset = bottomInset,
                 haptics = false,
                 progress = { navProgress },
+                style = navBarStyle,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
@@ -831,6 +899,36 @@ fun MainScreen(
             )
         }
 
+        // Музыка: своя нижняя панель («Вся музыка / Плейлисты»), устроенная как у магазина плагинов.
+        val musicBarShown = inMusicTab && settingsPage in MusicPages
+        LaunchedEffect(musicBarShown) {
+            if (!musicBarShown) MusicUi.reset()
+        }
+        val musicBarProgress by animateFloatAsState(
+            targetValue = if (musicBarShown) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+            label = "music-bar",
+        )
+        // Пока панель уезжает после выхода из раздела, выбранной остаётся последняя вкладка.
+        var lastMusicPage by remember { mutableStateOf(SettingsPage.Music) }
+        if (musicBarShown) lastMusicPage = settingsPage
+        if (musicBarProgress > 0.001f || musicBarShown) {
+            MusicGlassBar(
+                selected = lastMusicPage,
+                onSelect = {
+                    MusicUi.query = ""
+                    // Повторное нажатие на вкладку возвращает к её корню.
+                    if (it == settingsPage) MusicUi.resetNav()
+                    settingsPage = it
+                },
+                backdrop = backdrop,
+                glass = glass,
+                bottomInset = bottomInset,
+                progress = { musicBarProgress },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
         // Стекло под системной панелью навигации. Рисуется поверх «таблетки», поэтому она уезжает «под» него.
         Box(
             Modifier
@@ -838,6 +936,15 @@ fun MainScreen(
                 .fillMaxWidth()
                 .height(bottomInset)
                 .glass(backdrop, glass, RectangleShape),
+        )
+
+        // Плеер: мини-версия над нижней панелью раздела «Музыка» и полноэкранная версия поверх всего.
+        MusicPlayerHost(
+            state = musicPlayer,
+            sectionVisible = inMusicTab && settingsPage in MusicPages,
+            backdrop = backdrop,
+            glass = glass,
+            bottomOffset = bottomInset,
         )
 
         // Менеджер аккаунтов: полупрозрачная панель с размытием, выезжает снизу.
@@ -854,6 +961,15 @@ fun MainScreen(
                 onDismiss = { accountSheetOpen = false },
             )
         }
+
+        // Полноэкранный плеер по кнопке в верхней панели: последний слой, растёт из нажатой кнопки.
+        ChatMusicPlayerOverlay(
+            open = musicOverlayOpen,
+            onClose = { musicOverlayOpen = false },
+            backdrop = backdrop,
+            glass = glass,
+            origin = musicOverlayOrigin,
+        )
     }
 }
 
@@ -891,6 +1007,8 @@ private fun GlassTopBar(
     onAddStory: () -> Unit,
     searchOnTop: Boolean,
     onSearch: () -> Unit,
+    onMusic: (androidx.compose.ui.geometry.Rect) -> Unit,
+    searchWithBack: Boolean = false,
     backdrop: BackdropState,
     glass: GlassSettings,
     topInset: Dp,
@@ -924,8 +1042,8 @@ private fun GlassTopBar(
                         storeBarHeight,
             )
             .glassTopBar(backdrop, glass)
-            // Хэллоуинские частички: только в верхней панели, под её содержимым.
-            .halloweenFall(speedScale = 3f),
+            // Частички ивента (тыквы / снег): только в верхней панели, под её содержимым.
+            .eventFall(speedScale = 3f),
     ) {
         Row(
             Modifier
@@ -1063,13 +1181,30 @@ private fun GlassTopBar(
                                 },
                             )
                         }
-                        if (onBack == null && (searchOnTop || canReadAll)) Spacer(Modifier.weight(1f))
+                        // Кнопка плеера есть на всех страницах верхней панели, пока в плеере загружен трек.
+                        val musicTrack by MusicPlayer.current.collectAsState()
+                        val musicPlaying by MusicPlayer.playing.collectAsState()
+                        val showMusic = musicTrack != null
+                        if (showMusic || searchWithBack || (onBack == null && (searchOnTop || canReadAll))) Spacer(Modifier.weight(1f))
+                        if (showMusic) {
+                            var musicBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                            ExpressiveIconButton(
+                                onClick = { musicBounds?.let(onMusic) },
+                                modifier = Modifier.onGloballyPositioned { musicBounds = it.boundsInRoot() },
+                            ) {
+                                Icon(
+                                    if (musicPlaying) Icons.Filled.GraphicEq else Icons.Filled.MusicNote,
+                                    contentDescription = tr("Плеер"),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
                         if (canReadAll && onBack == null) {
                             ExpressiveIconButton(onClick = onReadAll) {
                                 Icon(Icons.Filled.DoneAll, contentDescription = tr("Прочитать всё"))
                             }
                         }
-                        if (searchOnTop && onBack == null) {
+                        if (searchWithBack || (searchOnTop && onBack == null)) {
                             ExpressiveIconButton(onClick = onSearch) {
                                 Icon(Icons.Filled.Search, contentDescription = tr("Поиск"))
                             }
@@ -1138,7 +1273,7 @@ private fun FolderTabs(
             .fillMaxWidth()
             .height(FolderBarHeight)
             .onSizeChanged { viewportPx = it.width }
-            .horizontalScroll(scroll)
+            .motionBlurHorizontal().horizontalScroll(scroll)
             .padding(start = 20.dp, end = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1239,8 +1374,30 @@ private val NavPadVertical = 8.dp
 private val NavPadHorizontal = 8.dp
 
 private val PluginStorePages = setOf(SettingsPage.Plugins, SettingsPage.PluginsNew)
+private val MusicPages = setOf(SettingsPage.Music, SettingsPage.MusicPlaylists, SettingsPage.MusicLocal)
 
 private class PluginBarTab(val page: SettingsPage, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+
+/** Нижняя панель раздела «Музыка». */
+@Composable
+internal fun MusicGlassBar(
+    selected: SettingsPage,
+    onSelect: (SettingsPage) -> Unit,
+    backdrop: BackdropState,
+    glass: GlassSettings,
+    bottomInset: Dp,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val tabs = remember {
+        listOf(
+            PluginBarTab(SettingsPage.Music, "Главная", Icons.Filled.Home),
+            PluginBarTab(SettingsPage.MusicPlaylists, "Библиотека", Icons.Filled.LibraryMusic),
+            PluginBarTab(SettingsPage.MusicLocal, "На устройстве", Icons.Filled.PhoneAndroid),
+        )
+    }
+    SectionGlassBar(tabs, selected, onSelect, backdrop, glass, bottomInset, progress, modifier)
+}
 
 /** Нижняя панель страниц плагинов: та же «таблетка» и та же пружинная анимация вкладок, что у основного навбара. */
 @Composable
@@ -1260,6 +1417,21 @@ private fun PluginsGlassBar(
             PluginBarTab(SettingsPage.PluginManager, "Менеджер", Icons.Filled.Extension),
         )
     }
+    SectionGlassBar(tabs, selected, onSelect, backdrop, glass, bottomInset, progress, modifier)
+}
+
+/** Общая «таблетка» вкладок раздела (плагины, музыка). */
+@Composable
+private fun SectionGlassBar(
+    tabs: List<PluginBarTab>,
+    selected: SettingsPage,
+    onSelect: (SettingsPage) -> Unit,
+    backdrop: BackdropState,
+    glass: GlassSettings,
+    bottomInset: Dp,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val baseLabelStyle = MaterialTheme.typography.labelLargeEmphasized
@@ -1339,7 +1511,7 @@ private fun PluginBarTabItem(tab: PluginBarTab, selected: Boolean, extra: Dp, st
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(NavSlot), contentAlignment = Alignment.Center) {
-                Icon(tab.icon, contentDescription = if (selected) null else tab.title, tint = content, modifier = Modifier.size(24.dp))
+                Icon(tab.icon, contentDescription = if (selected) null else tr(tab.title), tint = content, modifier = Modifier.size(24.dp))
             }
             if (selected || frac > 0.001f) {
                 Text(

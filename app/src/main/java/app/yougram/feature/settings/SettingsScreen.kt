@@ -20,6 +20,7 @@ import app.yougram.core.settings.PlateRepository
 import app.yougram.core.settings.SettingsRepository
 import app.yougram.feature.settings.appearance.AppIconSection
 import app.yougram.feature.settings.appearance.BlurTypeRow
+import app.yougram.feature.settings.appearance.NavBarStyleRow
 import app.yougram.feature.settings.appearance.CustomIconSection
 import app.yougram.feature.settings.appearance.GlassPreview
 import app.yougram.feature.settings.appearance.PlateSection
@@ -30,6 +31,8 @@ import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SettingsFootnote
 import app.yougram.feature.settings.component.SettingsPageColumn
+import app.yougram.core.ui.MotionBlurIntensity
+import androidx.compose.material.icons.filled.BlurOn
 import kotlin.math.roundToInt
 
 @Composable
@@ -105,6 +108,28 @@ fun SettingsScreen(
             }
             SettingsFootnote("Предпросмотр показывает размытие по Гауссу, выбранный тип применяется к самим панелям.")
 
+            SectionLabel("Движение")
+            val motionBlur by settings.motionBlur.collectAsState()
+            SettingGroup {
+                item {
+                    SettingRow(
+                        title = "Моушен-блюр",
+                        subtitle = if (motionBlur <= 0f) "Выключен" else "${(motionBlur * 100).roundToInt()} %",
+                        icon = Icons.Filled.BlurOn,
+                        belowFullWidth = true,
+                        below = {
+                            // Шаг 5 %, чтобы легко попадать в 0 и 100 %.
+                            DotSlider(
+                                motionBlur,
+                                { settings.setMotionBlur((it * 20f).roundToInt() / 20f) },
+                                0f..MotionBlurIntensity.MAX,
+                            )
+                        },
+                    )
+                }
+            }
+            SettingsFootnote("Размытие списков при быстрой прокрутке. Не работает, если отключены системные анимации.")
+
             NavOrderSection(settings)
 
             PlateSection(plates)
@@ -115,12 +140,17 @@ fun SettingsScreen(
 @Composable
 private fun NavOrderSection(settings: SettingsRepository) {
     val raw by settings.navOrder.collectAsState()
+    val navStyle by settings.navBarStyle.collectAsState()
     val order = MainTab.parseOrder(raw)
     fun move(i: Int, dir: Int) {
         val j = i + dir
         if (j !in order.indices) return
         val next = order.toMutableList().apply { val t = this[i]; this[i] = this[j]; this[j] = t }
         settings.setNavOrder(MainTab.serializeOrder(next))
+    }
+    SectionLabel("Навбар")
+    SettingGroup {
+        item { NavBarStyleRow(navStyle, settings::setNavBarStyle) }
     }
     SectionLabel("Порядок вкладок навбара")
     SettingGroup {

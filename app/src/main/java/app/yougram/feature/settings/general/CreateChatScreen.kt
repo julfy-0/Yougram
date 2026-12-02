@@ -11,6 +11,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,12 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import app.yougram.core.i18n.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,9 +57,12 @@ import app.yougram.core.ui.component.LoadingIndicator
 import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.chat.data.ContactItem
 import app.yougram.feature.chat.data.UsernameCheck
-import app.yougram.feature.settings.component.SectionLabel
+import app.yougram.feature.settings.component.ConnectedChoiceGroup
+import app.yougram.feature.settings.component.ExpressiveSectionHeader
+import app.yougram.feature.settings.component.LocalExpressiveSettings
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingsFootnote
+import app.yougram.feature.settings.component.SettingsStatusText
 import app.yougram.feature.settings.component.SettingsPageColumn
 import java.io.File
 import kotlinx.coroutines.delay
@@ -70,18 +71,9 @@ import kotlinx.coroutines.launch
 private val UsernameRegex = Regex("^[A-Za-z][A-Za-z0-9_]{4,31}$")
 private const val UsernameHint = "От 5 до 32 символов: латиница, цифры и «_», первая — буква"
 
-/** Поле Material 3 без собственного фона и линии: фон даёт сегмент группы. */
-@Composable
-private fun flatFieldColors() = TextFieldDefaults.colors(
-    focusedContainerColor = Color.Transparent,
-    unfocusedContainerColor = Color.Transparent,
-    disabledContainerColor = Color.Transparent,
-    errorContainerColor = Color.Transparent,
-    focusedIndicatorColor = Color.Transparent,
-    unfocusedIndicatorColor = Color.Transparent,
-    disabledIndicatorColor = Color.Transparent,
-    errorIndicatorColor = Color.Transparent,
-)
+/** Скруглённое поле Expressive внутри сегмента группы. */
+private val FieldShape = RoundedCornerShape(20.dp)
+private val FieldPadding = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
 
 /** Создание группы (название, фото, описание, участники) или канала (название, фото, описание, тип и адрес). */
 @Composable
@@ -146,10 +138,11 @@ fun CreateChatScreen(
     val scheme = MaterialTheme.colorScheme
     val cookie = MaterialShapes.Cookie9Sided.toShape()
 
+    CompositionLocalProvider(LocalExpressiveSettings provides true) {
     SettingsPageColumn(contentPadding) {
         // Фото: крупная «печенька» Material 3 Expressive; бейдж справа внизу убирает фото.
         Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(120.dp)) {
+            Box(Modifier.size(132.dp)) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -164,14 +157,14 @@ fun CreateChatScreen(
                         Avatar(
                             title = title.ifBlank { if (channel) "Канал" else "Группа" },
                             path = photoPath,
-                            size = 120.dp,
+                            size = 132.dp,
                             shape = cookie,
                         )
                     } else {
                         Icon(
                             Icons.Filled.CameraAlt,
                             contentDescription = tr("Выбрать фото"),
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier.size(44.dp),
                             tint = scheme.onPrimaryContainer,
                         )
                     }
@@ -180,7 +173,7 @@ fun CreateChatScreen(
                     Box(
                         Modifier
                             .align(Alignment.BottomEnd)
-                            .size(36.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(scheme.secondaryContainer)
                             .clickable {
@@ -192,9 +185,20 @@ fun CreateChatScreen(
                         Icon(
                             Icons.Filled.Close,
                             contentDescription = tr("Убрать фото"),
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(22.dp),
                             tint = scheme.onSecondaryContainer,
                         )
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(22.dp), tint = scheme.onPrimary)
                     }
                 }
             }
@@ -202,43 +206,38 @@ fun CreateChatScreen(
 
         SettingGroup {
             item {
-                TextField(
+                OutlinedTextField(
                     value = title,
                     onValueChange = { if (it.length <= 128) title = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = FieldPadding,
+                    shape = FieldShape,
                     singleLine = true,
+                    textStyle = MaterialTheme.typography.titleMedium,
                     label = { Text(if (channel) "Название канала" else "Название группы") },
-                    colors = flatFieldColors(),
                 )
             }
             item {
-                TextField(
+                OutlinedTextField(
                     value = description,
                     onValueChange = { if (it.length <= 255) description = it },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = FieldPadding,
+                    shape = FieldShape,
                     minLines = 2,
                     maxLines = 5,
                     label = { Text("Описание (необязательно)") },
                     supportingText = { Text("${description.length}/255") },
-                    colors = flatFieldColors(),
                 )
             }
         }
 
         if (channel) {
-            SectionLabel("Тип канала")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = !isPublic,
-                    onClick = { isPublic = false },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                ) { Text("Приватный") }
-                SegmentedButton(
-                    selected = isPublic,
-                    onClick = { isPublic = true },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                ) { Text("Публичный") }
-            }
+            ExpressiveSectionHeader("Тип канала")
+            ConnectedChoiceGroup(
+                options = listOf(false, true),
+                selected = isPublic,
+                label = { if (it) "Публичный" else "Приватный" },
+                onSelect = { isPublic = it },
+            )
             if (isPublic) {
                 val status = when {
                     username.isEmpty() || !usernameValid -> UsernameHint
@@ -253,18 +252,18 @@ fun CreateChatScreen(
                     (!usernameValid || (usernameCheck != null && usernameCheck != UsernameCheck.Ok))
                 SettingGroup {
                     item {
-                        TextField(
+                        OutlinedTextField(
                             value = username,
                             onValueChange = { v ->
                                 username = v.filter { (it.isLetterOrDigit() && it.code < 128) || it == '_' }.take(32)
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = FieldPadding,
+                            shape = FieldShape,
                             singleLine = true,
                             prefix = { Text("t.me/") },
                             label = { Text("Адрес канала") },
                             isError = bad,
                             supportingText = { Text(status) },
-                            colors = flatFieldColors(),
                         )
                     }
                 }
@@ -272,17 +271,17 @@ fun CreateChatScreen(
                 SettingsFootnote("В приватный канал можно вступить только по пригласительной ссылке.")
             }
         } else {
-            SectionLabel(tr("Участники") + if (selected.isNotEmpty()) " · ${selected.size}" else "")
+            ExpressiveSectionHeader("Участники", count = selected.size.takeIf { it > 0 })
             SettingGroup {
                 item {
-                    TextField(
+                    OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = FieldPadding,
+                        shape = CircleShape,
                         singleLine = true,
                         placeholder = { Text("Поиск по контактам") },
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                        colors = flatFieldColors(),
                     )
                 }
             }
@@ -302,10 +301,10 @@ fun CreateChatScreen(
                                         role = Role.Checkbox,
                                         onValueChange = { selected = if (it) selected + c.id else selected - c.id },
                                     )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                FileAvatar(title = c.name, fileId = c.avatarFileId, fileState = repository::fileState, size = 40.dp)
+                                FileAvatar(title = c.name, fileId = c.avatarFileId, fileState = repository::fileState, size = 44.dp, shape = cookie)
                                 Spacer(Modifier.width(12.dp))
                                 Text(
                                     c.name,
@@ -321,8 +320,8 @@ fun CreateChatScreen(
                 }
             }
             when {
-                shown.size > 60 -> SettingsFootnote("Показаны первые 60 контактов, уточните поиск")
-                contacts.isEmpty() -> SettingsFootnote("Контактов пока нет, участников можно добавить позже.")
+                shown.size > 60 -> SettingsStatusText("Показаны первые 60 контактов, уточните поиск")
+                contacts.isEmpty() -> SettingsStatusText("Контактов пока нет, участников можно добавить позже.")
             }
         }
 
@@ -349,13 +348,16 @@ fun CreateChatScreen(
                 }
             },
             enabled = canCreate,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+            modifier = Modifier.fillMaxWidth().height(64.dp),
         ) {
             if (busy) {
                 LoadingIndicator(Modifier.size(24.dp), color = scheme.onPrimary)
             } else {
-                Text(if (channel) "Создать канал" else "Создать группу")
+                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(if (channel) "Создать канал" else "Создать группу", style = MaterialTheme.typography.titleMedium)
             }
         }
+    }
     }
 }

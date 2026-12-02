@@ -1,5 +1,6 @@
 package app.yougram.feature.update.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,7 +62,7 @@ fun UpdateAvailableDialog(
                 )
                 Text("Что изменилось:", style = MaterialTheme.typography.titleSmall)
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 240.dp).motionBlurVertical().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (lines.isEmpty()) {

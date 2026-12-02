@@ -1,10 +1,12 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package app.yougram.core.ui.wallpaper
 
-import app.yougram.core.i18n.tr
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,19 +29,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Add
-import app.yougram.core.ui.component.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import app.yougram.core.ui.component.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import app.yougram.core.i18n.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,10 +56,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.yougram.core.i18n.Text
+import app.yougram.core.i18n.tr
+import app.yougram.core.ui.motionBlurHorizontal
+import app.yougram.core.ui.motionBlurVertical
+import app.yougram.feature.settings.component.ConnectedChoiceGroup
+import app.yougram.feature.settings.component.DotSlider
+import app.yougram.feature.settings.component.LocalExpressiveSettings
+import app.yougram.feature.settings.component.SectionLabel
+import app.yougram.feature.settings.component.SettingGroup
+import app.yougram.feature.settings.component.SettingRow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** Полноэкранный выбор обоев поверх текущего экрана (диалог), навигация не нужна. */
@@ -66,7 +83,9 @@ fun WallpaperDialog(onDismiss: () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            WallpaperScreen(onBack = onDismiss)
+            CompositionLocalProvider(LocalExpressiveSettings provides true) {
+                WallpaperScreen(onBack = onDismiss)
+            }
         }
     }
 }
@@ -74,16 +93,30 @@ fun WallpaperDialog(onDismiss: () -> Unit) {
 @Composable
 fun WallpaperScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Назад")) }
-            Text("Обои чата", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalIconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Назад"))
+            }
+            Spacer(Modifier.size(12.dp))
+            Text(
+                "Обои чата",
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                modifier = Modifier.weight(1f),
+            )
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Column(
+            Modifier.weight(1f).motionBlurVertical().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        ) {
             WallpaperContent()
             Spacer(Modifier.height(24.dp))
         }
     }
 }
+
+private val WallpaperTabs = listOf("Цвета", "Узоры", "Фото", "Свой")
 
 /** Содержимое выбора обоев без собственной прокрутки и шапки: встраивается в «Настройки → Внешний вид». */
 @Composable
@@ -92,7 +125,16 @@ fun WallpaperContent() {
     val store = remember { WallpaperStore.get(context) }
     val config by store.config.collectAsState()
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(if (config.kind == WallpaperKind.Pattern) 1 else if (config.kind == WallpaperKind.Photo) 2 else if (config.presetId == CustomPresetId) 3 else 0) }
+    var tab by remember {
+        mutableIntStateOf(
+            when {
+                config.kind == WallpaperKind.Pattern -> 1
+                config.kind == WallpaperKind.Photo -> 2
+                config.presetId == CustomPresetId -> 3
+                else -> 0
+            },
+        )
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -101,15 +143,14 @@ fun WallpaperContent() {
         }
     }
 
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Preview(config)
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Цвета", "Узоры", "Фото", "Свой").forEachIndexed { i, title ->
-                FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(title) })
-            }
-        }
-        Spacer(Modifier.height(14.dp))
+        ConnectedChoiceGroup(
+            options = listOf(0, 1, 2, 3),
+            selected = tab,
+            label = { WallpaperTabs[it] },
+            onSelect = { tab = it },
+        )
         when (tab) {
             0 -> PresetsTab(config, store)
             1 -> PatternsTab(config, store)
@@ -118,22 +159,43 @@ fun WallpaperContent() {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             })
         }
-        Spacer(Modifier.height(16.dp))
         if (config.kind != WallpaperKind.None) {
-            OutlinedButton(
-                onClick = { store.update { it.copy(kind = WallpaperKind.None) } },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Убрать обои") }
+            SettingGroup {
+                item {
+                    SettingRow(
+                        title = "Убрать обои",
+                        subtitle = "Вернуть обычный фон чата",
+                        icon = Icons.Filled.DeleteOutline,
+                        onClick = { store.update { it.copy(kind = WallpaperKind.None) } },
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun Preview(config: WallpaperConfig) {
-    val shape = RoundedCornerShape(20.dp)
-    Box(Modifier.fillMaxWidth().height(200.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(248.dp)
+            .clip(RoundedCornerShape(40.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
         WallpaperBackground(config, Modifier.fillMaxSize(), patternScale = 0.8f)
-        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.Bottom) {
+        Surface(
+            modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+        ) {
+            Text(
+                "Предпросмотр",
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Bottom) {
             Bubble("Привет! Как тебе такие обои?", mine = false)
             Spacer(Modifier.height(6.dp))
             Bubble("Выглядит отлично", mine = true)
@@ -143,128 +205,219 @@ private fun Preview(config: WallpaperConfig) {
 
 @Composable
 private fun Bubble(text: String, mine: Boolean) {
+    val shape = RoundedCornerShape(
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomEnd = if (mine) 6.dp else 20.dp,
+        bottomStart = if (mine) 20.dp else 6.dp,
+    )
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Text(
             text,
-            color = Color.White,
+            color = if (mine) MaterialTheme.colorScheme.onPrimary else Color.White,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.9f) else Color(0xFF3A3A40))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .clip(shape)
+                .background(if (mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.92f) else Color(0xFF3A3A40))
+                .padding(horizontal = 14.dp, vertical = 9.dp),
         )
     }
 }
 
 @Composable
 private fun PresetsTab(config: WallpaperConfig, store: WallpaperStore) {
-    val tiles = WallpaperPresets
-    tiles.chunked(4).forEach { row ->
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            row.forEach { p ->
-                val selected = config.kind == WallpaperKind.Preset && config.presetId == p.id
-                Tile(
-                    selected = selected,
-                    title = p.title,
-                    modifier = Modifier.weight(1f),
-                    onClick = { store.update { it.copy(kind = WallpaperKind.Preset, presetId = p.id) } },
-                ) {
-                    WallpaperBackground(
-                        WallpaperConfig(kind = WallpaperKind.Preset, presetId = p.id),
-                        Modifier.fillMaxSize(),
-                    )
+    SettingGroup {
+        item {
+            Column(Modifier.padding(16.dp)) {
+                WallpaperPresets.chunked(4).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        row.forEach { p ->
+                            val selected = config.kind == WallpaperKind.Preset && config.presetId == p.id
+                            Tile(
+                                selected = selected,
+                                title = p.title,
+                                modifier = Modifier.weight(1f),
+                                onClick = { store.update { it.copy(kind = WallpaperKind.Preset, presetId = p.id) } },
+                            ) {
+                                WallpaperBackground(
+                                    WallpaperConfig(kind = WallpaperKind.Preset, presetId = p.id),
+                                    Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
-            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
 
 @Composable
 private fun PatternsTab(config: WallpaperConfig, store: WallpaperStore) {
-    Text("Подложка", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        (listOf(config.resolveCustomPreset()) + WallpaperPresets).forEach { p ->
-            val selected = config.presetId == p.id
-            Box(
+    SectionLabel("Подложка")
+    SettingGroup {
+        item {
+            Row(
                 Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(if (p.colors.size == 1) listOf(p.colors[0], p.colors[0]) else p.colors))
-                    .border(
-                        BorderStroke(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                        CircleShape,
-                    )
-                    .clickable { store.update { it.copy(kind = WallpaperKind.Pattern, presetId = p.id) } },
-            )
-        }
-    }
-    Spacer(Modifier.height(14.dp))
-    WallpaperPattern.entries.chunked(3).forEach { row ->
-        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            row.forEach { pattern ->
-                val selected = config.kind == WallpaperKind.Pattern && config.pattern == pattern
-                Tile(
-                    selected = selected,
-                    title = pattern.title,
-                    modifier = Modifier.weight(1f),
-                    onClick = { store.update { it.copy(kind = WallpaperKind.Pattern, pattern = pattern) } },
-                ) {
-                    WallpaperBackground(
-                        WallpaperConfig(
-                            kind = WallpaperKind.Pattern,
-                            presetId = config.presetId,
-                            pattern = pattern,
-                            patternIntensity = config.patternIntensity.coerceAtLeast(0.14f),
-                            customColors = config.customColors,
-                            gradientType = config.gradientType,
-                            gradientAngle = config.gradientAngle,
-                        ),
-                        Modifier.fillMaxSize(),
-                        patternScale = 0.6f,
+                    .fillMaxWidth()
+                    .motionBlurHorizontal()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                (listOf(config.resolveCustomPreset()) + WallpaperPresets).forEach { p ->
+                    Swatch(
+                        brush = Brush.linearGradient(if (p.colors.size == 1) listOf(p.colors[0], p.colors[0]) else p.colors),
+                        selected = config.presetId == p.id,
+                        size = 44.dp,
+                        onClick = { store.update { it.copy(kind = WallpaperKind.Pattern, presetId = p.id) } },
                     )
                 }
             }
-            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
-    LabeledSlider("Яркость узора", config.patternIntensity, 0.04f..0.4f) { v -> store.update { it.copy(patternIntensity = v) } }
+    SectionLabel("Узор")
+    SettingGroup {
+        item {
+            Column(Modifier.padding(16.dp)) {
+                WallpaperPattern.entries.chunked(3).forEach { row ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        row.forEach { pattern ->
+                            val selected = config.kind == WallpaperKind.Pattern && config.pattern == pattern
+                            Tile(
+                                selected = selected,
+                                title = pattern.title,
+                                modifier = Modifier.weight(1f),
+                                onClick = { store.update { it.copy(kind = WallpaperKind.Pattern, pattern = pattern) } },
+                            ) {
+                                WallpaperBackground(
+                                    WallpaperConfig(
+                                        kind = WallpaperKind.Pattern,
+                                        presetId = config.presetId,
+                                        pattern = pattern,
+                                        patternIntensity = config.patternIntensity.coerceAtLeast(0.14f),
+                                        customColors = config.customColors,
+                                        gradientType = config.gradientType,
+                                        gradientAngle = config.gradientAngle,
+                                    ),
+                                    Modifier.fillMaxSize(),
+                                    patternScale = 0.6f,
+                                )
+                            }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        item {
+            SliderRow("Яркость узора", config.patternIntensity, 0.04f..0.4f, percent = true) { v ->
+                store.update { it.copy(patternIntensity = v) }
+            }
+        }
+    }
 }
 
 @Composable
 private fun PhotoTab(config: WallpaperConfig, store: WallpaperStore, onPick: () -> Unit) {
     val hasPhoto = config.photoStamp != 0L
-    Button(onClick = onPick, modifier = Modifier.fillMaxWidth()) {
-        Text(if (hasPhoto) "Выбрать другое фото" else "Выбрать фото из галереи")
+    SettingGroup {
+        item {
+            SettingRow(
+                title = if (hasPhoto) "Выбрать другое фото" else "Выбрать фото из галереи",
+                subtitle = if (hasPhoto) null else "Фото сохраняется внутри приложения и подгоняется под экран",
+                icon = Icons.Filled.PhotoLibrary,
+                onClick = onPick,
+            )
+        }
+        if (hasPhoto && config.kind != WallpaperKind.Photo) {
+            item {
+                SettingRow(
+                    title = "Включить сохранённое фото",
+                    icon = Icons.Filled.Image,
+                    onClick = { store.update { it.copy(kind = WallpaperKind.Photo) } },
+                )
+            }
+        }
     }
     if (hasPhoto) {
-        Spacer(Modifier.height(8.dp))
-        if (config.kind != WallpaperKind.Photo) {
-            OutlinedButton(
-                onClick = { store.update { it.copy(kind = WallpaperKind.Photo) } },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Включить сохранённое фото") }
-            Spacer(Modifier.height(8.dp))
+        SettingGroup {
+            item {
+                SliderRow("Затемнение", config.photoDim, 0f..0.8f, percent = true) { v ->
+                    store.update { it.copy(photoDim = v) }
+                }
+            }
+            item {
+                SliderRow("Размытие", config.photoBlur, 0f..24f, percent = false) { v ->
+                    store.update { it.copy(photoBlur = v) }
+                }
+            }
         }
-        LabeledSlider("Затемнение", config.photoDim, 0f..0.8f) { v -> store.update { it.copy(photoDim = v) } }
-        LabeledSlider("Размытие", config.photoBlur, 0f..24f) { v -> store.update { it.copy(photoBlur = v) } }
-        OutlinedButton(onClick = { store.removePhoto() }, modifier = Modifier.fillMaxWidth()) { Text("Удалить фото") }
-    } else {
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Фото сохраняется внутри приложения и подгоняется под экран.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SettingGroup {
+            item {
+                SettingRow(
+                    title = "Удалить фото",
+                    icon = Icons.Filled.DeleteOutline,
+                    onClick = { store.removePhoto() },
+                )
+            }
+        }
     }
 }
 
+/** Строка настроек с ползунком Expressive и значением справа. */
 @Composable
-private fun LabeledSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Column(Modifier.padding(top = 4.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(value = value.coerceIn(range.start, range.endInclusive), onValueChange = onChange, valueRange = range)
+private fun SliderRow(
+    title: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    percent: Boolean,
+    onChange: (Float) -> Unit,
+) {
+    val v = value.coerceIn(range.start, range.endInclusive)
+    val shown = if (percent) "${(v * 100).roundToInt()} %" else v.roundToInt().toString()
+    SettingRow(
+        title = title,
+        value = shown,
+        belowFullWidth = true,
+        below = { DotSlider(v, onChange, range) },
+    )
+}
+
+/** Круглый образец цвета: выбранный превращается в «печенье» с галочкой. */
+@Composable
+private fun Swatch(brush: Brush, selected: Boolean, size: Dp, onClick: () -> Unit) {
+    val shape = if (selected) MaterialShapes.Cookie9Sided.toShape() else CircleShape
+    Box(
+        Modifier
+            .size(size)
+            .clip(shape)
+            .background(brush)
+            .border(
+                BorderStroke(
+                    if (selected) 3.dp else 1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                shape,
+            )
+            .clickable(role = Role.RadioButton, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -276,7 +429,12 @@ private fun Tile(
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val corner by animateDpAsState(
+        targetValue = if (selected) 28.dp else 16.dp,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Dp>(),
+        label = "tileCorner",
+    )
+    val shape = RoundedCornerShape(corner.coerceAtLeast(0.dp))
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
@@ -284,21 +442,39 @@ private fun Tile(
                 .aspectRatio(0.75f)
                 .clip(shape)
                 .border(
-                    BorderStroke(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                    BorderStroke(
+                        if (selected) 3.dp else 1.dp,
+                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ),
                     shape,
                 )
-                .clickable(onClick = onClick),
+                .clickable(role = Role.RadioButton, onClick = onClick),
         ) {
             content()
             if (selected) {
                 Box(
-                    Modifier.align(Alignment.Center).size(28.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(32.dp)
+                        .background(MaterialTheme.colorScheme.primary, MaterialShapes.Cookie9Sided.toShape()),
                     contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Text(title, style = MaterialTheme.typography.labelSmall, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+            maxLines = 1,
+        )
     }
 }
 
@@ -306,15 +482,15 @@ private fun Tile(
 @Composable
 fun WallpaperSettingsRow(modifier: Modifier = Modifier) {
     var open by remember { androidx.compose.runtime.mutableStateOf(false) }
-    Column(
-        modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Text("Обои чата", style = MaterialTheme.typography.bodyLarge)
-        Text(
-            "Цвета, узоры и своё фото",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    SettingGroup(modifier) {
+        item {
+            SettingRow(
+                title = "Обои чата",
+                subtitle = "Цвета, узоры и своё фото",
+                icon = Icons.Filled.Image,
+                onClick = { open = true },
+            )
+        }
     }
     if (open) WallpaperDialog(onDismiss = { open = false })
 }
@@ -336,39 +512,45 @@ private fun CustomTab(config: WallpaperConfig, store: WallpaperStore) {
         )
     }
 
-    Text("Цвета (до 5)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        colors.forEachIndexed { i, c ->
-            Box(
+    SectionLabel("Цвета (до 5)")
+    SettingGroup {
+        item {
+            Row(
                 Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color(c))
-                    .border(
-                        BorderStroke(if (i == index) 3.dp else 1.dp, if (i == index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                        CircleShape,
+                    .fillMaxWidth()
+                    .motionBlurHorizontal()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                colors.forEachIndexed { i, c ->
+                    Swatch(
+                        brush = Brush.linearGradient(listOf(Color(c), Color(c))),
+                        selected = i == index,
+                        size = 48.dp,
+                        onClick = { selected = i },
                     )
-                    .clickable { selected = i },
-            )
-        }
-        if (colors.size < 5) {
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable {
-                    apply { it.copy(customColors = it.customColors + it.customColors.last()) }
-                    selected = colors.size
-                },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Add, contentDescription = tr("Добавить цвет"), modifier = Modifier.size(20.dp)) }
-        }
-        if (colors.size > 1) {
-            Box(
-                Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant).clickable {
-                    apply { it.copy(customColors = it.customColors.filterIndexed { i, _ -> i != index }) }
-                    selected = 0
-                },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.Close, contentDescription = tr("Удалить цвет"), modifier = Modifier.size(20.dp)) }
+                }
+                if (colors.size < 5) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            apply { it.copy(customColors = it.customColors + it.customColors.last()) }
+                            selected = colors.size
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) { Icon(Icons.Filled.Add, contentDescription = tr("Добавить цвет")) }
+                }
+                if (colors.size > 1) {
+                    FilledTonalIconButton(
+                        onClick = {
+                            apply { it.copy(customColors = it.customColors.filterIndexed { i, _ -> i != index }) }
+                            selected = 0
+                        },
+                        modifier = Modifier.size(48.dp),
+                    ) { Icon(Icons.Filled.Close, contentDescription = tr("Удалить цвет")) }
+                }
+            }
         }
     }
 
@@ -376,23 +558,42 @@ private fun CustomTab(config: WallpaperConfig, store: WallpaperStore) {
         FloatArray(3).also { android.graphics.Color.colorToHSV(colors[index], it) }
     }
     fun setHsv(h: Float = hsv[0], sat: Float = hsv[1], v: Float = hsv[2]) {
-        val argb = android.graphics.Color.HSVToColor(floatArrayOf(h.coerceIn(0f, 360f), sat.coerceIn(0f, 1f), v.coerceIn(0f, 1f)))
+        val argb = android.graphics.Color.HSVToColor(
+            floatArrayOf(h.coerceIn(0f, 360f), sat.coerceIn(0f, 1f), v.coerceIn(0f, 1f)),
+        )
         apply { it.copy(customColors = it.customColors.toMutableList().also { l -> l[index] = argb }) }
     }
-    LabeledSlider("Оттенок", hsv[0], 0f..360f) { setHsv(h = it) }
-    LabeledSlider("Насыщенность", hsv[1], 0f..1f) { setHsv(sat = it) }
-    LabeledSlider("Яркость", hsv[2], 0f..1f) { setHsv(v = it) }
+    SectionLabel("Оттенок цвета")
+    SettingGroup {
+        item { SliderRow("Оттенок", hsv[0], 0f..360f, percent = false) { setHsv(h = it) } }
+        item { SliderRow("Насыщенность", hsv[1], 0f..1f, percent = true) { setHsv(sat = it) } }
+        item { SliderRow("Яркость", hsv[2], 0f..1f, percent = true) { setHsv(v = it) } }
+    }
 
     if (colors.size > 1) {
-        Spacer(Modifier.height(8.dp))
-        Text("Градиент", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GradientType.entries.forEach { t ->
-                FilterChip(selected = config.gradientType == t, onClick = { apply { it.copy(gradientType = t) } }, label = { Text(t.title) })
+        SectionLabel("Градиент")
+        SettingGroup {
+            item {
+                SettingRow(
+                    title = "Тип градиента",
+                    belowFullWidth = true,
+                    below = {
+                        ConnectedChoiceGroup(
+                            options = GradientType.entries.toList(),
+                            selected = config.gradientType,
+                            label = { it.title },
+                            onSelect = { t -> apply { it.copy(gradientType = t) } },
+                        )
+                    },
+                )
             }
-        }
-        if (config.gradientType != GradientType.Radial) {
-            LabeledSlider("Угол", config.gradientAngle, 0f..360f) { v -> apply { it.copy(gradientAngle = v) } }
+            if (config.gradientType != GradientType.Radial) {
+                item {
+                    SliderRow("Угол", config.gradientAngle, 0f..360f, percent = false) { v ->
+                        apply { it.copy(gradientAngle = v) }
+                    }
+                }
+            }
         }
     }
 }

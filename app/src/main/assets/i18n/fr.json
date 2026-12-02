@@ -101,6 +101,13 @@
     "Документы": "Documents",
     "Видео": "Vidéos",
     "Музыка": "Musique",
-    "Будет освобождено: {0}": "Espace libéré : {0}"
+    "Будет освобождено: {0}": "Espace libéré : {0}",
+    "Движение": "Mouvement",
+    "Моушен-блюр": "Flou de mouvement",
+    "Выключен": "Désactivé",
+    "Размытие списков при быстрой прокрутке. Не работает, если отключены системные анимации.": "Floute les listes lors d’un défilement rapide. Sans effet si les animations système sont désactivées.",
+    "Развернуть плеер": "Agrandir le lecteur",
+    "Свернуть плеер": "Réduire le lecteur",
+    "Загрузка": "Chargement"
   }
 }

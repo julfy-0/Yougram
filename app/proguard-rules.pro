@@ -34,3 +34,10 @@
 # Для читаемых стектрейсов в release
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# Виджеты Glance: Glance находит виджеты на рабочем столе по классу GlanceAppWidget.
+# Без этих правил R8 склеивает ChatsWidget/PinnedWidget/UnreadWidget/MusicWidget в один класс,
+# и любой поставленный виджет превращается в виджет чатов.
+-keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
+-keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
+-keep class app.yougram.feature.widget.** { *; }

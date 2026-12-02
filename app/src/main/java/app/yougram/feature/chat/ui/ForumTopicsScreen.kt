@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -206,7 +207,7 @@ fun ForumTopicsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 else -> LazyColumn(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().motionBlurVertical(),
                     contentPadding = PaddingValues(
                         start = 12.dp,
                         end = 12.dp,

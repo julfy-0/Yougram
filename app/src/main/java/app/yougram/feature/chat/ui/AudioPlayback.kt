@@ -33,6 +33,8 @@ object AudioPlayback {
             return
         }
         stop()
+        // Музыка из настроек и голосовые не звучат одновременно.
+        app.yougram.feature.settings.player.MusicPlayer.pause()
         val p = MediaPlayer()
         try {
             p.setDataSource(path)

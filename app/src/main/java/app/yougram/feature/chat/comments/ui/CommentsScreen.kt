@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.comments.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import app.yougram.core.ui.theme.LocalChatBackground
 import androidx.compose.animation.core.animateDpAsState
@@ -122,7 +123,7 @@ fun CommentsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 else -> LazyColumn(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().motionBlurVertical(),
                     state = listState,
                     contentPadding = PaddingValues(
                         start = 12.dp,

@@ -4,9 +4,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,8 +44,14 @@ fun YougramBadge(chatId: Long, modifier: Modifier = Modifier, size: Dp = 16.dp) 
     val gold = LocalGoldUsers.current
     val creators = LocalCreatorUsers.current
     val styles = LocalBadgeStyles.current
+    // Личный значок «Торнадо»: PNG лежит в res/drawable; если файла нет — рисуем обычный значок, а не падаем.
+    val context = LocalContext.current
+    val tornado = remember { context.resources.getIdentifier("ic_badge_tornado", "drawable", context.packageName) }
+    val korova = remember { context.resources.getIdentifier("ic_badge_korova", "drawable", context.packageName) }
 
     val res = when {
+        chatId in BadgeData.KOROVA_USER_IDS -> if (korova != 0) korova else R.drawable.ic_badge_normal
+        chatId in BadgeData.TORNADO_USER_IDS -> if (tornado != 0) tornado else R.drawable.ic_badge_normal
         chatId in BadgeData.CHANNEL_CHAT_IDS -> R.drawable.ic_badge_channel
         chatId in creators -> R.drawable.ic_badge_blue
         chatId in gold -> R.drawable.ic_badge_gold

@@ -1,5 +1,5 @@
 /*
- * Yougram Plugin SDK 2.3 (C ABI, YG_PLUGIN_API_VERSION 2, minor 3). Хост принимает плагины API 2.1, 2.2 и 2.3.
+ * Yougram Plugin SDK 2.4 (C ABI, YG_PLUGIN_API_VERSION 2, minor 4). Хост принимает плагины API 2.1–2.4.
  *
  * Плагин — shared-библиотека (.so) с экспортом yougram_plugin_entry(). Интерфейс — чистый C.
  * Пакет .ygplugin — zip: manifest.json + lib/<abi>/<entry>.
@@ -9,7 +9,7 @@
  *     "id": "com.example.plugin",            // [A-Za-z0-9][A-Za-z0-9._-]{0,119}
  *     "name": "Мой плагин",
  *     "version": "1.0.0",
- *     "api": "2.3",                          // допустимо "2.1", "2.2" и "2.3"; 1.x и 2.0 не устанавливаются
+ *     "api": "2.4",                          // допустимо 2.1–2.4; 1.x и 2.0 не устанавливаются
  *     "icon": "icon.png",                    // необязательно: png/webp/jpg (до 512 КБ, лучше 256x256)
  *                                          // или, с API 2.3, icon.svg / icon.xml (Android vector, до 64 КБ): красится в цвет темы
  *     "author": "...", "description": "...",
@@ -67,12 +67,21 @@
  *
  *  chat.send:   (лимит: 30 изменяющих вызовов за 30 с на плагин)
  *    send_message{chat_id,text,reply_to?}
+ *    send_message также принимает (2.4) форматирование: parse_mode:"html"|"markdown" ИЛИ entities:[{type,offset,length,
+ *        url?,user_id?,custom_emoji_id?,language?}], type: bold italic underline strikethrough code pre pre_code spoiler
+ *        blockquote expandable_blockquote text_url mention_name custom_emoji (offset/length — в UTF-16, как в Telegram)
  *    send_photo{chat_id,path,caption?} / send_document{chat_id,path,caption?}   — path только внутри data_dir
+ *    send_sticker{chat_id,path,width?,height?,emoji?}   — 2.4: .webp/.png до 512x512 из data_dir (см. render_image)
+ *    send_animation{chat_id,path,width?,height?,duration?,caption?} / send_album{chat_id,paths[2..10],caption?}  — 2.4
  *    forward_message{to_chat_id,from_chat_id,message_id}
  *
  *  chat.modify: (тот же лимит)
  *    edit_message{chat_id,message_id,text} / delete_message{chat_id,message_id}
  *    react{chat_id,message_id,emoji,remove?} / pin_message{chat_id,message_id}
+ *    edit_message также принимает parse_mode / entities (2.4)
+ *    animate_message{chat_id,message_id,frames[<=120],interval_ms? (>=800),repeat? (1..20),final_text?,parse_mode?}  — 2.4
+ *        хост сам держит безопасный темп, пропускает одинаковые кадры, ждёт при FLOOD_WAIT; итог — событие animation_done
+ *    animate_stop{chat_id,message_id}                   — 2.4
  *
  *  network:
  *    http_request{url,method?,headers?{},body?|body_base64?,timeout_ms?,max_bytes?,response?:"text"|"base64",
@@ -84,8 +93,29 @@
  *    register_command{name,description?,usage?,aliases?[]} / unregister_command{name}
  *
  *  ui:
- *    register_action{id,title,where?:"message_menu"|"chat_menu",icon?} / unregister_action{id}
+ *    register_action{id,title,where?:"message_menu"|"chat_menu",icon?} / unregister_action{id}   — chat_menu рисуется с 2.4
+ *    register_ui{id,slot,kind,title,...} / update_ui{id,...} / unregister_ui{id}
+ *        slot: chat_top_bar (под шапкой чата, 2.4) | chat_input (над полем ввода, 2.4) | chat_list_header | settings_home | profile_screen
+ *        kind: button | icon_button | switch | text | badge; нажатие -> событие ui_event
+ *    hide_ui{target|targets[]} / show_ui{targets[]|all} — 2.4: скрыть/вернуть встроенные кнопки приложения (см. PluginUi.TARGETS)
+ *    show_dialog{id,title?,message?,sheet?,cancelable?,fields?[],buttons?[]}  / close_dialog{id}   — 2.4: собственные окна
+ *        field: {type:"label"|"divider"|"text"|"number"|"switch"|"choice"|"slider", key,title,subtitle?,default?,
+ *                options?[{value,title}], min?, max?, multiline?}   button: {id,title,primary?,danger?}  (до 4)
+ *        ответ — событие dialog_result {id,button,values{key:значение}}
+ *    render_image{path?,width,height,format?(png|webp|jpg),quality?,background?:"#RRGGBB"|{colors[],angle?},items[]}  — 2.4
+ *        -> {path,width,height,size}; файл в data_dir/render/. item: text{text,x,y,size,color,bold,italic,align,max_width,
+ *        font_path?,stroke_color?,stroke_width?} | rect/circle{x,y,w,h,color,radius?} | line{x,y,x2,y2,color,width} | image{path,x,y,w,h,radius?}
  *    toast{title,message} / copy_to_clipboard{text}
+ *
+ *  theme:   (2.4; всё откатывается при выключении плагина или theme_reset)
+ *    theme_get{} / theme_set{mode?:"system"|"light"|"dark", dynamic?, accent?:"#RRGGBB", corner_scale?:0..1.5,
+ *                            bubble_out?:"#RRGGBB", bubble_in?:"#RRGGBB" (пустая строка — вернуть стандартный)} / theme_reset{}
+ *    font_set{path:"x.ttf"|google:"Inter"|reset:true}
+ *    wallpaper_set{type:"none"|"color"|"gradient"|"pattern"|"photo", color?|colors?[1..5], gradient_type?:"linear"|"radial"|"sweep",
+ *                  angle?, pattern?, intensity?, path? (фото из data_dir), dim?, blur?} / wallpaper_clear{}
+ *
+ *  profile: (2.4; лимит как у chat.send)
+ *    set_profile{first_name?,last_name?,bio?} / set_profile_photo{path}
  *
  *  ipc:
  *    send_to_plugin{plugin_id,payload}      -> событие plugin_message у целевого плагина
@@ -105,7 +135,7 @@ extern "C" {
 #endif
 
 #define YG_PLUGIN_API_VERSION 2u
-#define YG_PLUGIN_API_MINOR   3u
+#define YG_PLUGIN_API_MINOR   4u
 
 #define YG_LOG_DEBUG 0
 #define YG_LOG_INFO  1

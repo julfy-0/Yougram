@@ -1,5 +1,6 @@
 package app.yougram.plugin
 
+import app.yougram.core.ui.motionBlurHorizontal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -169,7 +170,7 @@ fun PluginSlot(
     if (items.isEmpty()) return
     when (layout) {
         PluginSlotLayout.Row -> Row(
-            modifier.horizontalScroll(rememberScrollState()),
+            modifier.motionBlurHorizontal().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) { items.forEach { PluginUiView(it, api, chatId, messageId, compact = true) } }

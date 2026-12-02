@@ -302,26 +302,49 @@ class SettingsDetailsViewModel(
     private var sizesJob: Job? = null
 
     /** Очищает выбранные категории; по умолчанию — всё. */
-    fun clearCache(categories: Set<CacheCategory> = CacheCategory.entries.toSet()) = launchCatching {
+    fun clearCache(
+        categories: Set<CacheCategory> = CacheCategory.entries.toSet(),
+        andChats: Boolean = false,
+    ) = launchCatching {
         // TDLib обрывает запрос («Request aborted»), если рядом идёт другой подсчёт статистики, поэтому ждём его конца.
         sizesJob?.join()
+        if (categories.isEmpty()) {
+            if (andChats) clearLocalChats()
+            return@launchCatching
+        }
         // Через ChatRepository: заодно сбрасывает предупреждение о заполненной памяти и чистит кэш самого приложения.
         val freed = try {
             chats.clearCache(categories)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            android.util.Log.e("YougramCache", "clearCache failed", e)
             if (e.message?.contains("aborted", ignoreCase = true) != true) throw e
             // Запрос оборвали параллельным подсчётом — повторяем один раз.
             delay(500)
             chats.clearCache(categories)
         }
+        val info = account.loadStorage()
         _state.update {
             it.copy(
-                storage = account.loadStorage(),
+                storage = info,
                 cacheSizes = null,
-                notice = app.yougram.core.i18n.tr("Кэш очищен, освобождено {0}", sizeText(freed)),
+                notice = app.yougram.core.i18n.tr("Кэш очищен, освобождено {0}", sizeText(freed)) +
+                    " · " + app.yougram.core.i18n.tr("файлы: {0}, база: {1}", sizeText(info.filesBytes), sizeText(info.databaseBytes)),
             )
+        }
+        // Переписки — последними: их очистка перезапускает клиент и закрывает этот экран.
+        if (andChats) clearLocalChats()
+    }
+
+    /**
+     * Удаляет с устройства сохранённые переписки. Клиент Telegram перезапускается (экран вернётся к списку чатов),
+     * история загрузится с сервера заново.
+     */
+    fun clearLocalChats() {
+        chats.onLocalChatsCleared()
+        if (!account.clearLocalChats()) {
+            _state.update { it.copy(notice = app.yougram.core.i18n.tr("Не удалось перезапустить клиент — перезапустите приложение вручную")) }
         }
     }
 

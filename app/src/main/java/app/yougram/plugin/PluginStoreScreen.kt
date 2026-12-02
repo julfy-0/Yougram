@@ -1,8 +1,32 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 
 package app.yougram.feature.settings.extras
 
+import app.yougram.core.ui.lazyItemAppear
+import app.yougram.core.ui.motionBlurHorizontal
+import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.Crossfade
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
+import app.yougram.core.ui.component.LoadingIndicator
+import app.yougram.core.ui.component.LinearWavyProgressIndicator
+import kotlinx.coroutines.delay
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandHorizontally
@@ -130,6 +154,9 @@ fun PluginStoreTopBar() {
             onValueChange = { PluginStoreSearch.query = it },
             placeholder = { Text("Поиск плагинов") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                { IconButton(onClick = { PluginStoreSearch.query = "" }) { Icon(Icons.Filled.Close, contentDescription = tr("Очистить")) } }
+            } else null,
             singleLine = true,
             shape = CircleShape,
             colors = TextFieldDefaults.colors(
@@ -142,7 +169,7 @@ fun PluginStoreTopBar() {
         )
         if (categories.size > 1) {
             LazyRow(
-                modifier = Modifier.fillMaxWidth().height(PluginStoreChipsHeight),
+                modifier = Modifier.fillMaxWidth().height(PluginStoreChipsHeight).motionBlurHorizontal(),
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -236,8 +263,10 @@ fun PluginStoreScreen(manager: NativePluginManager, contentPadding: PaddingValue
     val updates = if (newOnly) emptyList() else visible.filter { p -> installed.firstOrNull { it.manifest.id == p.id }?.let { PluginStore.isNewer(p.version, it.manifest.version) } == true }
     val rest = visible - updates.toSet()
 
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier.fillMaxSize().motionBlurVertical(),
         contentPadding = PaddingValues(
             start = 12.dp, end = 12.dp,
             top = contentPadding.calculateTopPadding() + 4.dp,
@@ -248,20 +277,25 @@ fun PluginStoreScreen(manager: NativePluginManager, contentPadding: PaddingValue
 
         when (val c = catalog) {
             Catalog.Loading -> item("loading") {
-                Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                    LinearProgressIndicator(Modifier.width(120.dp))
+                Box(Modifier.fillMaxWidth().padding(64.dp), contentAlignment = Alignment.Center) {
+                    LoadingIndicator(Modifier.size(56.dp), contained = true)
                 }
             }
             is Catalog.Failed -> item("failed") {
                 Column(
                     Modifier.fillMaxWidth().padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(Icons.Filled.Extension, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("Не удалось загрузить каталог", style = MaterialTheme.typography.titleMedium)
-                    Text(c.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FilledTonalButton(onClick = { reload++ }) { Text("Повторить") }
+                    Box(
+                        Modifier.size(104.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.errorContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Extension, null, Modifier.size(46.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                    Text("Не удалось загрузить каталог", style = MaterialTheme.typography.titleMediumEmphasized)
+                    Text(c.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    Button(onClick = { reload++ }) { Text("Повторить") }
                 }
             }
             is Catalog.Ready -> {
@@ -272,68 +306,27 @@ fun PluginStoreScreen(manager: NativePluginManager, contentPadding: PaddingValue
                 }
                 if (updates.isNotEmpty()) {
                     item("h-upd") { Box(Modifier.animateItem()) { StoreHeader(tr("Обновления")) } }
-                    storeGroup(updates, installed.associate { it.manifest.id to it.manifest.version }, progress, ratings, { details = it }, ::install, { pendingDelete = it })
+                    storeGroup(listState, updates, installed.associate { it.manifest.id to it.manifest.version }, progress, ratings, { details = it }, ::install, { pendingDelete = it })
                 }
                 if (rest.isNotEmpty()) {
                     item("h-all") { Box(Modifier.animateItem()) { StoreHeader(if (newOnly) tr("Новые поступления") else if (updates.isEmpty()) tr("Все плагины") else tr("Остальные")) } }
-                    storeGroup(rest, installed.associate { it.manifest.id to it.manifest.version }, progress, ratings, { details = it }, ::install, { pendingDelete = it })
+                    storeGroup(listState, rest, installed.associate { it.manifest.id to it.manifest.version }, progress, ratings, { details = it }, ::install, { pendingDelete = it })
                 }
             }
         }
     }
 
     details?.let { p ->
-        val installedVersion = installed.firstOrNull { it.manifest.id == p.id }?.manifest?.version
-        ModalBottomSheet(onDismissRequest = { details = null }) {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StoreIcon(p, 64.dp)
-                    Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                        Text(p.name, style = MaterialTheme.typography.titleLarge)
-                        Text(tr("Разработчик: {0}", p.developerLabel()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TrustBadge(p.verified, Modifier.padding(top = 2.dp))
-                    }
-                }
-                Text(
-                    "v${p.version}" + if (p.size > 0) " · " + Formatter.formatShortFileSize(context, p.size) else "",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(p.longDescription, style = MaterialTheme.typography.bodyMedium)
-                if (p.permissions.isNotEmpty()) {
-                    Text("Разрешения", style = MaterialTheme.typography.titleSmall)
-                    Text(p.permissions.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (p.changelog.isNotBlank()) {
-                    Text("Что нового", style = MaterialTheme.typography.titleSmall)
-                    Text(p.changelog, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                FeedbackSection(p, ratings[p.id]) {
-                    scope.launch { ratings = runCatching { PluginFeedback.fetchRatings() }.getOrDefault(ratings) }
-                }
-                Text(
-                    tr("Нативный код не изолирован: он работает с теми же правами, что и приложение. Ставьте только плагины, которым доверяете."),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                // Кнопки действий — в самом низу карточки.
-                StoreActionButton(p, installedVersion, progress[p.id], Modifier.fillMaxWidth()) { install(p) }
-                if (installedVersion != null) {
-                    OutlinedButton(
-                        onClick = { pendingDelete = p },
-                        enabled = progress[p.id] == null,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Filled.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Удалить")
-                    }
-                }
-            }
-        }
+        PluginDetailsSheet(
+            plugin = p,
+            installedVersion = installed.firstOrNull { it.manifest.id == p.id }?.manifest?.version,
+            rating = ratings[p.id],
+            progress = progress[p.id],
+            onInstall = { install(p) },
+            onDelete = { pendingDelete = p },
+            onRatingsChanged = { scope.launch { ratings = runCatching { PluginFeedback.fetchRatings() }.getOrDefault(ratings) } },
+            onDismiss = { details = null },
+        )
     }
 
     pendingDelete?.let { p ->
@@ -372,7 +365,10 @@ fun PluginStoreScreen(manager: NativePluginManager, contentPadding: PaddingValue
 
 /** Пустой магазин: по центру «печенька» на 12 лепестков с иконкой, ниже подпись. */
 @Composable
-private fun EmptyStore(message: String) {
+internal fun EmptyStore(
+    message: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Filled.Extension,
+) {
     Column(
         Modifier.fillMaxWidth().padding(top = 96.dp, bottom = 32.dp, start = 32.dp, end = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -386,7 +382,7 @@ private fun EmptyStore(message: String) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Filled.Extension,
+                icon,
                 contentDescription = null,
                 modifier = Modifier.size(52.dp),
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -402,16 +398,17 @@ private fun EmptyStore(message: String) {
 }
 
 @Composable
-private fun StoreHeader(text: String) {
+internal fun StoreHeader(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 6.dp),
+        style = MaterialTheme.typography.titleMediumEmphasized,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 6.dp),
     )
 }
 
 @Composable
-private fun CategoryChip(title: String, selected: Boolean, onClick: () -> Unit) {
+internal fun CategoryChip(title: String, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     // Цвет и текст плавно перетекают, а на выбранной категории раскрывается галочка.
@@ -451,6 +448,7 @@ private val StoreCardShape = RoundedCornerShape(28.dp)
 
 /** Как в «Установленных»: больше двух плагинов — связанная группа (крупные углы снаружи, малые между карточками), иначе отдельные карточки. */
 private fun androidx.compose.foundation.lazy.LazyListScope.storeGroup(
+    listState: androidx.compose.foundation.lazy.LazyListState,
     list: List<StorePlugin>,
     installedVersions: Map<String, String>,
     progress: Map<String, Float>,
@@ -462,9 +460,10 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storeGroup(
     val connected = list.size > 2
     itemsIndexed(list, key = { _, p -> p.id }) { index, p ->
         StoreCard(
-            modifier = Modifier.animateItem(),
-            shape = if (connected) segmentShape(index, list.size) else StoreCardShape,
-            gap = if (connected) 0.dp else 6.dp,
+            modifier = Modifier.lazyItemAppear(listState, p.id).animateItem(),
+            index = index,
+            count = list.size,
+            connected = connected,
             plugin = p,
             installedVersion = installedVersions[p.id],
             progress = progress[p.id],
@@ -479,8 +478,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.storeGroup(
 @Composable
 private fun StoreCard(
     modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape,
-    gap: androidx.compose.ui.unit.Dp,
+    index: Int,
+    count: Int,
+    connected: Boolean,
     plugin: StorePlugin,
     installedVersion: String?,
     progress: Float?,
@@ -490,19 +490,36 @@ private fun StoreCard(
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
+    // Связанная группа: внешние углы крупные, внутренние малые; нажатая карточка «округляется» пружиной.
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
+    val topTarget = if (connected && index > 0) 6.dp else 28.dp
+    val bottomTarget = if (connected && index < count - 1) 6.dp else 28.dp
+    val top by animateDpAsState(if (pressed) 34.dp else topTarget, spec, label = "storeTop")
+    val bottom by animateDpAsState(if (pressed) 34.dp else bottomTarget, spec, label = "storeBottom")
+    val shape = RoundedCornerShape(
+        topStart = top.coerceAtLeast(0.dp), topEnd = top.coerceAtLeast(0.dp),
+        bottomStart = bottom.coerceAtLeast(0.dp), bottomEnd = bottom.coerceAtLeast(0.dp),
+    )
     Surface(
         onClick = onOpen,
         shape = shape,
         color = plateColor(PlateArea.Settings),
-        modifier = modifier.fillMaxWidth().padding(bottom = gap),
+        interactionSource = source,
+        modifier = modifier.fillMaxWidth().padding(bottom = if (connected) 0.dp else 6.dp),
     ) {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)) {
+        Column(
+            Modifier
+                .animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StoreIcon(plugin, 56.dp)
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Text(
                         plugin.name,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -514,7 +531,7 @@ private fun StoreCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     TrustBadge(plugin.verified, Modifier.padding(top = 2.dp))
-                    rating?.let { RatingLine(it, Modifier.padding(top = 2.dp)) }
+                    rating?.let { RatingLine(it, Modifier.padding(top = 4.dp)) }
                 }
             }
             if (plugin.description.isNotBlank()) {
@@ -549,9 +566,9 @@ private fun StoreCard(
                 }
             }
             progress?.let { v ->
-                Spacer(Modifier.height(8.dp))
-                if (v < 0f) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else LinearProgressIndicator(progress = { v }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                if (v < 0f) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                else LinearWavyProgressIndicator(progress = { v }, modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -596,17 +613,30 @@ private fun StoreActionButton(
     modifier: Modifier = Modifier,
     onInstall: () -> Unit,
 ) {
+    val canAct = progress == null && (installedVersion == null || PluginStore.isNewer(plugin.version, installedVersion))
     val label = when {
         progress != null -> if (progress < 0f) "Установка…" else "Загрузка…"
         installedVersion == null -> "Установить"
         PluginStore.isNewer(plugin.version, installedVersion) -> "Обновить"
         else -> "Установлено"
     }
-    FilledTonalButton(
-        onClick = onInstall,
-        enabled = progress == null && (installedVersion == null || PluginStore.isNewer(plugin.version, installedVersion)),
-        modifier = modifier,
-    ) { Text(label) }
+    val icon = when {
+        progress != null -> null
+        installedVersion == null -> Icons.Filled.Download
+        canAct -> Icons.Filled.Update
+        else -> Icons.Filled.CheckCircle
+    }
+    val content: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Crossfade(icon, label = "storeActionIcon") { i ->
+                if (i != null) Icon(i, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+            }
+            Crossfade(label, label = "storeActionLabel") { Text(it) }
+        }
+    }
+    // Главное действие — акцентная пилюля, «Установлено» и ход загрузки — тональная.
+    if (canAct) Button(onClick = onInstall, modifier = modifier.heightIn(min = 48.dp)) { content() }
+    else FilledTonalButton(onClick = onInstall, enabled = false, modifier = modifier.heightIn(min = 48.dp)) { content() }
 }
 
 /** Иконка плагина: картинка и признак «одноцветная» (такую красим в акцентный цвет). */
@@ -673,7 +703,10 @@ private fun StoreIcon(plugin: StorePlugin, size: androidx.compose.ui.unit.Dp) {
         }
     }
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(size / 4)).background(MaterialTheme.colorScheme.primaryContainer),
+        Modifier
+            .size(size)
+            .clip((if (size >= 72.dp) MaterialShapes.Cookie9Sided else MaterialShapes.Cookie6Sided).toShape())
+            .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         val i = icon
@@ -691,14 +724,16 @@ private fun StoreIcon(plugin: StorePlugin, size: androidx.compose.ui.unit.Dp) {
 
 @Composable
 private fun RatingLine(rating: PluginRating, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.tertiary)
-        Spacer(Modifier.width(4.dp))
-        Text(
-            "${rating.avg} · ${rating.count}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Surface(modifier, shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Star, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onTertiaryContainer)
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "${rating.avg} · ${rating.count}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+        }
     }
 }
 
@@ -707,7 +742,14 @@ private fun RatingLine(rating: PluginRating, modifier: Modifier = Modifier) {
 private fun Stars(value: Int, size: androidx.compose.ui.unit.Dp, onPick: ((Int) -> Unit)? = null) {
     Row {
         for (i in 1..5) {
-            val m = if (onPick != null) Modifier.size(size).clickable { onPick(i) } else Modifier.size(size)
+            // Выбранная звезда «подпрыгивает» пружиной.
+            val bounce by animateFloatAsState(
+                if (onPick != null && i == value) 1.25f else 1f,
+                spring(dampingRatio = 0.35f, stiffness = Spring.StiffnessMedium),
+                label = "star$i",
+            )
+            val m = (if (onPick != null) Modifier.size(size).clickable { onPick(i) } else Modifier.size(size))
+                .graphicsLayer { scaleX = bounce; scaleY = bounce }
             Icon(
                 if (i <= value) Icons.Filled.Star else Icons.Filled.StarBorder,
                 contentDescription = null,
@@ -736,9 +778,10 @@ private fun FeedbackSection(plugin: StorePlugin, rating: PluginRating?, onChange
     }
     val mine = reviews?.firstOrNull { it.mine }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Отзывы", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text("Отзывы", style = MaterialTheme.typography.titleMediumEmphasized, modifier = Modifier.weight(1f))
             if (rating != null) RatingLine(rating)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -756,7 +799,7 @@ private fun FeedbackSection(plugin: StorePlugin, rating: PluginRating?, onChange
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            reviews == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            reviews == null -> LinearWavyProgressIndicator(Modifier.fillMaxWidth())
             reviews!!.isEmpty() -> Text(
                 "Пока нет отзывов. Будьте первым!",
                 style = MaterialTheme.typography.bodySmall,
@@ -772,6 +815,7 @@ private fun FeedbackSection(plugin: StorePlugin, rating: PluginRating?, onChange
                 })
             }
         }
+    }
     }
 
     if (writing) {
@@ -809,8 +853,8 @@ private fun FeedbackSection(plugin: StorePlugin, rating: PluginRating?, onChange
 @Composable
 private fun ReviewItem(review: PluginReview, onDelete: () -> Unit) {
     val context = LocalContext.current
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Stars(review.rating, 14.dp)
                 Spacer(Modifier.width(8.dp))
@@ -898,4 +942,170 @@ private fun ReportDialog(onDismiss: () -> Unit, onSend: (String, String) -> Unit
         confirmButton = { TextButton(onClick = { onSend(reason, text.trim()) }) { Text("Отправить") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
+}
+
+/** Появление блока шторки: выезжает снизу с затуханием на пружине, [index] задаёт каскад. */
+@Composable
+private fun StoreAppear(index: Int, content: @Composable () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(minOf(index, 8) * 50L)
+        progress.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
+    }
+    Box(
+        Modifier.graphicsLayer {
+            alpha = progress.value.coerceIn(0f, 1f)
+            translationY = (1f - progress.value) * 28.dp.toPx()
+        },
+    ) { content() }
+}
+
+/** Карточка-раздел шторки: тональная подложка с крупными углами и подписью. */
+@Composable
+private fun StoreSection(
+    title: String,
+    color: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    content: @Composable () -> Unit,
+) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = color) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+            content()
+        }
+    }
+}
+
+/** Плитка статистики (рейтинг / версия / размер). Плитки стыкуются: внешние углы крупные, внутренние малые. */
+@Composable
+private fun StatTile(value: String, label: String, first: Boolean, last: Boolean, modifier: Modifier = Modifier) {
+    val outer = 24.dp
+    val inner = 6.dp
+    Surface(
+        modifier,
+        shape = RoundedCornerShape(
+            topStart = if (first) outer else inner, bottomStart = if (first) outer else inner,
+            topEnd = if (last) outer else inner, bottomEnd = if (last) outer else inner,
+        ),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(value, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+        }
+    }
+}
+
+/** Шторка с подробностями плагина в стиле Material 3 Expressive. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PluginDetailsSheet(
+    plugin: StorePlugin,
+    installedVersion: String?,
+    rating: PluginRating?,
+    progress: Float?,
+    onInstall: () -> Unit,
+    onDelete: () -> Unit,
+    onRatingsChanged: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+        containerColor = scheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .motionBlurVertical()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StoreAppear(0) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    StoreIcon(plugin, 88.dp)
+                    Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                        Text(plugin.name, style = MaterialTheme.typography.headlineSmallEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            tr("Разработчик: {0}", plugin.developerLabel()),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        TrustBadge(plugin.verified, Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+            StoreAppear(1) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    StatTile(rating?.let { "★ ${it.avg}" } ?: "—", tr("Рейтинг"), first = true, last = false, modifier = Modifier.weight(1f))
+                    StatTile("v${plugin.version}", tr("Версия"), first = false, last = plugin.size <= 0, modifier = Modifier.weight(1f))
+                    if (plugin.size > 0) {
+                        StatTile(Formatter.formatShortFileSize(context, plugin.size), tr("Размер"), first = false, last = true, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            StoreAppear(2) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StoreActionButton(plugin, installedVersion, progress, Modifier.weight(1f)) { onInstall() }
+                    if (installedVersion != null) {
+                        FilledTonalIconButton(
+                            onClick = onDelete,
+                            enabled = progress == null,
+                            modifier = Modifier.size(48.dp),
+                            colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = scheme.errorContainer,
+                                contentColor = scheme.onErrorContainer,
+                            ),
+                        ) { Icon(Icons.Filled.DeleteOutline, contentDescription = tr("Удалить")) }
+                    }
+                }
+            }
+            progress?.let { v ->
+                if (v < 0f) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                else LinearWavyProgressIndicator(progress = { v }, modifier = Modifier.fillMaxWidth())
+            }
+            if (plugin.longDescription.isNotBlank()) {
+                StoreAppear(3) {
+                    StoreSection(tr("О плагине")) { Text(plugin.longDescription, style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+            if (plugin.permissions.isNotEmpty()) {
+                StoreAppear(4) {
+                    StoreSection(tr("Разрешения")) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            plugin.permissions.forEach { StoreChip(it) }
+                        }
+                    }
+                }
+            }
+            if (plugin.changelog.isNotBlank()) {
+                StoreAppear(5) {
+                    StoreSection(tr("Что нового"), color = scheme.tertiaryContainer.copy(alpha = 0.55f)) {
+                        Text(plugin.changelog, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            StoreAppear(6) { FeedbackSection(plugin, rating, onRatingsChanged) }
+            StoreAppear(7) {
+                Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp), color = scheme.errorContainer.copy(alpha = 0.5f)) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                        Icon(Icons.Filled.Warning, contentDescription = null, tint = scheme.onErrorContainer, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            tr("Нативный код не изолирован: он работает с теми же правами, что и приложение. Ставьте только плагины, которым доверяете."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

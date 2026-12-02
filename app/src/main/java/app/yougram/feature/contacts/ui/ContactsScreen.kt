@@ -1,5 +1,6 @@
 package app.yougram.feature.contacts.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import app.yougram.core.ui.lazyItemAppear
 import androidx.compose.foundation.shape.CircleShape
 import app.yougram.core.ui.component.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +65,7 @@ fun ContactsScreen(
     }
     val motion = MaterialTheme.motionScheme
     val lowTier = rememberDeviceTier() == DeviceTier.Low
+    val listState = rememberLazyListState()
     Box(Modifier.fillMaxSize()) {
         when {
             state.loading -> LoadingIndicator(Modifier.align(Alignment.Center), contained = true)
@@ -72,7 +76,8 @@ fun ContactsScreen(
                 else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().motionBlurVertical(),
+                state = listState,
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
@@ -103,6 +108,7 @@ fun ContactsScreen(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .lazyItemAppear(listState, contact.id)
                                 .then(
                                     if (lowTier) Modifier else Modifier.animateItem(
                                         fadeInSpec = motion.defaultEffectsSpec(),

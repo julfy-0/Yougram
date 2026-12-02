@@ -2,6 +2,7 @@
 
 package app.yougram.feature.profile.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -208,7 +209,7 @@ fun EditChatDialog(
                 Column(
                     Modifier
                         .weight(1f)
-                        .verticalScroll(rememberScrollState())
+                        .motionBlurVertical().verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp),
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {

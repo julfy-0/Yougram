@@ -37,10 +37,14 @@ import app.yougram.feature.chat.data.CacheCategory
 internal fun ClearCacheDialog(
     sizes: Map<CacheCategory, Long>?,
     formatSize: (Long) -> String,
-    onConfirm: (Set<CacheCategory>) -> Unit,
+    onConfirm: (categories: Set<CacheCategory>, chats: Boolean) -> Unit,
     onDismiss: () -> Unit,
+    /** Размер базы Telegram (в основном это сохранённые переписки); null — неизвестен. */
+    chatsBytes: Long? = null,
 ) {
     var selected by remember { mutableStateOf(CacheCategory.entries.toSet()) }
+    // Переписки не входят в «Выбрать все»: их очистка перезапускает клиент, поэтому отмечаются отдельно.
+    var chats by remember { mutableStateOf(false) }
     val all = selected.size == CacheCategory.entries.size
     val allState = when {
         all -> ToggleableState.On
@@ -86,6 +90,26 @@ internal fun ClearCacheDialog(
                         ),
                     )
                 }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                OptionRow(
+                    label = "Переписки на устройстве",
+                    value = chatsBytes?.let(formatSize),
+                    checkbox = { Checkbox(checked = chats, onCheckedChange = null) },
+                    modifier = Modifier.toggleable(
+                        value = chats,
+                        role = Role.Checkbox,
+                        onValueChange = { chats = it },
+                    ),
+                )
+                if (chats) {
+                    Text(
+                        "Сохранённые сообщения и список чатов удалятся только с этого устройства — в Telegram всё останется " +
+                            "и загрузится заново. Клиент перезапустится на несколько секунд.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 48.dp, bottom = 4.dp),
+                    )
+                }
                 if (!sizes.isNullOrEmpty() && selected.isNotEmpty()) {
                     val total = selected.sumOf { sizes[it] ?: 0L }
                     // При полной очистке удаляются ещё и голосовые, стикеры, временные файлы — поэтому «не меньше».
@@ -101,8 +125,8 @@ internal fun ClearCacheDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(selected) },
-                enabled = selected.isNotEmpty(),
+                onClick = { onConfirm(selected, chats) },
+                enabled = selected.isNotEmpty() || chats,
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text("Очистить") }
         },

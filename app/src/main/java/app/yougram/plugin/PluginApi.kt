@@ -1,6 +1,7 @@
 package app.yougram.plugin
 
 import app.yougram.core.i18n.tr
+import androidx.compose.ui.graphics.toArgb
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,7 +11,21 @@ import android.os.Looper
 import android.widget.Toast
 import app.yougram.core.telegram.TelegramClient
 import app.yougram.core.telegram.getOrThrow
+import app.yougram.core.settings.SettingsRepository
+import app.yougram.core.settings.ThemeMode
+import app.yougram.core.settings.ThemeSettings
+import app.yougram.core.ui.wallpaper.CustomPresetId
+import app.yougram.core.ui.wallpaper.GradientType
+import app.yougram.core.ui.wallpaper.WallpaperConfig
+import app.yougram.core.ui.wallpaper.WallpaperKind
+import app.yougram.core.ui.wallpaper.WallpaperPattern
+import app.yougram.core.ui.wallpaper.WallpaperStore
+import app.yougram.feature.badge.data.YougramBadge
 import app.yougram.feature.chat.data.ChatRepository
+import dev.g000sha256.tdl.dto.FormattedText
+import dev.g000sha256.tdl.dto.TextParseModeHTML
+import dev.g000sha256.tdl.dto.TextParseModeMarkdown
+import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -76,6 +91,13 @@ data class PluginHide(
 )
 
 private const val MAX_UI_ITEMS = 32
+private const val MAX_FRAMES = 120
+private const val MAX_ANIMATIONS = 4
+private const val MIN_ANIM_INTERVAL_MS = 800L
+private const val MAX_DIALOGS = 4
+private const val MAX_DIALOG_FIELDS = 24
+private val FIELD_KEY = Regex("[A-Za-z0-9_]{1,40}")
+private val FIELD_TYPES = setOf("label", "divider", "text", "number", "switch", "choice", "slider")
 private const val MAX_HIDES = 64
 private const val MAX_STORAGE_VALUE = 64 * 1024
 private const val MAX_STORAGE_KEYS = 1000
@@ -112,6 +134,7 @@ class PluginApi(
     private val telegram: TelegramClient,
     private val chats: ChatRepository,
     private val manager: NativePluginManager,
+    private val settings: SettingsRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
@@ -131,6 +154,22 @@ class PluginApi(
 
     private val _hides = MutableStateFlow<List<PluginHide>>(emptyList())
     val hides: StateFlow<List<PluginHide>> = _hides.asStateFlow()
+
+    private val animations = ConcurrentHashMap<String, Job>()
+
+    private val _dialogs = MutableStateFlow<List<PluginDialog>>(emptyList())
+    val dialogs: StateFlow<List<PluginDialog>> = _dialogs.asStateFlow()
+
+    private class ThemeBackup(
+        val owner: String,
+        val theme: ThemeSettings,
+        val wallpaper: WallpaperConfig,
+        val photo: File?,
+        val outgoing: androidx.compose.ui.graphics.Color?,
+        val incoming: androidx.compose.ui.graphics.Color?,
+    )
+
+    private var themeBackup: ThemeBackup? = null
 
     /** Точка входа из JNI. Вызывается из потока плагина, поэтому блокирующая. */
     fun call(pluginId: String, method: String, argsJson: String): String {
@@ -238,6 +277,7 @@ class PluginApi(
                     a.getString("text"),
                     if (replyTo != 0L) replyTo else null,
                     true,
+                    formatted = formattedOf(a),
                 )
                 true
             }
@@ -251,6 +291,31 @@ class PluginApi(
                 chats.sendDocument(a.getLong("chat_id"), file.absolutePath, a.optString("caption", ""))
                 true
             }
+            "send_sticker" -> {
+                val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
+                chats.sendStickerFile(
+                    a.getLong("chat_id"), file.absolutePath,
+                    a.optInt("width", 512).coerceIn(1, 512), a.optInt("height", 512).coerceIn(1, 512),
+                    a.optString("emoji", "\uD83D\uDE42"),
+                )
+                true
+            }
+            "send_animation" -> {
+                val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
+                chats.sendAnimation(
+                    a.getLong("chat_id"), file.absolutePath,
+                    a.optInt("width", 0), a.optInt("height", 0), a.optInt("duration", 0), a.optString("caption", ""),
+                )
+                true
+            }
+            "send_album" -> {
+                val dir = PluginPaths.dataDir(context, pid)
+                val arr = a.getJSONArray("paths")
+                require(arr.length() in 2..10) { tr("В альбоме от 2 до 10 файлов") }
+                val paths = List(arr.length()) { PluginPaths.inside(dir, arr.getString(it)).absolutePath }
+                chats.sendPhotoAlbum(a.getLong("chat_id"), paths, a.optString("caption", ""))
+                true
+            }
             "forward_message" -> {
                 chats.forwardMessage(a.getLong("to_chat_id"), a.getLong("from_chat_id"), a.getLong("message_id"))
                 true
@@ -258,7 +323,7 @@ class PluginApi(
 
             // ---- chat.modify ----
             "edit_message" -> {
-                chats.editText(a.getLong("chat_id"), a.getLong("message_id"), a.getString("text"), fromPlugin = true)
+                chats.editText(a.getLong("chat_id"), a.getLong("message_id"), a.getString("text"), fromPlugin = true, formatted = formattedOf(a))
                 true
             }
             "delete_message" -> {
@@ -323,6 +388,46 @@ class PluginApi(
                 true
             }
 
+            // ---- API 2.4: анимация сообщения ----
+            "animate_message" -> startAnimation(pid, a)
+            "animate_stop" -> {
+                animations.remove("$pid:${a.getLong("chat_id")}:${a.getLong("message_id")}")?.cancel()
+                true
+            }
+
+            // ---- API 2.4: тема, шрифт, обои ----
+            "theme_get" -> themeInfo()
+            "theme_set" -> setTheme(pid, a)
+            "theme_reset" -> {
+                restoreTheme(pid)
+                true
+            }
+            "font_set" -> setFont(pid, a)
+            "wallpaper_set" -> setWallpaper(pid, a)
+            "wallpaper_clear" -> {
+                takeThemeBackup(pid)
+                WallpaperStore.get(context).update { it.copy(kind = WallpaperKind.None) }
+                true
+            }
+
+            // ---- API 2.4: профиль ----
+            "set_profile" -> setProfile(a)
+            "set_profile_photo" -> {
+                chats.setProfilePhoto(PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path")).absolutePath)
+                true
+            }
+
+            // ---- API 2.4: окна, скрытие встроенного UI, рендер картинок ----
+            "show_dialog" -> showDialog(pid, a)
+            "close_dialog" -> {
+                val id = a.getString("id")
+                _dialogs.update { list -> list.filterNot { it.pluginId == pid && it.id == id } }
+                true
+            }
+            "hide_ui" -> hideUi(pid, a)
+            "show_ui" -> showUi(pid, a)
+            "render_image" -> PluginRender.render(PluginPaths.dataDir(context, pid), a)
+
             // ---- ipc ----
             "send_to_plugin" -> {
                 val target = a.getString("plugin_id")
@@ -335,6 +440,327 @@ class PluginApi(
             }
             else -> error(tr("Неизвестный метод: {0}", method))
         }
+    }
+
+    // ===================== API 2.4 =====================
+
+    /** Форматирование: явные entities, либо parse_mode "html" / "markdown" (разбирает TDLib). null — обычный текст. */
+    private suspend fun formattedOf(a: JSONObject): FormattedText? =
+        formattedText(a.getString("text"), a.optString("parse_mode", ""), a.optJSONArray("entities"))
+
+    private suspend fun formattedText(text: String, parseMode: String, entities: JSONArray?): FormattedText? {
+        if (entities != null) return FormattedText(text = text, entities = PluginText.entities(entities))
+        return when (parseMode.lowercase()) {
+            "" -> null
+            "html" -> telegram.client.parseTextEntities(text = text, parseMode = TextParseModeHTML()).getOrThrow()
+            "markdown", "markdown_v2" -> telegram.client.parseTextEntities(text = text, parseMode = TextParseModeMarkdown(version = 2)).getOrThrow()
+            else -> throw IllegalArgumentException("parse_mode: html | markdown")
+        }
+    }
+
+    /**
+     * Покадровая анимация через правку сообщения. Хост сам держит безопасный темп (не чаще раза в [MIN_ANIM_INTERVAL_MS] мс),
+     * пропускает одинаковые кадры, ждёт при FLOOD_WAIT и не расходует лимит THROTTLED. Итог приходит событием animation_done.
+     */
+    private fun startAnimation(pid: String, a: JSONObject): Map<String, Any?> {
+        val chatId = a.getLong("chat_id")
+        val messageId = a.getLong("message_id")
+        val arr = a.getJSONArray("frames")
+        require(arr.length() in 1..MAX_FRAMES) { tr("Кадров: от 1 до {0}", MAX_FRAMES) }
+        val frames = List(arr.length()) { arr.getString(it).also { f -> require(f.isNotEmpty() && f.length <= 4096) { tr("Кадр: 1–4096 символов") } } }
+        val interval = a.optLong("interval_ms", 1_000L).coerceAtLeast(MIN_ANIM_INTERVAL_MS)
+        val rounds = a.optInt("repeat", 1).coerceIn(1, 20)
+        val finalText = a.optString("final_text", "")
+        val mode = a.optString("parse_mode", "")
+        val prefix = "$pid:"
+        val key = "$pid:$chatId:$messageId"
+        animations.remove(key)?.cancel()
+        check(animations.keys.count { it.startsWith(prefix) } < MAX_ANIMATIONS) { tr("Слишком много анимаций одновременно") }
+        val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            var error: String? = null
+            try {
+                var last: String? = null
+                repeat(rounds) {
+                    for (f in frames) {
+                        if (f != last) animEdit(chatId, messageId, f, mode)
+                        last = f
+                        delay(interval)
+                    }
+                }
+                if (finalText.isNotEmpty() && finalText != last) animEdit(chatId, messageId, finalText, mode)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                error = t.message ?: t.toString()
+            }
+            animations.remove(key)
+            if (isActive) {
+                val payload = linkedMapOf<String, Any?>("chat_id" to chatId, "message_id" to messageId, "ok" to (error == null))
+                if (error != null) payload["error"] = error
+                manager.emitTo(pid, "animation_done", payload)
+            }
+        }
+        animations[key] = job
+        job.start()
+        return linkedMapOf("frames" to frames.size, "interval_ms" to interval)
+    }
+
+    private suspend fun animEdit(chatId: Long, messageId: Long, text: String, mode: String) {
+        val formatted = formattedText(text, mode, null)
+        repeat(3) { attempt ->
+            try {
+                chats.editText(chatId, messageId, text, fromPlugin = true, formatted = formatted)
+                return
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                val m = t.message.orEmpty().lowercase()
+                if ("not modified" in m || "message_not_modified" in m) return
+                val wait = Regex("(?:retry after|flood_wait_)\\s*(\\d+)").find(m)?.groupValues?.get(1)?.toLongOrNull()
+                if (wait == null || wait > 30 || attempt == 2) throw t
+                delay(wait * 1_000L + 250L)
+            }
+        }
+    }
+
+    private fun hex(argb: Int) = String.format(Locale.US, "#%08X", argb)
+
+    private fun themeInfo(): Map<String, Any?> {
+        val t = settings.theme.value
+        return linkedMapOf(
+            "mode" to t.mode.name.lowercase(),
+            "dynamic" to t.dynamic,
+            "accent_index" to t.accent,
+            "custom_accent" to if (t.customAccent != 0) hex(t.customAccent) else null,
+            "corner_scale" to t.cornerScale.toDouble(),
+            "font_name" to (t.googleFont ?: t.fontName),
+            "bubble_out" to PluginTheme.outgoingBubble?.let { hex(it.toArgb()) },
+            "bubble_in" to PluginTheme.incomingBubble?.let { hex(it.toArgb()) },
+        )
+    }
+
+    /** Запоминает тему до первого изменения плагином, чтобы вернуть её при выключении плагина или theme_reset. */
+    private fun takeThemeBackup(pid: String) {
+        synchronized(registryLock) {
+            val cur = themeBackup
+            if (cur?.owner == pid) return
+            if (cur != null) restoreThemeLocked()
+            val wp = WallpaperStore.get(context)
+            val photo = wp.photoFile.takeIf { it.isFile }?.let { src ->
+                File(context.cacheDir, "plugin_wallpaper_backup.jpg").also { src.copyTo(it, overwrite = true) }
+            }
+            themeBackup = ThemeBackup(pid, settings.theme.value, wp.config.value, photo, PluginTheme.outgoingBubble, PluginTheme.incomingBubble)
+        }
+    }
+
+    private fun restoreTheme(pid: String?) {
+        synchronized(registryLock) {
+            val b = themeBackup ?: return
+            if (pid != null && b.owner != pid) return
+            restoreThemeLocked()
+        }
+    }
+
+    private fun restoreThemeLocked() {
+        val b = themeBackup ?: return
+        themeBackup = null
+        val t = b.theme
+        settings.setThemeMode(t.mode)
+        settings.setDynamicColor(t.dynamic)
+        if (t.customAccent != 0) settings.setCustomAccent(t.customAccent) else settings.setAccent(t.accent)
+        settings.setCornerScale(t.cornerScale)
+        when {
+            t.fontPath != null -> settings.setCustomFont(t.fontPath, t.fontName)
+            t.googleFont != null -> settings.setGoogleFont(t.googleFont)
+            else -> settings.setCustomFont(null, null)
+        }
+        val wp = WallpaperStore.get(context)
+        b.photo?.let { runCatching { it.copyTo(wp.photoFile, overwrite = true) } }
+        wp.update { b.wallpaper }
+        PluginTheme.outgoingBubble = b.outgoing
+        PluginTheme.incomingBubble = b.incoming
+    }
+
+    private fun setTheme(pid: String, a: JSONObject): Boolean {
+        takeThemeBackup(pid)
+        if (a.has("mode")) {
+            val mode = when (a.getString("mode").lowercase()) {
+                "system" -> ThemeMode.System
+                "light" -> ThemeMode.Light
+                "dark" -> ThemeMode.Dark
+                else -> throw IllegalArgumentException("mode: system | light | dark")
+            }
+            settings.setThemeMode(mode)
+        }
+        if (a.has("dynamic")) settings.setDynamicColor(a.getBoolean("dynamic"))
+        if (a.has("accent")) {
+            settings.setDynamicColor(false)
+            settings.setCustomAccent(PluginTheme.parseColor(a.getString("accent")))
+        }
+        if (a.has("corner_scale")) settings.setCornerScale(a.getDouble("corner_scale").toFloat())
+        if (a.has("bubble_out")) PluginTheme.outgoingBubble = a.optString("bubble_out").takeIf { it.isNotEmpty() }
+            ?.let { androidx.compose.ui.graphics.Color(PluginTheme.parseColor(it)) }
+        if (a.has("bubble_in")) PluginTheme.incomingBubble = a.optString("bubble_in").takeIf { it.isNotEmpty() }
+            ?.let { androidx.compose.ui.graphics.Color(PluginTheme.parseColor(it)) }
+        return true
+    }
+
+    /** {path} — .ttf/.otf внутри data_dir, {google} — имя шрифта Google Fonts, {reset:true} — системный шрифт. */
+    private fun setFont(pid: String, a: JSONObject): Boolean {
+        takeThemeBackup(pid)
+        when {
+            a.optBoolean("reset", false) -> settings.setCustomFont(null, null)
+            a.has("google") -> settings.setGoogleFont(a.getString("google"))
+            else -> {
+                val src = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
+                val ext = src.extension.lowercase()
+                require(ext == "ttf" || ext == "otf") { tr("Шрифт: .ttf или .otf") }
+                require(src.length() <= 16L * 1024 * 1024) { tr("Шрифт слишком большой") }
+                val copy = File(context.filesDir, "plugin_font_${PluginPaths.safe(pid)}.$ext")
+                src.copyTo(copy, overwrite = true)
+                settings.setCustomFont(copy.absolutePath, src.name)
+            }
+        }
+        return true
+    }
+
+    /** type: none | color | gradient | pattern | photo. */
+    private suspend fun setWallpaper(pid: String, a: JSONObject): Boolean {
+        takeThemeBackup(pid)
+        val store = WallpaperStore.get(context)
+        fun colors(): List<Int> {
+            val arr = a.optJSONArray("colors") ?: JSONArray().put(a.getString("color"))
+            require(arr.length() in 1..5) { tr("Цветов: от 1 до 5") }
+            return List(arr.length()) { PluginTheme.parseColor(arr.getString(it)) }
+        }
+        when (val type = a.getString("type").lowercase()) {
+            "none" -> store.update { it.copy(kind = WallpaperKind.None) }
+            "color", "gradient" -> {
+                val cols = colors()
+                val gt = a.optString("gradient_type", "linear").lowercase()
+                val gradientType = GradientType.entries.firstOrNull { it.name.lowercase() == gt } ?: GradientType.Linear
+                store.update {
+                    it.copy(
+                        kind = WallpaperKind.Preset, presetId = CustomPresetId, customColors = cols,
+                        gradientType = gradientType, gradientAngle = a.optDouble("angle", it.gradientAngle.toDouble()).toFloat(),
+                    )
+                }
+            }
+            "pattern" -> {
+                val name = a.optString("pattern", "doodle").lowercase()
+                val pattern = WallpaperPattern.entries.firstOrNull { it.name.lowercase() == name } ?: error("pattern: " + WallpaperPattern.entries.joinToString { it.name.lowercase() })
+                val cols = if (a.has("colors") || a.has("color")) colors() else null
+                store.update {
+                    it.copy(
+                        kind = WallpaperKind.Pattern, pattern = pattern,
+                        patternIntensity = a.optDouble("intensity", it.patternIntensity.toDouble()).toFloat().coerceIn(0f, 1f),
+                        presetId = if (cols != null) CustomPresetId else it.presetId,
+                        customColors = cols ?: it.customColors,
+                    )
+                }
+            }
+            "photo" -> {
+                val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
+                store.setPhoto(android.net.Uri.fromFile(file))
+                store.update {
+                    it.copy(
+                        kind = WallpaperKind.Photo,
+                        photoDim = a.optDouble("dim", it.photoDim.toDouble()).toFloat().coerceIn(0f, 1f),
+                        photoBlur = a.optDouble("blur", it.photoBlur.toDouble()).toFloat().coerceIn(0f, 24f),
+                    )
+                }
+            }
+            else -> throw IllegalArgumentException("type: none | color | gradient | pattern | photo ($type)")
+        }
+        return true
+    }
+
+    /** Имя/фамилия/«О себе» своего профиля. Хвост Yougram в bio сохраняется, как при правке из приложения. */
+    private suspend fun setProfile(a: JSONObject): Boolean {
+        require(a.has("first_name") || a.has("last_name") || a.has("bio")) { tr("Нечего менять") }
+        val td = telegram.client
+        val me = td.getMe().getOrThrow()
+        if (a.has("first_name") || a.has("last_name")) {
+            val first = a.optString("first_name", me.firstName).trim()
+            require(first.isNotEmpty() && first.length <= 64) { tr("Имя: 1–64 символа") }
+            td.setName(firstName = first, lastName = a.optString("last_name", me.lastName).trim().take(64)).getOrThrow()
+        }
+        if (a.has("bio")) {
+            val old = td.getUserFullInfo(userId = me.id).getOrThrow().bio?.text.orEmpty()
+            td.setBio(bio = a.getString("bio").trim() + YougramBadge.tail(old)).getOrThrow()
+        }
+        return true
+    }
+
+    private fun showDialog(pid: String, a: JSONObject): Boolean {
+        val id = a.getString("id")
+        require(ACTION_ID.matches(id)) { tr("Недопустимый id окна") }
+        val fieldsArr = a.optJSONArray("fields") ?: JSONArray()
+        require(fieldsArr.length() <= MAX_DIALOG_FIELDS) { tr("Слишком много полей") }
+        val fields = List(fieldsArr.length()) { i ->
+            val f = fieldsArr.getJSONObject(i)
+            val type = f.getString("type")
+            require(type in FIELD_TYPES) { "type: ${FIELD_TYPES.joinToString()}" }
+            val key = f.optString("key", "")
+            if (type != "label" && type != "divider") require(FIELD_KEY.matches(key)) { tr("Ключ поля: a-z, 0-9, _ (до 40 символов)") }
+            val opts = f.optJSONArray("options")
+            PluginDialogField(
+                key = key, type = type,
+                title = f.optString("title", "").take(120),
+                subtitle = f.optString("subtitle", "").take(160),
+                default = if (f.has("default")) f.get("default").toString().take(2000) else "",
+                options = if (opts == null) emptyList() else List(opts.length().coerceAtMost(30)) {
+                    opts.getJSONObject(it).let { o -> PluginSettingOption(o.getString("value"), o.getString("title").take(80)) }
+                },
+                min = f.optDouble("min", 0.0), max = f.optDouble("max", 100.0), multiline = f.optBoolean("multiline", false),
+            )
+        }
+        val btnArr = a.optJSONArray("buttons")
+        val buttons = if (btnArr == null) listOf(PluginDialogButton("ok", "OK", primary = true)) else {
+            require(btnArr.length() in 1..4) { tr("Кнопок: от 1 до 4") }
+            List(btnArr.length()) { i ->
+                val b = btnArr.getJSONObject(i)
+                val bid = b.getString("id")
+                require(ACTION_ID.matches(bid)) { tr("Недопустимый id кнопки") }
+                PluginDialogButton(bid, b.getString("title").take(40), b.optBoolean("primary", false), b.optBoolean("danger", false))
+            }
+        }
+        val dialog = PluginDialog(
+            pluginId = pid, id = id,
+            title = a.optString("title", "").take(120),
+            message = a.optString("message", "").take(2000),
+            sheet = a.optBoolean("sheet", false),
+            cancelable = a.optBoolean("cancelable", true),
+            fields = fields, buttons = buttons,
+        )
+        synchronized(registryLock) {
+            val current = _dialogs.value
+            check(current.count { it.pluginId == pid && it.id != id } < MAX_DIALOGS) { tr("Слишком много окон") }
+            _dialogs.value = current.filterNot { it.pluginId == pid && it.id == id } + dialog
+        }
+        return true
+    }
+
+    /** UI вызывает это, когда пользователь нажал кнопку окна: плагин получает dialog_result {id, button, values}. */
+    fun finishDialog(d: PluginDialog, buttonId: String, raw: Map<String, String>) {
+        _dialogs.update { list -> list.filterNot { it.pluginId == d.pluginId && it.id == d.id } }
+        val values = linkedMapOf<String, Any?>()
+        d.fields.forEach { f ->
+            if (f.key.isEmpty()) return@forEach
+            val v = raw[f.key].orEmpty()
+            values[f.key] = when (f.type) {
+                "switch" -> v == "true"
+                "number", "slider" -> v.toDoubleOrNull()
+                else -> v
+            }
+        }
+        manager.emitTo(d.pluginId, "dialog_result", linkedMapOf<String, Any?>("id" to d.id, "button" to buttonId, "values" to values))
+    }
+
+    /** Окно закрыто без выбора (свайп, тап снаружи, «Назад»): событие dialog_dismissed {id}. */
+    fun dismissDialog(d: PluginDialog) {
+        _dialogs.update { list -> list.filterNot { it.pluginId == d.pluginId && it.id == d.id } }
+        manager.emitTo(d.pluginId, "dialog_dismissed", linkedMapOf<String, Any?>("id" to d.id))
     }
 
     private fun manifestOf(pid: String): PluginManifest =
@@ -444,11 +870,9 @@ class PluginApi(
     }
 
     /**
-     * Не подключено к API 2.1 (методов hide_ui/show_ui в PluginMethods нет): задел на будущую версию.
-     * Скрывает встроенный элемент приложения. [a] = {"target": "..."} или {"targets": ["...", ...]}.
+     * API 2.4 (hide_ui / show_ui). Скрывает встроенный элемент приложения. [a] = {"target": "..."} или {"targets": ["...", ...]}.
      * Скрытие снимается show_ui, а также при выключении, удалении или перезагрузке плагина.
      */
-    @Suppress("unused")
     private fun hideUi(pid: String, a: JSONObject): Boolean {
         val targets = targetsOf(a)
         synchronized(registryLock) {
@@ -460,7 +884,6 @@ class PluginApi(
         return true
     }
 
-    @Suppress("unused")
     private fun showUi(pid: String, a: JSONObject): Boolean {
         val all = a.optBoolean("all", false)
         val targets = if (all) emptySet() else targetsOf(a)
@@ -517,6 +940,9 @@ class PluginApi(
         timers.keys.filter { it.startsWith(prefix) }.forEach { timers.remove(it)?.cancel() }
         requests.keys.filter { it.startsWith(prefix) }.forEach { requests.remove(it)?.cancel() }
         limiter.reset(pluginId)
+        animations.keys.filter { it.startsWith(prefix) }.forEach { animations.remove(it)?.cancel() }
+        _dialogs.update { list -> list.filter { it.pluginId != pluginId } }
+        restoreTheme(pluginId)
         synchronized(registryLock) {
             _commands.update { list -> list.filter { it.pluginId != pluginId } }
             _actions.update { list -> list.filter { it.pluginId != pluginId } }
@@ -537,6 +963,10 @@ class PluginApi(
         requests.values.forEach { it.cancel() }
         requests.clear()
         limiter.clear()
+        animations.values.forEach { it.cancel() }
+        animations.clear()
+        _dialogs.value = emptyList()
+        restoreTheme(null)
         synchronized(registryLock) {
             _commands.value = emptyList()
             _actions.value = emptyList()

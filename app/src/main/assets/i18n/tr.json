@@ -101,6 +101,13 @@
     "Документы": "Belgeler",
     "Видео": "Videolar",
     "Музыка": "Müzik",
-    "Будет освобождено: {0}": "Boşalacak alan: {0}"
+    "Будет освобождено: {0}": "Boşalacak alan: {0}",
+    "Движение": "Hareket",
+    "Моушен-блюр": "Hareket bulanıklığı",
+    "Выключен": "Kapalı",
+    "Размытие списков при быстрой прокрутке. Не работает, если отключены системные анимации.": "Hızlı kaydırma sırasında listeleri bulanıklaştırır. Sistem animasyonları kapalıysa çalışmaz.",
+    "Развернуть плеер": "Oynatıcıyı genişlet",
+    "Свернуть плеер": "Oynatıcıyı daralt",
+    "Загрузка": "Yükleniyor"
   }
 }

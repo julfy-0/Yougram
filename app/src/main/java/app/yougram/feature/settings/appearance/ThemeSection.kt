@@ -1,5 +1,6 @@
 package app.yougram.feature.settings.appearance
 
+import app.yougram.core.ui.motionBlurHorizontal
 import app.yougram.core.i18n.tr
 import android.content.Context
 import android.net.Uri
@@ -139,7 +140,7 @@ fun ThemeSection(settings: SettingsRepository) {
                         title = "Акцентный цвет",
                         belowFullWidth = true,
                         below = {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = androidx.compose.ui.Modifier.motionBlurHorizontal()) {
                                 items(Accents.size, key = { it }) { index ->
                                     AccentSwatch(
                                         color = Accents[index].color,

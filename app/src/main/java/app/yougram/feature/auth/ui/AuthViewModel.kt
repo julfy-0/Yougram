@@ -86,6 +86,9 @@ class AuthViewModel(
     }
 
     private fun run(onDone: () -> Unit = {}, block: suspend () -> Unit) {
+        // Повторное нажатие, пока запрос идёт, даёт TDLib «Call to … unexpected».
+        if (_ui.value.busy) return
+        _ui.update { Ui(busy = true) }
         viewModelScope.launch {
             _ui.update { Ui(busy = true) }
             try {
@@ -104,6 +107,7 @@ class AuthViewModel(
         return when {
             m.contains(AccountAlreadyAddedException.MESSAGE, true) ->
                 tr("Этот номер уже добавлен в Yougram. Переключитесь на него в списке аккаунтов")
+            m.contains("unexpected", true) -> tr("Соединение ещё не готово. Подождите секунду и повторите")
             m.contains("PHONE_NUMBER_INVALID", true) -> tr("Неверный номер телефона")
             m.contains("PHONE_NUMBER_BANNED", true) -> tr("Этот номер заблокирован в Telegram")
             m.contains("PHONE_CODE_EMPTY", true) || m.contains("PHONE_CODE_INVALID", true) -> tr("Неверный код")

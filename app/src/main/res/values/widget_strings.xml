@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_chats_label">Yougram · Чаты</string>
+    <string name="widget_chats_desc">Недавние и непрочитанные чаты</string>
+    <string name="widget_pinned_label">Yougram · Закреплённые</string>
+    <string name="widget_pinned_desc">Аватарки закреплённых чатов с индикатором новых сообщений</string>
+    <string name="widget_music_label">Yougram · Плеер</string>
+    <string name="widget_music_desc">Обложка и управление музыкой</string>
+    <string name="widget_unread_label">Yougram · Непрочитанные</string>
+    <string name="widget_unread_desc">Счётчик непрочитанных и быстрый доступ к Избранному</string>
+</resources>

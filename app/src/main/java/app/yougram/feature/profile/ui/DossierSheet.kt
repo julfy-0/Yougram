@@ -1,5 +1,6 @@
 package app.yougram.feature.profile.ui
 
+import app.yougram.core.ui.motionBlurVertical
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -52,7 +53,7 @@ fun DossierSheet(viewModel: ProfileViewModel, onDismiss: () -> Unit) {
             val rows = remember(d) { rowsOf(d) }
             Column(Modifier.navigationBarsPadding()) {
                 LazyColumn(
-                    Modifier.heightIn(max = 520.dp),
+                    Modifier.heightIn(max = 520.dp).motionBlurVertical(),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                 ) {
                     item {
@@ -81,6 +82,7 @@ private fun rowsOf(d: UserDossier): List<Pair<String, String>> = buildList {
     add("В контактах" to if (d.isContact) "да" else "нет")
     add("Взаимный контакт" to if (d.isMutualContact) "да" else "нет")
     add("Telegram Premium" to if (d.isPremium) "да" else "нет")
+    add("Премиум-статус" to if (d.hasEmojiStatus) "есть" else "нет")
     add("Клиент Yougram" to if (d.isYougram) "да" else "не определён")
     if (d.isYougram) add("Версия клиента" to (d.clientVersion?.let { "v$it" } ?: "старая (до 0.9.3)"))
     if (d.isBot) add("Тип" to "бот")

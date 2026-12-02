@@ -1,6 +1,7 @@
 package app.yougram.core.settings
 
 import android.content.Context
+import app.yougram.core.ui.MotionBlurIntensity
 import app.yougram.core.ui.OwnContactMask
 import app.yougram.feature.badge.data.YougramBanner
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -207,6 +208,10 @@ data class DataPrefs(
     val storageWarnBytes: Long = 5L shl 30,
     /** Лимит памяти приложения, байт: при превышении ничего не скачивается автоматически; 0 — без лимита. */
     val autoDownloadCapBytes: Long = 10L shl 30,
+    /** Автоочистка кэша: удалять файлы, которые не открывали столько дней; 0 — выключено. */
+    val cacheTtlDays: Int = 0,
+    /** Не хранить сообщения в базе TDLib (она сильно растёт). Применяется после перезапуска. */
+    val lightDatabase: Boolean = false,
     val saveToGalleryPrivate: Boolean = false,
     val saveToGalleryGroups: Boolean = false,
     val saveToGalleryChannels: Boolean = false,
@@ -480,6 +485,15 @@ class SettingsRepository(private val context: Context) {
         prefs.edit().putString(KEY_NAV_ORDER, value).apply()
     }
 
+    /** Вид нижнего навбара: обычный или прилегающий. */
+    private val _navBarStyle = MutableStateFlow(app.yougram.navbar.NavBarStyle.fromKey(prefs.getString(KEY_NAV_STYLE, null)))
+    val navBarStyle: StateFlow<app.yougram.navbar.NavBarStyle> = _navBarStyle.asStateFlow()
+
+    fun setNavBarStyle(style: app.yougram.navbar.NavBarStyle) {
+        _navBarStyle.value = style
+        prefs.edit().putString(KEY_NAV_STYLE, style.key).apply()
+    }
+
     fun resetGlass() {
         setBlur(GlassSettings.DEFAULT_BLUR)
         setOpacity(GlassSettings.DEFAULT_OPACITY)
@@ -675,6 +689,8 @@ class SettingsRepository(private val context: Context) {
             autoRoaming = prefs.getBoolean("d_auto_roaming", true),
             storageWarnBytes = prefs.getLong("d_storage_warn", 5L shl 30),
             autoDownloadCapBytes = prefs.getLong("d_storage_cap", 10L shl 30),
+            cacheTtlDays = prefs.getInt("d_cache_ttl", 0),
+            lightDatabase = prefs.getBoolean("d_light_db", false),
             saveToGalleryPrivate = prefs.getBoolean("d_gallery_private", false),
             saveToGalleryGroups = prefs.getBoolean("d_gallery_groups", false),
             saveToGalleryChannels = prefs.getBoolean("d_gallery_channels", false),
@@ -700,6 +716,8 @@ class SettingsRepository(private val context: Context) {
             .putBoolean("d_auto_roaming", d.autoRoaming)
             .putLong("d_storage_warn", d.storageWarnBytes)
             .putLong("d_storage_cap", d.autoDownloadCapBytes)
+            .putInt("d_cache_ttl", d.cacheTtlDays)
+            .putBoolean("d_light_db", d.lightDatabase)
             .putBoolean("d_gallery_private", d.saveToGalleryPrivate)
             .putBoolean("d_gallery_groups", d.saveToGalleryGroups)
             .putBoolean("d_gallery_channels", d.saveToGalleryChannels)
@@ -824,6 +842,23 @@ class SettingsRepository(private val context: Context) {
         _enhancedUi.value = enabled
         app.yougram.core.ui.DeviceProfile.enhanced = enabled
         prefs.edit().putBoolean(KEY_ENHANCED_UI, enabled).apply()
+    }
+
+    // Интенсивность моушен-блюра при прокрутке: 0 — выключен, 1 — стандартная.
+    private val _motionBlur = MutableStateFlow(
+        prefs.getFloat(KEY_MOTION_BLUR, MotionBlurIntensity.DEFAULT).coerceIn(0f, MotionBlurIntensity.MAX),
+    )
+    val motionBlur: StateFlow<Float> = _motionBlur.asStateFlow()
+
+    init {
+        MotionBlurIntensity.value = _motionBlur.value
+    }
+
+    fun setMotionBlur(value: Float) {
+        val v = value.coerceIn(0f, MotionBlurIntensity.MAX)
+        _motionBlur.value = v
+        MotionBlurIntensity.value = v
+        prefs.edit().putFloat(KEY_MOTION_BLUR, v).apply()
     }
 
     // Энергосбережение: выключает размытие панелей и запоминает прежнее значение.
@@ -1021,6 +1056,7 @@ class SettingsRepository(private val context: Context) {
         const val KEY_BLUR_TYPE = "glass_blur_type"
         const val KEY_HOME_LAYOUT = "home_layout"
         const val KEY_NAV_ORDER = "nav_order"
+        const val KEY_NAV_STYLE = "nav_style"
         const val KEY_MODE = "theme_mode"
         const val KEY_DYNAMIC = "theme_dynamic"
         const val KEY_ACCENT = "theme_accent"
@@ -1034,6 +1070,7 @@ class SettingsRepository(private val context: Context) {
         const val KEY_FONT_ROUNDNESS = "theme_font_roundness"
         const val KEY_ROLE_FONTS = "theme_role_fonts"
         const val KEY_POWER = "power_saving"
+        const val KEY_MOTION_BLUR = "motion_blur"
         const val KEY_ENHANCED_UI = "enhanced_ui"
         const val KEY_CHAT_GUARD = "chat_guard"
         const val KEY_POWER_PREV_BLUR = "power_prev_blur"

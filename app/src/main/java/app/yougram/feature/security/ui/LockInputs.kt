@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -31,6 +33,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import app.yougram.core.ui.component.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -56,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.yougram.core.ui.DeviceTier
@@ -63,8 +70,8 @@ import app.yougram.core.ui.rememberDeviceTier
 import kotlin.math.roundToInt
 
 private const val MaxPinLength = 16
-private val KeySize = 76.dp
-private val KeyGap = 16.dp
+private val DefaultKeySize = 76.dp
+private val DefaultKeyGap = 16.dp
 
 /** Цифровая клавиатура: клавиши «перетекают» из круга в скруглённый квадрат при нажатии, точки появляются пружиной, при ошибке встряхивание. */
 @Composable
@@ -77,6 +84,12 @@ fun PinEntry(
     isError: Boolean = false,
     minLength: Int = 4,
     extraKey: (@Composable () -> Unit)? = null,
+    submitLabel: String = "Подтвердить",
+    submitIcon: ImageVector? = null,
+    /** Размер клавиши и зазор: на низких экранах экран блокировки уменьшает их, чтобы обойтись без прокрутки. */
+    keySize: Dp = DefaultKeySize,
+    keyGap: Dp = DefaultKeyGap,
+    submitHeight: Dp = 64.dp,
 ) {
     val shakeOffset = remember { Animatable(0f) }
     LaunchedEffect(isError) {
@@ -103,34 +116,50 @@ fun PinEntry(
     Column(
         modifier = modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(KeyGap),
+        verticalArrangement = Arrangement.spacedBy(keyGap),
     ) {
         Row(Modifier.height(24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             for (i in 0 until MaxPinLength) {
-                AnimatedVisibility(
-                    visible = i < value.length,
-                    enter = scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) + fadeIn(),
-                    exit = scaleOut() + fadeOut(),
-                ) {
-                    PinDot(index = i, color = dotColor)
+                val dot: @Composable () -> Unit = {
+                    AnimatedVisibility(
+                        visible = i < value.length,
+                        enter = scaleIn(spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium)) + fadeIn(),
+                        exit = scaleOut() + fadeOut(),
+                    ) {
+                        PinDot(index = i, color = dotColor)
+                    }
+                }
+                if (i < minLength) {
+                    // Первые минимум-символов всегда видны пустыми «лунками»: сразу понятно, сколько нужно ввести.
+                    Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.outlineVariant),
+                        )
+                        dot()
+                    }
+                } else {
+                    dot()
                 }
             }
         }
         listOf("123", "456", "789").forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(KeyGap)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(keyGap)) {
                 row.forEach { digit ->
-                    PinKey(enabled = enabled, onClick = {
+                    PinKey(size = keySize, enabled = enabled, onClick = {
                         if (value.length < MaxPinLength) onValueChange(value + digit)
                     }) { Text(digit.toString(), style = MaterialTheme.typography.headlineSmallEmphasized) }
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(KeyGap)) {
-            Box(Modifier.size(KeySize), contentAlignment = Alignment.Center) { extraKey?.invoke() }
-            PinKey(enabled = enabled, onClick = {
+        Row(horizontalArrangement = Arrangement.spacedBy(keyGap)) {
+            Box(Modifier.size(keySize), contentAlignment = Alignment.Center) { extraKey?.invoke() }
+            PinKey(size = keySize, enabled = enabled, onClick = {
                 if (value.length < MaxPinLength) onValueChange(value + "0")
             }) { Text("0", style = MaterialTheme.typography.headlineSmallEmphasized) }
-            PinKey(enabled = enabled && value.isNotEmpty(), tonal = true, onClick = { onValueChange(value.dropLast(1)) }) {
+            PinKey(size = keySize, enabled = enabled && value.isNotEmpty(), tonal = true, onClick = { onValueChange(value.dropLast(1)) }) {
                 Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = tr("Стереть"))
             }
         }
@@ -138,8 +167,31 @@ fun PinEntry(
             onClick = onSubmit,
             enabled = enabled && value.length >= minLength,
             shape = CircleShape,
-            modifier = Modifier.width(KeySize * 3 + KeyGap * 2).height(56.dp),
-        ) { Text("Подтвердить", style = MaterialTheme.typography.titleMedium) }
+            modifier = Modifier.width(keySize * 3 + keyGap * 2).height(submitHeight),
+        ) {
+            if (submitIcon != null) {
+                Icon(submitIcon, contentDescription = null, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(12.dp))
+            }
+            Text(submitLabel, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** Клавиша отпечатка / лица в нижнем левом углу цифровой клавиатуры: фигура-«печенька» цвета primaryContainer. */
+@Composable
+fun BiometricKey(onClick: () -> Unit, size: Dp = DefaultKeySize) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = MaterialShapes.Cookie9Sided.toShape(),
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
+        modifier = Modifier.size(size),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Fingerprint, contentDescription = tr("Отпечаток или лицо"), modifier = Modifier.size(size * 0.42f))
+        }
     }
 }
 
@@ -177,26 +229,35 @@ private fun PinDot(index: Int, color: Color) {
 }
 
 @Composable
-private fun PinKey(enabled: Boolean, onClick: () -> Unit, tonal: Boolean = false, content: @Composable () -> Unit) {
+private fun PinKey(size: Dp, enabled: Boolean, onClick: () -> Unit, tonal: Boolean = false, content: @Composable () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val low = rememberDeviceTier() == DeviceTier.Low
     // Форма перетекает: круг → скруглённый квадрат при нажатии (на слабых устройствах без морфинга).
     val corner by animateDpAsState(
-        targetValue = if (isPressed && !low) KeySize / 4 else KeySize / 2,
+        targetValue = if (isPressed && !low) size / 4 else size / 2,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "keyCorner",
     )
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && !low) 0.94f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "keyScale",
+    )
+    val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
 
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
         shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
         color = if (tonal) scheme.secondaryContainer else scheme.surfaceContainerHigh,
         contentColor = if (tonal) scheme.onSecondaryContainer else scheme.onSurface,
         interactionSource = interactionSource,
-        modifier = Modifier.size(KeySize),
+        modifier = Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale },
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { content() }
     }
@@ -293,10 +354,10 @@ fun PatternPad(
         for (i in 0..8) {
             val c = centerOf(i, w)
             if (i in selected) {
-                drawCircle(accent.copy(alpha = 0.25f), 26.dp.toPx(), c)
-                drawCircle(accent, 10.dp.toPx(), c)
+                drawCircle(accent.copy(alpha = 0.22f), 30.dp.toPx(), c)
+                drawCircle(accent, 12.dp.toPx(), c)
             } else {
-                drawCircle(idle, 8.dp.toPx(), c)
+                drawCircle(idle, 9.dp.toPx(), c)
             }
         }
     }

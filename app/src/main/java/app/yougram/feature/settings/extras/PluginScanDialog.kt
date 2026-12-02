@@ -1,5 +1,6 @@
 package app.yougram.feature.settings.extras
 
+import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -24,7 +25,7 @@ fun PluginScanDialog(pending: PendingPlugin, onInstall: () -> Unit, onCancel: ()
         onDismissRequest = onCancel,
         title = { Text("Плагин выглядит подозрительно") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.motionBlurVertical().verticalScroll(rememberScrollState())) {
                 Text("Проверка нашла признаки, требующие внимания:")
                 Spacer(Modifier.height(8.dp))
                 Text(pending.report.details(), style = MaterialTheme.typography.bodySmall)

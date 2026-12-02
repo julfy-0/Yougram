@@ -58,6 +58,13 @@ import dev.g000sha256.tdl.dto.InputFileId
 import dev.g000sha256.tdl.dto.InputFileLocal
 import dev.g000sha256.tdl.dto.InputMessageAnimation
 import dev.g000sha256.tdl.dto.InputMessageContent
+import dev.g000sha256.tdl.dto.Contact
+import dev.g000sha256.tdl.dto.InputAudio
+import dev.g000sha256.tdl.dto.InputMessageAudio
+import dev.g000sha256.tdl.dto.InputMessageContact
+import dev.g000sha256.tdl.dto.InputMessageChecklist
+import dev.g000sha256.tdl.dto.InputChecklist
+import dev.g000sha256.tdl.dto.InputChecklistTask
 import dev.g000sha256.tdl.dto.InputMessageDocument
 import dev.g000sha256.tdl.dto.InputMessagePhoto
 import dev.g000sha256.tdl.dto.InputMessageReplyToMessage
@@ -97,6 +104,9 @@ import dev.g000sha256.tdl.dto.MessageSchedulingStateSendAtDate
 import dev.g000sha256.tdl.dto.MessageSchedulingStateSendWhenOnline
 import dev.g000sha256.tdl.dto.MessageSendOptions
 import dev.g000sha256.tdl.dto.MessageSenderChat
+import dev.g000sha256.tdl.dto.OptionValueInteger
+import dev.g000sha256.tdl.dto.SentGiftRegular
+import dev.g000sha256.tdl.dto.SentGiftUpgraded
 import dev.g000sha256.tdl.dto.MessageSenderUser
 import dev.g000sha256.tdl.dto.MessageSticker
 import dev.g000sha256.tdl.dto.MessageText
@@ -130,6 +140,8 @@ import dev.g000sha256.tdl.dto.ReactionTypeEmoji
 import dev.g000sha256.tdl.dto.SearchMessagesFilterEmpty
 import dev.g000sha256.tdl.dto.SearchMessagesFilterPinned
 import dev.g000sha256.tdl.dto.Sticker as TdSticker
+import dev.g000sha256.tdl.dto.StickerFullTypeCustomEmoji
+import dev.g000sha256.tdl.dto.StickerTypeCustomEmoji
 import dev.g000sha256.tdl.dto.StickerTypeRegular
 import dev.g000sha256.tdl.dto.User
 import dev.g000sha256.tdl.dto.UserStatusLastMonth
@@ -148,6 +160,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -326,6 +339,12 @@ data class BotMenu(val botUserId: Long, val botName: String, val text: String, v
 
 data class StickerSetItem(val id: Long, val title: String, val cover: StickerItem?)
 
+/** Набор премиум-эмодзи пользователя; [cover] — id эмодзи для значка набора. */
+data class CustomEmojiSetItem(val id: Long, val title: String, val cover: Long?)
+
+/** Премиум-эмодзи в наборе: [id] идёт в TextEntityTypeCustomEmoji, [emoji] — обычный эмодзи-замена в тексте. */
+data class CustomEmojiPick(val id: Long, val emoji: String)
+
 data class StickerSetFull(val id: Long, val title: String, val installed: Boolean, val stickers: List<StickerItem>)
 
 data class GifItem(val fileId: Int, val thumbFileId: Int?, val width: Int, val height: Int, val duration: Int)
@@ -369,7 +388,7 @@ data class ReactionItem(
 )
 
 /** Реакции сообщения изменились (updateMessageInteractionInfo). */
-data class ReactionEvent(val chatId: Long, val messageId: Long, val reactions: List<ReactionItem>)
+data class ReactionEvent(val chatId: Long, val messageId: Long, val reactions: List<ReactionItem>, val viewCount: Int = 0)
 
 /** Вариант ответа опроса. */
 data class PollOptionItem(
@@ -430,6 +449,8 @@ data class MessageItem(
     val commentCount: Int = 0,
     /** Для сообщения существует discussion thread, доступный для комментариев. */
     val hasComments: Boolean = false,
+    /** Количество просмотров поста канала; 0 — не пост канала или просмотры неизвестны. */
+    val viewCount: Int = 0,
     /** Ветка комментариев, в которой написано сообщение; 0 — вне ветки. */
     val threadId: Long = 0L,
     /** Сколько звёзд отправитель заплатил за это сообщение (платные сообщения); 0 — обычное. */
@@ -444,6 +465,8 @@ data class MessageItem(
     val removesKeyboard: Boolean = false,
     /** Служебное сообщение («участник вошёл», «чат создан»…): рисуется по центру без автора. */
     val isService: Boolean = false,
+    /** Кто вступил в чат (для служебных сообщений о вступлении); пусто — сообщение не о вступлении. */
+    val joinedUserIds: List<Long> = emptyList(),
     /** Опрос, если сообщение — опрос. */
     val poll: PollItem? = null,
     /** Источник пересылки; null — сообщение не пересланное. */
@@ -456,9 +479,34 @@ data class MessageItem(
     val savedTopicId: Long = 0L,
     /** Геопозиция, место или трансляция геопозиции; null — обычное сообщение. */
     val location: LocationItem? = null,
+    /** Карточка нестандартного содержимого (контакт, кубик, игра, счёт, история, подарок, чек-лист); null — обычное. */
+    val card: MessageCard? = null,
 ) {
     /** Ключ автора: id пользователя (>0) или id чата (<0). */
     val senderKey: Long? get() = senderUserId ?: senderChatId
+}
+
+enum class MessageCardKind { CONTACT, DICE, GAME, INVOICE, STORY, GIFT, CHECKLIST }
+
+/** Данные карточки сообщения без собственного медиа. */
+data class MessageCard(
+    val kind: MessageCardKind,
+    val title: String,
+    val subtitle: String = "",
+    /** Эмодзи/значок слева (для кубика — сам кубик). */
+    val icon: String = "",
+    /** Для контакта: id пользователя Telegram, 0 — контакта нет в Telegram. */
+    val userId: Long = 0L,
+    val phone: String = "",
+    /** Для чек-листа: пункты, true — выполнен. */
+    val items: List<Pair<String, Boolean>> = emptyList(),
+) {
+    val summary: String get() = when (kind) {
+        MessageCardKind.CONTACT -> "👤 $title"
+        MessageCardKind.DICE -> if (subtitle.isNotEmpty()) "$icon $subtitle" else icon
+        MessageCardKind.CHECKLIST -> "☑ $title"
+        else -> listOf(icon, title).filter { it.isNotEmpty() }.joinToString(" ")
+    }
 }
 
 /** Тема форума для списка тем. */
@@ -523,7 +571,35 @@ data class ProfileDetails(
     val isCreator: Boolean = false,
     /** Это профиль самого пользователя: можно менять имя, «О себе» и фото. */
     val isSelf: Boolean = false,
+    /** Личный канал пользователя, показанный в профиле (0 — не задан). */
+    val personalChatId: Long = 0L,
+    val personalChatTitle: String? = null,
 )
+
+/** Подарок, показанный в профиле. Цвета — RGB без альфы (как в TDLib); 0 у обоих — фона нет. */
+data class ProfileGift(
+    val id: String,
+    /** Название: у улучшенного подарка — имя, у обычного — пусто. */
+    val title: String,
+    /** Номер улучшенного подарка (0 — обычный). */
+    val number: Int,
+    /** Тираж улучшенного подарка (0 — неизвестен). */
+    val totalCount: Int,
+    val sticker: StickerItem,
+    val backdropCenter: Int,
+    val backdropEdge: Int,
+    val starCount: Long,
+    val pinned: Boolean,
+    val date: Int,
+    val text: String,
+    val isUpgraded: Boolean,
+)
+
+/** Итог записи метки Yougram в «О себе»: [TooLong] — метка не помещается, [Failed] — временная ошибка (сеть, TDLib не готов). */
+enum class BadgeSync { Ok, TooLong, Failed }
+
+/** Подарки профиля: [total] — сколько их всего, [items] — загруженная часть. */
+data class ProfileGifts(val total: Int, val items: List<ProfileGift>)
 
 /** Права участников группы по умолчанию. */
 data class GroupPerms(
@@ -534,6 +610,19 @@ data class GroupPerms(
     val inviteUsers: Boolean,
     val pinMessages: Boolean,
     val changeInfo: Boolean,
+)
+
+/** Участник группы для списка участников. */
+data class GroupMemberItem(
+    val userId: Long,
+    val name: String,
+    val username: String?,
+    val avatarFileId: Int?,
+    val role: String,
+    val statusText: String,
+    val isOnline: Boolean,
+    val isCreator: Boolean,
+    val isAdmin: Boolean,
 )
 
 /** Досье на пользователя: только то, что Telegram и так отдаёт клиенту о собеседнике. */
@@ -552,6 +641,8 @@ data class UserDossier(
     val commonGroupsCount: Int,
     val commonGroups: List<String>,
     val deletedMessages: Int,
+    /** Установлен ли премиум-статус (эмодзи рядом с именем). */
+    val hasEmojiStatus: Boolean = false,
 )
 
 /** Контакт для UI. Аватарка берётся по [avatarFileId] через [ChatRepository.fileState]. */
@@ -755,20 +846,32 @@ class ChatRepository(
      * Приводит хвост bio текущего пользователя к нужному виду: метка Yougram и, если задан, баннер
      * (или ничего, если [enabled] выключен). Возвращает true, если после записи bio совпало с желаемым.
      */
-    suspend fun syncOwnBadge(enabled: Boolean, banner: YougramBanner? = null, badgeStyle: Int = 0): Boolean {
+    suspend fun syncOwnBadge(enabled: Boolean, banner: YougramBanner? = null, badgeStyle: Int = 0): BadgeSync {
         val me = client.getMe().getOrThrow()
         _ownUserId.value = me.id
         val bio = client.getUserFullInfo(userId = me.id).getOrThrow().bio?.text.orEmpty()
         val payload = YougramBadge.payload(banner, badgeStyle)
-        val desired = if (enabled) YougramBadge.MARKER + payload + YougramBadge.versionPayload() else ""
+        // Лимит «О себе» у Premium больше (140), чем у обычного аккаунта (70): берём его у TDLib.
+        val limit = maxOf(
+            ((client.getOption(name = "bio_length_max") as? TdlResult.Success)?.result as? OptionValueInteger)?.value?.toInt() ?: 0,
+            if (me.isPremium) YougramBadge.BIO_LIMIT_PREMIUM else YougramBadge.BIO_LIMIT,
+        )
+        val base = YougramBadge.strip(bio)
+        val full = YougramBadge.MARKER + payload + YougramBadge.versionPayload()
+        val short = YougramBadge.MARKER + payload
+        // Не помещается с версией клиента — публикуем метку без неё; не помещается и так — сообщаем пользователю.
+        val desired = when {
+            !enabled -> ""
+            base.length + full.length <= limit -> full
+            base.length + short.length <= limit -> short
+            else -> return BadgeSync.TooLong
+        }
         if (YougramBadge.tail(bio) != desired) {
-            val newBio = YougramBadge.strip(bio) + desired
-            if (newBio.length > YougramBadge.BIO_LIMIT) return false
-            client.setBio(bio = newBio).getOrThrow()
+            client.setBio(bio = base + desired).getOrThrow()
         }
         val after = client.getUserFullInfo(userId = me.id).getOrThrow().bio?.text.orEmpty()
         noteBio(me.id, after)
-        return YougramBadge.tail(after) == desired
+        return if (YougramBadge.tail(after) == desired) BadgeSync.Ok else BadgeSync.Failed
     }
 
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
@@ -804,6 +907,9 @@ class ChatRepository(
         is ChatListFolder -> list.chatFolderId
         else -> null
     }
+
+    /** Аватарки чатов, которые известны, но ещё не скачаны: качаем, только когда UI их запросил (чат показан). */
+    private val lazyAvatars = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Int, Boolean>())
 
     private val chatStates = MutableStateFlow<Map<Long, ChatState>>(emptyMap())
 
@@ -863,9 +969,9 @@ class ChatRepository(
                     lastReadOutboxId = chat.lastReadOutboxMessageId,
                 )
                 chatStates.update { it + (chat.id to state) }
-                if (avatar != null && !avatarDone) downloadAvatar(avatar.id)
+                // Аватарку и последнее сообщение подтягиваем лениво: только когда чат показан на экране.
+                if (avatar != null && !avatarDone) lazyAvatars.add(avatar.id)
                 publish()
-                if (chat.lastMessage == null) backfillLastMessage(chat.id)
             }
         }
         scope.launch {
@@ -879,7 +985,7 @@ class ChatRepository(
                         avatarPath = if (avatarDone) avatar?.local?.path?.takeIf { it.isNotEmpty() } else null,
                     ))
                 }
-                if (avatar != null && !avatarDone) downloadAvatar(avatar.id)
+                if (avatar != null && !avatarDone) lazyAvatars.add(avatar.id)
                 publish()
             }
         }
@@ -920,7 +1026,6 @@ class ChatRepository(
                     ))
                 }
                 publish()
-                if (update.lastMessage == null) backfillLastMessage(update.chatId)
             }
         }
         scope.launch {
@@ -976,7 +1081,12 @@ class ChatRepository(
         scope.launch {
             client.messageInteractionInfoUpdates.collect { update ->
                 _reactionEvents.tryEmit(
-                    ReactionEvent(update.chatId, update.messageId, update.interactionInfo.toReactions()),
+                    ReactionEvent(
+                        update.chatId,
+                        update.messageId,
+                        update.interactionInfo.toReactions(),
+                        update.interactionInfo?.viewCount ?: 0,
+                    ),
                 )
             }
         }
@@ -1284,9 +1394,26 @@ class ChatRepository(
         }
     }
 
-    /** Поток состояния файла (путь, прогресс) для UI. */
+    /** Поток состояния файла (путь, прогресс) для UI. Первая подписка на ещё не скачанную аватарку чата запускает её загрузку. */
     fun fileState(fileId: Int): Flow<FileState> =
         fileStates.map { it[fileId] ?: FileState() }.distinctUntilChanged()
+            .onStart { if (lazyAvatars.remove(fileId)) downloadAvatar(fileId) }
+
+    /**
+     * Строка чата попала на экран (просматривается): добираем последнее сообщение, если TDLib отдал чат без него.
+     * Чаты, которые не показаны и не открыты, не трогаем.
+     */
+    fun chatShown(chatId: Long) {
+        val state = chatStates.value[chatId]
+        if (state?.lastMessage == null) backfillLastMessage(chatId)
+        // Аватарка чата в списке читается из ChatItem.avatarPath, а не через fileState(), поэтому «ленивую» загрузку
+        // никто не запускал и аватарки не появлялись. Запрашиваем её, когда строка попала на экран (повтор безопасен).
+        val avatarId = state?.avatarFileId
+        if (avatarId != null && state.avatarPath == null) {
+            lazyAvatars.remove(avatarId)
+            downloadAvatar(avatarId)
+        }
+    }
 
     suspend fun getLastReadOutboxMessageId(chatId: Long): Long = runCatching {
         client.getChat(chatId = chatId).getOrThrow().lastReadOutboxMessageId
@@ -1297,6 +1424,8 @@ class ChatRepository(
     @Volatile private var storageBytes = 0L
     @Volatile private var storageCheckedAt = 0L
     private val storageMutex = kotlinx.coroutines.sync.Mutex()
+    /** Очистка и подсчёт размеров кэша не должны идти одновременно: TDLib обрывает одну из них. */
+    private val storageOpMutex = kotlinx.coroutines.sync.Mutex()
     private var warnShown = false
     private var capShown = false
 
@@ -1343,7 +1472,48 @@ class ChatRepository(
 
     /** Проверить занятую память (и при необходимости показать предупреждение). */
     fun checkStorage() {
+        autoCleanup()
         scope.launch { storageUsage() }
+    }
+
+    @Volatile private var autoCleanDone = false
+
+    /**
+     * Один раз за запуск приложения: удаляет временные файлы старше суток и, если включена автоочистка,
+     * кэшированные файлы Telegram, которые не открывали заданное число дней.
+     */
+    private fun autoCleanup() {
+        if (autoCleanDone) return
+        autoCleanDone = true
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val limit = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+                    context.cacheDir.listFiles().orEmpty()
+                        .filter { !it.name.startsWith("voip") && !it.name.startsWith("spy_import") && it.lastModified() < limit }
+                        .forEach { it.deleteRecursively() }
+                }
+            }
+            val days = settings.dataPrefs.value.cacheTtlDays
+            if (days > 0) {
+                storageOpMutex.withLock {
+                    runCatching {
+                        client.optimizeStorage(
+                            size = -1L,
+                            ttl = days * 24 * 60 * 60,
+                            count = -1,
+                            immunityDelay = -1,
+                            fileTypes = emptyArray(),
+                            chatIds = longArrayOf(),
+                            excludeChatIds = longArrayOf(),
+                            returnDeletedFileStatistics = false,
+                            chatLimit = 0,
+                        ).getOrThrow()
+                    }.onFailure { android.util.Log.w("YougramCache", "auto cleanup failed: ${it.message}") }
+                }
+                storageUsage(force = true)
+            }
+        }
     }
 
     /** Можно ли сейчас качать что-то само: false, если занято не меньше лимита автозагрузки. */
@@ -1355,7 +1525,7 @@ class ChatRepository(
 
     /** Автоматическая загрузка (без нажатия пользователя): уважает лимит памяти. Ручная — [download]. */
     fun autoDownload(fileId: Int, priority: Int = 8, size: Long = 0L) {
-        // Файлы крупнее 50 МБ сами не качаются — только по нажатию пользователя.
+        // Файлы крупнее 15 МБ сами не качаются — только по нажатию пользователя.
         if (size > AUTO_DOWNLOAD_MAX_BYTES) return
         scope.launch {
             if (autoDownloadAllowed()) download(fileId, priority)
@@ -1370,7 +1540,9 @@ class ChatRepository(
         // Выбраны все категории — полная очистка (в том числе типы вне списка: голосовые, стикеры и т.п.).
         val everything = categories.containsAll(CacheCategory.entries)
         if (categories.isEmpty()) return 0L
-        val before = (client.getStorageStatisticsFast() as? TdlResult.Success)?.result?.let { it.filesSize + it.databaseSize } ?: 0L
+        val beforeStats = (client.getStorageStatisticsFast() as? TdlResult.Success)?.result
+        val before = beforeStats?.let { it.filesSize + it.databaseSize } ?: 0L
+        android.util.Log.i("YougramCache", "clearCache start: categories=$categories everything=$everything files=${beforeStats?.filesSize} db=${beforeStats?.databaseSize}")
         if (everything) {
             // Временные файлы самого приложения (черновики вложений, записи голосовых/кружков, скачанные обновления).
             // Состояние звонков (voip*) не трогаем.
@@ -1382,23 +1554,93 @@ class ChatRepository(
                 }
             }
         }
-        client.optimizeStorage(
-            size = 0L,
-            ttl = 0,
-            count = 0,
-            immunityDelay = 0,
-            // Пустой массив — все типы; иначе только выбранные категории.
-            fileTypes = if (everything) emptyArray() else categories.flatMap { it.fileTypes() }.toTypedArray(),
-            chatIds = longArrayOf(),
-            excludeChatIds = longArrayOf(),
-            returnDeletedFileStatistics = false,
-            chatLimit = 0,
-        ).getOrThrow()
+        val types = if (everything) emptyArray() else categories.flatMap { it.fileTypes() }.toTypedArray()
+        // TDLib обрывает очистку («Request aborted»), если в это время идёт другая операция с хранилищем
+        // (подсчёт размеров, внутренняя оптимизация). Работаем по очереди и повторяем несколько раз.
+        storageOpMutex.withLock {
+            var attempt = 0
+            while (true) {
+                try {
+                    client.optimizeStorage(
+                        size = 0L,
+                        ttl = 0,
+                        count = 0,
+                        immunityDelay = 0,
+                        // Пустой массив — все типы; иначе только выбранные категории.
+                        fileTypes = types,
+                        chatIds = longArrayOf(),
+                        excludeChatIds = longArrayOf(),
+                        returnDeletedFileStatistics = false,
+                        chatLimit = 0,
+                    ).getOrThrow()
+                    android.util.Log.i("YougramCache", "optimizeStorage ok, attempt=$attempt")
+                    break
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val aborted = e.message?.contains("aborted", ignoreCase = true) == true
+                    android.util.Log.w("YougramCache", "optimizeStorage failed, attempt=$attempt aborted=$aborted: ${e.message}")
+                    if (!aborted || ++attempt >= 6) throw e
+                    kotlinx.coroutines.delay(800L * attempt)
+                }
+            }
+        }
+        // optimizeStorage удаляет только файлы, про которые знает база TDLib. «Осиротевшие» файлы
+        // (после сбоев, переустановки, смены версии) и то, что TDLib считает занятым, остаются на диске —
+        // из-за этого кэш раньше почти не уменьшался. Дочищаем папки выбранных категорий сами:
+        // если файл понадобится снова, TDLib заметит, что его нет, и скачает заново.
+        val swept = withContext(Dispatchers.IO) { sweepFilesDir(categories, everything) }
+        android.util.Log.i("YougramCache", "sweep removed $swept bytes")
         _storageAlert.value = null
         warnShown = false
         capShown = false
         val after = storageUsage(force = true)
-        return (before - after).coerceAtLeast(0L)
+        val afterStats = (client.getStorageStatisticsFast() as? TdlResult.Success)?.result
+        android.util.Log.i("YougramCache", "clearCache done: before=$before after=$after files=${afterStats?.filesSize} db=${afterStats?.databaseSize}")
+        // Осиротевшие файлы TDLib в своей статистике не видит, поэтому берём большее из двух чисел.
+        return maxOf((before - after).coerceAtLeast(0L), swept)
+    }
+
+    /**
+     * Удаляет файлы из папки TDLib для выбранных категорий; при полной очистке — из всех папок, кроме temp
+     * (там лежат загрузки и отправки, которые идут прямо сейчас). Файлы, изменённые за последнюю минуту,
+     * не трогаем: их, скорее всего, сейчас пишут. Возвращает, сколько байт удалено.
+     */
+    private fun sweepFilesDir(categories: Set<CacheCategory>, everything: Boolean): Long {
+        val root = telegram.filesDirectory()
+        if (!root.isDirectory) return 0L
+        val keep = setOf("temp")
+        val dirs = if (everything) {
+            root.listFiles().orEmpty().filter { it.isDirectory && it.name !in keep }
+        } else {
+            categories.flatMap { it.folders() }.map { java.io.File(root, it) }.filter { it.isDirectory }
+        }
+        val freshMs = System.currentTimeMillis() - 60_000L
+        var removed = 0L
+        fun sweep(f: java.io.File) {
+            if (f.isDirectory) {
+                f.listFiles().orEmpty().forEach(::sweep)
+            } else if (f.lastModified() < freshMs) {
+                val len = f.length()
+                if (runCatching { f.delete() }.getOrDefault(false)) removed += len
+            }
+        }
+        dirs.forEach { runCatching { sweep(it) } }
+        if (everything) {
+            // Внешний кэш приложения (миниатюры, временные файлы плееров) тоже можно удалить целиком.
+            runCatching { context.externalCacheDir?.listFiles().orEmpty().forEach { it.deleteRecursively() } }
+        }
+        return removed
+    }
+
+    /**
+     * Удаляет с устройства сохранённые переписки (через перезапуск TDLib, см. [AccountRepository.clearLocalChats]).
+     * Здесь только сбрасываем предупреждение о памяти: после перезапуска место пересчитается.
+     */
+    fun onLocalChatsCleared() {
+        _storageAlert.value = null
+        warnShown = false
+        capShown = false
     }
 
     /**
@@ -1406,7 +1648,7 @@ class ChatRepository(
      * Считает файлы по всем чатам сразу, поэтому может занять пару секунд.
      */
     suspend fun cacheSizes(): Map<CacheCategory, Long> {
-        val stats = client.getStorageStatistics(chatLimit = 0).getOrThrow()
+        val stats = storageOpMutex.withLock { client.getStorageStatistics(chatLimit = 0).getOrThrow() }
         val byType = stats.byChat.flatMap { chat -> chat.byFileType.map { it.fileType to it.size } }
         return CacheCategory.sizes(byType)
     }
@@ -1467,8 +1709,6 @@ class ChatRepository(
             if (result.code == 404) return false
             throw TelegramException(result.code, result.message)
         }
-        // К этому моменту TDLib уже знает последние сообщения: добираем те, что пришли пустыми.
-        chatStates.value.values.filter { it.lastMessage == null }.forEach { backfillLastMessage(it.id) }
         return true
     }
 
@@ -1914,6 +2154,10 @@ class ChatRepository(
         mentions: Map<String, Long> = emptyMap(),
         /** Отложенная отправка; null — отправить сразу. */
         schedule: SendSchedule? = null,
+        /** Готовое форматирование от плагина (API 2.4: parse_mode / entities); только для fromPlugin. */
+        formatted: FormattedText? = null,
+        /** Премиум-эмодзи, вставленные в текст: смещения считаются в [rawText]. */
+        customEmojis: List<CustomEmojiSpan> = emptyList(),
     ) {
         // Плагинные отправки идут мимо хука, иначе плагин зациклится на собственных сообщениях.
         val text = if (fromPlugin) rawText else plugins?.beforeSend(chatId, rawText, replyToId) ?: return
@@ -1925,7 +2169,7 @@ class ChatRepository(
             options = schedule?.toSendOptions(),
             replyMarkup = null,
             inputMessageContent = InputMessageText(
-                text = FormattedText(text = text, entities = if (text == rawText) mentionEntities(text, mentions) else emptyArray()),
+                text = formatted ?: FormattedText(text = text, entities = if (text == rawText) textEntities(text, mentions, customEmojis) else emptyArray()),
                 linkPreviewOptions = null,
                 clearDraft = true,
             ),
@@ -1982,6 +2226,16 @@ class ChatRepository(
     }
 
     /** Сущности «упоминание по id» для каждого вхождения «@Имя» из [mentions] (смещения — в UTF-16, как в TDLib). */
+    /** Упоминания и премиум-эмодзи одним списком сущностей, по возрастанию смещения. */
+    private fun textEntities(text: String, mentions: Map<String, Long>, emojis: List<CustomEmojiSpan>): Array<TextEntity> {
+        val base = mentionEntities(text, mentions)
+        if (emojis.isEmpty()) return base
+        val custom = emojis
+            .filter { it.length > 0 && it.offset >= 0 && it.offset + it.length <= text.length }
+            .map { TextEntity(offset = it.offset, length = it.length, type = TextEntityTypeCustomEmoji(customEmojiId = it.id)) }
+        return (base.toList() + custom).sortedBy { it.offset }.toTypedArray()
+    }
+
     private fun mentionEntities(text: String, mentions: Map<String, Long>): Array<TextEntity> {
         if (mentions.isEmpty()) return emptyArray()
         val out = mutableListOf<TextEntity>()
@@ -2093,6 +2347,7 @@ class ChatRepository(
             commonGroupsCount = maxOf(full?.groupInCommonCount ?: 0, groups.size),
             commonGroups = groups,
             deletedMessages = runCatching { deletedMessages(chatId).size }.getOrDefault(0),
+            hasEmojiStatus = user.emojiStatus != null,
         )
     }
 
@@ -2110,6 +2365,10 @@ class ChatRepository(
                 if (!bot && full != null) noteBio(user.id, full.bio?.text.orEmpty())
                 val meId = runCatching { client.getMe().getOrThrow().id }.getOrDefault(0L)
                 val self = meId != 0L && user.id == meId
+                val personalId = if (bot) 0L else full?.personalChatId ?: 0L
+                val personalTitle = if (personalId != 0L) {
+                    runCatching { client.getChat(chatId = personalId).getOrThrow().title }.getOrNull()
+                } else null
                 ProfileDetails(
                     kind = if (bot) ProfileKind.BOT else ProfileKind.USER,
                     chatId = chatId,
@@ -2124,6 +2383,8 @@ class ChatRepository(
                     avatarFileId = big?.id,
                     canEdit = self,
                     isSelf = self,
+                    personalChatId = if (personalTitle != null) personalId else 0L,
+                    personalChatTitle = personalTitle,
                 )
             }
             is ChatTypeSupergroup -> {
@@ -2185,10 +2446,139 @@ class ChatRepository(
         return base.copy(muted = chat.notificationSettings.muteFor > 0)
     }
 
+    /** Подарки, выставленные в профиле пользователя или канала [chatId]; пусто, если их нет или чат другого типа. */
+    suspend fun profileGifts(chatId: Long, limit: Int = 100): ProfileGifts {
+        val chat = client.getChat(chatId = chatId).getOrThrow()
+        val owner = when (val type = chat.type) {
+            is ChatTypePrivate -> MessageSenderUser(userId = type.userId)
+            is ChatTypeSupergroup -> if (type.isChannel) MessageSenderChat(chatId = chatId) else return ProfileGifts(0, emptyList())
+            else -> return ProfileGifts(0, emptyList())
+        }
+        val result = (client.getReceivedGifts(
+            businessConnectionId = "",
+            ownerId = owner,
+            collectionId = 0,
+            excludeUnsaved = true,
+            excludeSaved = false,
+            excludeUnlimited = false,
+            excludeUpgradable = false,
+            excludeNonUpgradable = false,
+            excludeUpgraded = false,
+            excludeWithoutColors = false,
+            excludeHosted = false,
+            sortByPrice = false,
+            offset = "",
+            limit = limit.coerceIn(1, 100),
+        ) as? TdlResult.Success)?.result ?: return ProfileGifts(0, emptyList())
+        val items = result.gifts.toList().mapNotNull { received ->
+            when (val sent = received.gift) {
+                is SentGiftUpgraded -> {
+                    val g = sent.gift
+                    ProfileGift(
+                        id = received.receivedGiftId,
+                        title = g.title,
+                        number = g.number,
+                        totalCount = g.maxUpgradedCount,
+                        sticker = mapSticker(g.model.sticker),
+                        backdropCenter = g.backdrop.colors.centerColor,
+                        backdropEdge = g.backdrop.colors.edgeColor,
+                        starCount = 0L,
+                        pinned = received.isPinned,
+                        date = received.date,
+                        text = received.text.text,
+                        isUpgraded = true,
+                    )
+                }
+                is SentGiftRegular -> {
+                    val g = sent.gift
+                    ProfileGift(
+                        id = received.receivedGiftId,
+                        title = "",
+                        number = 0,
+                        totalCount = 0,
+                        sticker = mapSticker(g.sticker),
+                        backdropCenter = g.background?.centerColor ?: 0,
+                        backdropEdge = g.background?.edgeColor ?: 0,
+                        starCount = g.starCount,
+                        pinned = received.isPinned,
+                        date = received.date,
+                        text = received.text.text,
+                        isUpgraded = false,
+                    )
+                }
+                else -> null
+            }
+        }.sortedByDescending { it.pinned }
+        return ProfileGifts(total = maxOf(result.totalCount, items.size), items = items)
+    }
+
     private fun canEditInfo(status: ChatMemberStatus?): Boolean = when (status) {
         is ChatMemberStatusCreator -> true
         is ChatMemberStatusAdministrator -> status.rights.canChangeInfo
         else -> false
+    }
+
+    /** Загрузка участников группы или канала для просмотра в профиле. */
+    suspend fun loadGroupMembers(chatId: Long, query: String = ""): List<GroupMemberItem> {
+        val chat = client.getChat(chatId = chatId).getOrThrow()
+        val rawMembers = runCatching {
+            client.searchChatMembers(chatId = chatId, query = query, limit = 200, filter = null).getOrThrow().members.toList()
+        }.getOrNull().orEmpty()
+
+        val fallbackMembers = if (rawMembers.isEmpty() && chat.type is ChatTypeBasicGroup) {
+            val basicGroup = chat.type as ChatTypeBasicGroup
+            runCatching {
+                (client.getBasicGroupFullInfo(basicGroupId = basicGroup.basicGroupId) as? TdlResult.Success)?.result?.members?.toList()
+            }.getOrNull().orEmpty()
+        } else emptyList()
+
+        val membersList = rawMembers.ifEmpty { fallbackMembers }
+        val result = mutableListOf<GroupMemberItem>()
+
+        for (m in membersList) {
+            val userId = (m.memberId as? MessageSenderUser)?.userId ?: continue
+            val user = (client.getUser(userId = userId) as? TdlResult.Success)?.result ?: continue
+            if (user.type is dev.g000sha256.tdl.dto.UserTypeDeleted) continue
+
+            val avatar = user.profilePhoto?.small
+            if (avatar != null) {
+                track(avatar)
+                if (!avatar.local.isDownloadingCompleted) download(avatar.id, priority = 1)
+            }
+
+            val isCreator = m.status is ChatMemberStatusCreator
+            val isAdmin = m.status is ChatMemberStatusAdministrator || isCreator
+            val role = when {
+                isCreator -> m.tag.ifEmpty { tr("Владелец") }
+                isAdmin -> m.tag.ifEmpty { tr("Администратор") }
+                else -> m.tag
+            }
+
+            val names = user.usernames?.activeUsernames?.toList().orEmpty()
+            val name = "${user.firstName} ${user.lastName}".trim().ifEmpty { names.firstOrNull() ?: tr("Без имени") }
+            val isOnline = user.status is UserStatusOnline
+
+            result.add(
+                GroupMemberItem(
+                    userId = user.id,
+                    name = name,
+                    username = names.firstOrNull(),
+                    avatarFileId = avatar?.id,
+                    role = role,
+                    statusText = statusText(user),
+                    isOnline = isOnline,
+                    isCreator = isCreator,
+                    isAdmin = isAdmin,
+                )
+            )
+        }
+
+        return result.sortedWith(
+            compareByDescending<GroupMemberItem> { it.isCreator }
+                .thenByDescending { it.isAdmin }
+                .thenByDescending { it.isOnline }
+                .thenBy { it.name.lowercase() }
+        )
     }
 
     suspend fun loadGroupPerms(chatId: Long): GroupPerms {
@@ -2334,8 +2724,8 @@ class ChatRepository(
         }
     }
 
-    /** Эмодзи-реакции, доступные для этого сообщения; пустой список — не удалось получить. */
-    suspend fun availableReactions(chatId: Long, messageId: Long): List<String> = runCatching {
+    /** Эмодзи-реакции, разрешённые для этого сообщения; пустой список — в чате реакции выключены, null — не удалось получить. */
+    suspend fun availableReactions(chatId: Long, messageId: Long): List<String>? = runCatching {
         val r = client.getMessageAvailableReactions(chatId = chatId, messageId = messageId, rowSize = 8).getOrThrow()
         (r.topReactions.orEmpty().filterNotNull() +
                 r.recentReactions.orEmpty().filterNotNull() +
@@ -2343,7 +2733,7 @@ class ChatRepository(
             .filter { !it.needsPremium }
             .mapNotNull { (it.type as? ReactionTypeEmoji)?.emoji }
             .distinct()
-    }.getOrDefault(emptyList())
+    }.getOrNull()
 
     /** Вид чата (личный, группа, канал); при ошибке считается личным. */
     suspend fun chatKind(chatId: Long): ChatKind {
@@ -2373,7 +2763,7 @@ class ChatRepository(
         ReplyPreview(author, item.summary.ifEmpty { tr("Сообщение") })
     }.getOrDefault(ReplyPreview("", "Сообщение недоступно"))
 
-    suspend fun editText(chatId: Long, messageId: Long, text: String, fromPlugin: Boolean = false) {
+    suspend fun editText(chatId: Long, messageId: Long, text: String, fromPlugin: Boolean = false, formatted: FormattedText? = null) {
         // Правки плагина идут мимо хука before_edit, иначе плагин зациклится на собственных правках.
         val finalText = if (fromPlugin) text else plugins?.beforeEdit(chatId, messageId, text) ?: return
         var messageId = messageId
@@ -2389,7 +2779,7 @@ class ChatRepository(
                     messageId = messageId,
                     replyMarkup = null,
                     inputMessageContent = InputMessageText(
-                        text = FormattedText(text = finalText, entities = emptyArray()),
+                        text = formatted ?: FormattedText(text = finalText, entities = emptyArray()),
                         linkPreviewOptions = null,
                         clearDraft = false,
                     ),
@@ -2577,6 +2967,28 @@ class ChatRepository(
             }
     }
 
+    private fun customEmojiIdOf(s: TdSticker): Long? = (s.fullType as? StickerFullTypeCustomEmoji)?.customEmojiId
+
+    /** Установленные наборы премиум-эмодзи пользователя. */
+    suspend fun loadCustomEmojiSets(): List<CustomEmojiSetItem> = withContext(Dispatchers.IO) {
+        client.getInstalledStickerSets(stickerType = StickerTypeCustomEmoji()).getOrThrow()
+            .sets.orEmpty().filterNotNull().map { info ->
+                val cover = info.covers.orEmpty().filterNotNull().firstOrNull()
+                val coverId = cover?.let(::customEmojiIdOf)
+                if (cover != null && coverId != null) customEmojiCache[coverId] = mapSticker(cover)
+                CustomEmojiSetItem(id = info.id, title = info.title, cover = coverId)
+            }
+    }
+
+    /** Эмодзи одного набора; заодно кладёт их в кэш [customEmoji], чтобы сетка не запрашивала каждое отдельно. */
+    suspend fun loadCustomEmojiSet(setId: Long): List<CustomEmojiPick> = withContext(Dispatchers.IO) {
+        client.getStickerSet(setId = setId).getOrThrow().stickers.orEmpty().filterNotNull().mapNotNull { st ->
+            val id = customEmojiIdOf(st) ?: return@mapNotNull null
+            customEmojiCache[id] = mapSticker(st)
+            CustomEmojiPick(id = id, emoji = st.emoji.ifBlank { "🙂" })
+        }.distinctBy { it.id }
+    }
+
     /** Полный набор стикеров для листа «стикерпак». */
     suspend fun loadStickerSetFull(setId: Long): StickerSetFull = withContext(Dispatchers.IO) {
         val set = client.getStickerSet(setId = setId).getOrThrow()
@@ -2712,6 +3124,52 @@ class ChatRepository(
                 disableContentTypeDetection = false,
             ),
             caption = captionOf(caption),
+        ),
+    )
+
+    /** Отправляет музыкальный файл как аудио-сообщение (с плеером), а не как обычный документ. */
+    suspend fun sendAudio(chatId: Long, path: String, title: String = "", performer: String = "", duration: Int = 0) = sendContent(
+        chatId,
+        InputMessageAudio(
+            audio = InputAudio(
+                audio = InputFileLocal(path = path),
+                albumCoverThumbnail = null,
+                duration = duration,
+                title = title,
+                performer = performer,
+            ),
+            caption = null,
+        ),
+    )
+
+    /** Отправляет контакт из телефонной книги. */
+    suspend fun sendContact(chatId: Long, phone: String, firstName: String, lastName: String = "") = sendContent(
+        chatId,
+        InputMessageContact(
+            contact = Contact(
+                phoneNumber = phone,
+                firstName = firstName,
+                lastName = lastName,
+                vcard = "",
+                userId = 0,
+            ),
+        ),
+    )
+
+    /** Отправляет чек-лист (в Telegram для отправки нужен Premium). */
+    suspend fun sendChecklist(
+        chatId: Long, title: String, tasks: List<String>, othersCanAdd: Boolean, othersCanMark: Boolean,
+    ) = sendContent(
+        chatId,
+        InputMessageChecklist(
+            checklist = InputChecklist(
+                title = FormattedText(text = title, entities = emptyArray()),
+                tasks = tasks.mapIndexed { i, t ->
+                    InputChecklistTask(id = i + 1, text = FormattedText(text = t, entities = emptyArray()))
+                }.toTypedArray(),
+                othersCanAddTasks = othersCanAdd,
+                othersCanMarkTasksAsDone = othersCanMark,
+            ),
         ),
     )
 
@@ -3266,6 +3724,10 @@ class ChatRepository(
         is MessageVideoNote -> ""
         is MessageCall -> formatCallMessage(c, isOutgoing)
         is MessageLocation, is MessageVenue -> ""
+        is dev.g000sha256.tdl.dto.MessageContact, is dev.g000sha256.tdl.dto.MessageDice, is dev.g000sha256.tdl.dto.MessageGame, is dev.g000sha256.tdl.dto.MessageInvoice,
+        is dev.g000sha256.tdl.dto.MessageStory, is dev.g000sha256.tdl.dto.MessageGift, is dev.g000sha256.tdl.dto.MessageChecklist -> ""
+        is dev.g000sha256.tdl.dto.MessageAnimatedEmoji -> c.emoji
+        is dev.g000sha256.tdl.dto.MessageCustomServiceAction -> c.text
         else -> typeLabel(c)
     }
 
@@ -3317,6 +3779,45 @@ class ChatRepository(
             "Gift" -> tr("Подарок")
             "GiftedStars" -> tr("Подарок: звёзды")
             "GiftedPremium" -> tr("Подарок: Premium")
+            "ChatSetMessageAutoDeleteTime" -> tr("Автоудаление сообщений изменено")
+            "ChatSetTheme" -> tr("Тема чата изменена")
+            "ChatUpgradeTo", "ChatUpgradeFrom" -> tr("Группа стала супергруппой")
+            "ScreenshotTaken" -> tr("Сделан скриншот")
+            "ForumTopicCreated" -> tr("Тема создана")
+            "ForumTopicEdited" -> tr("Тема изменена")
+            "ForumTopicIsClosedToggled" -> tr("Тема закрыта или открыта")
+            "ForumTopicIsHiddenToggled" -> tr("Тема скрыта или показана")
+            "VideoChatScheduled" -> tr("Видеочат запланирован")
+            "VideoChatStarted" -> tr("Видеочат начался")
+            "VideoChatEnded" -> tr("Видеочат завершён")
+            "InviteVideoChatParticipants" -> tr("Приглашение в видеочат")
+            "ProximityAlertTriggered" -> tr("Участники рядом")
+            "BotWriteAccessAllowed" -> tr("Боту разрешено писать")
+            "WebAppDataSent", "WebAppDataReceived" -> tr("Данные веб-приложения")
+            "GameScore" -> tr("Новый результат в игре")
+            "PaymentSuccessful", "PaymentSuccessfulBot" -> tr("Платёж выполнен")
+            "PaymentRefunded" -> tr("Платёж возвращён")
+            "ExpiredPhoto" -> tr("Фото удалено")
+            "ExpiredVideo" -> tr("Видео удалено")
+            "ExpiredVideoNote" -> tr("Кружок удалён")
+            "ExpiredVoiceNote" -> tr("Голосовое удалено")
+            "ChatBoost" -> tr("Буст чата")
+            "ChatShared", "UsersShared" -> tr("Поделились чатом")
+            "GiftedTon" -> tr("Подарок: TON")
+            "ChecklistTasksDone" -> tr("Пункты чек-листа выполнены")
+            "ChecklistTasksAdded" -> tr("В чек-лист добавлены пункты")
+            "DirectMessagePriceChanged" -> tr("Цена личных сообщений изменена")
+            "ChatHasProtectedContentToggled" -> tr("Защита контента изменена")
+            "SuggestProfilePhoto" -> tr("Предложено фото профиля")
+            "ChatOwnerLeft", "ChatOwnerChanged" -> tr("Владелец чата изменился")
+            "ChatBackground" -> tr("Фон чата изменён")
+            "Giveaway", "GiveawayCreated" -> tr("Розыгрыш")
+            "GiveawayCompleted", "GiveawayWinners" -> tr("Розыгрыш завершён")
+            "GiveawayPrizeStars" -> tr("Приз розыгрыша: звёзды")
+            "UpgradedGift" -> tr("Улучшенный подарок")
+            "RefundedUpgradedGift" -> tr("Подарок возвращён")
+            "SuggestedPostApprovalFailed", "SuggestedPostApproved", "SuggestedPostDeclined",
+            "SuggestedPostPaid", "SuggestedPostRefunded" -> tr("Предложенный пост")
             "Unsupported" -> tr("Это сообщение не поддерживается")
             else -> tr("Сообщение")
         }
@@ -3387,6 +3888,7 @@ class ChatRepository(
         val body = bodyOf(c, isOutgoing)
         val pollItem = (c as? MessagePoll)?.poll?.toItem()
         val locationItem = c.toLocationItem()
+        val cardItem = c.toCard()
         if (isOutgoing && locationItem != null && locationItem.isLive && locationItem.liveUntil > System.currentTimeMillis() / 1000) {
             LiveLocationSharer.track(chatId, id, locationItem.livePeriod, locationItem.liveUntil)
         }
@@ -3398,7 +3900,7 @@ class ChatRepository(
             date = date,
             media = media,
             call = callItem,
-            summary = if (pollItem != null) "📊 ${pollItem.question}" else if (locationItem != null) locationSummary(locationItem) else summaryOf(body, media),
+            summary = if (pollItem != null) "📊 ${pollItem.question}" else if (locationItem != null) locationSummary(locationItem) else if (cardItem != null) cardItem.summary else summaryOf(body, media),
             senderUserId = (senderId as? MessageSenderUser)?.userId,
             senderChatId = (senderId as? MessageSenderChat)?.chatId,
             topicId = (topicId as? MessageTopicForum)?.forumTopicId ?: 0,
@@ -3408,6 +3910,7 @@ class ChatRepository(
             reactions = interactionInfo.toReactions(),
             commentCount = if (isChannelPost) interactionInfo?.replyInfo?.replyCount ?: 0 else 0,
             hasComments = isChannelPost && interactionInfo?.replyInfo != null,
+            viewCount = if (isChannelPost) interactionInfo?.viewCount ?: 0 else 0,
             threadId = (topicId as? MessageTopicThread)?.messageThreadId ?: 0L,
             paidMessageStars = paidMessageStarCount,
             emojis = emojisOf(c),
@@ -3415,6 +3918,12 @@ class ChatRepository(
             replyKeyboard = replyKeyboardOf(this),
             removesKeyboard = replyMarkup is ReplyMarkupRemoveKeyboard,
             isService = c::class.simpleName?.removePrefix("Message") in ServiceContentNames,
+            joinedUserIds = when (c) {
+                is dev.g000sha256.tdl.dto.MessageChatJoinByLink, is dev.g000sha256.tdl.dto.MessageChatJoinByRequest ->
+                    listOfNotNull((senderId as? MessageSenderUser)?.userId)
+                is dev.g000sha256.tdl.dto.MessageChatAddMembers -> c.memberUserIds.toList()
+                else -> emptyList()
+            },
             poll = pollItem,
             forward = forwardInfo?.origin?.let { origin ->
                 when (origin) {
@@ -3429,7 +3938,35 @@ class ChatRepository(
             albumId = mediaAlbumId,
             savedTopicId = (topicId as? MessageTopicSavedMessages)?.savedMessagesTopicId ?: 0L,
             location = locationItem,
+            card = cardItem,
         )
+    }
+
+    private fun MessageContent.toCard(): MessageCard? = when (this) {
+        is dev.g000sha256.tdl.dto.MessageContact -> {
+            val name = listOf(contact.firstName, contact.lastName).filter { it.isNotBlank() }.joinToString(" ")
+            MessageCard(
+                MessageCardKind.CONTACT, title = name.ifBlank { contact.phoneNumber },
+                subtitle = contact.phoneNumber, userId = contact.userId, phone = contact.phoneNumber,
+            )
+        }
+        is dev.g000sha256.tdl.dto.MessageDice -> MessageCard(
+            MessageCardKind.DICE, title = emoji, icon = emoji, subtitle = if (value > 0) value.toString() else "",
+        )
+        is dev.g000sha256.tdl.dto.MessageGame -> MessageCard(
+            MessageCardKind.GAME, title = game.title, subtitle = game.description, icon = "🎮",
+        )
+        is dev.g000sha256.tdl.dto.MessageInvoice -> MessageCard(
+            MessageCardKind.INVOICE, title = productInfo.title,
+            subtitle = "%.2f %s".format(totalAmount / 100.0, currency), icon = "🧾",
+        )
+        is dev.g000sha256.tdl.dto.MessageStory -> MessageCard(MessageCardKind.STORY, title = tr("История"), icon = "📖")
+        is dev.g000sha256.tdl.dto.MessageGift -> MessageCard(MessageCardKind.GIFT, title = tr("Подарок"), icon = "🎁")
+        is dev.g000sha256.tdl.dto.MessageChecklist -> MessageCard(
+            MessageCardKind.CHECKLIST, title = list.title.text,
+            items = list.tasks.orEmpty().filterNotNull().map { it.text.text to (it.completionDate != 0) },
+        )
+        else -> null
     }
 
     private fun Poll.toItem(): PollItem {
@@ -3651,9 +4188,9 @@ class ChatRepository(
     }
 
     private companion object {
-        /** Автозагрузка и автосохранение вложений пропускают файлы крупнее 50 МБ, чтобы не съедать трафик. */
-        const val MAX_AUTO_ATTACHMENT = 50L shl 20
-        const val AUTO_DOWNLOAD_MAX_BYTES = 50L shl 20
+        /** Автозагрузка и автосохранение вложений пропускают файлы крупнее 15 МБ, чтобы не съедать трафик. */
+        const val MAX_AUTO_ATTACHMENT = 15L shl 20
+        const val AUTO_DOWNLOAD_MAX_BYTES = 15L shl 20
         const val MAX_PENDING_SAVES = 2000
         private const val STORAGE_TTL_MS = 20_000L
 
@@ -3664,10 +4201,11 @@ class ChatRepository(
     /** Разбирает медиа-контент и заодно запоминает состояния его файлов. */
     private fun dev.g000sha256.tdl.dto.Audio.toMediaItem(): MediaItem {
         track(audio)
+        track(albumCoverThumbnail?.file)
         return MediaItem(
             kind = MediaKind.AUDIO,
             fileId = audio.id,
-            previewFileId = null,
+            previewFileId = albumCoverThumbnail?.file?.id,
             width = 0,
             height = 0,
             name = title.ifBlank { fileName },
@@ -3679,6 +4217,18 @@ class ChatRepository(
         )
     }
 
+    /**
+     * Музыка из Telegram для встроенного плеера: треки из профиля самого пользователя
+     * и все аудиофайлы из «Избранного» (чат с самим собой), новые сверху.
+     */
+    suspend fun telegramMusic(): List<MediaItem> = runCatching {
+        val meId = _ownUserId.value.takeIf { it != 0L } ?: client.getMe().getOrThrow().id.also { _ownUserId.value = it }
+        // У «Избранного» id чата совпадает с id пользователя.
+        val profile = profileAudios(meId)
+        val saved = sharedMessages(meId, limit = 500).mapNotNull { m -> m.media?.takeIf { it.kind == MediaKind.AUDIO } }
+        (profile + saved).distinctBy { it.fileId }
+    }.getOrDefault(emptyList())
+
     /** Треки, добавленные в профиль пользователя (вкладка «Музыка»); для групп, каналов и при ошибке — пусто. */
     suspend fun profileAudios(chatId: Long): List<MediaItem> = runCatching {
         val type = client.getChat(chatId = chatId).getOrThrow().type
@@ -3687,11 +4237,24 @@ class ChatRepository(
             .audios.orEmpty().filterNotNull().map { it.toMediaItem() }
     }.getOrDefault(emptyList())
 
+    /**
+     * Превью фото до скачивания: самый маленький размер, длинная сторона которого не меньше четверти оригинала
+     * (то есть примерно 1/4 качества). Так в чате качается и хранится не 800-1280 px, а маленькая картинка.
+     */
+    private fun quarterPreview(
+        sizes: List<dev.g000sha256.tdl.dto.PhotoSize>,
+        full: dev.g000sha256.tdl.dto.PhotoSize,
+    ): dev.g000sha256.tdl.dto.PhotoSize {
+        val target = maxOf(full.width, full.height) / 4
+        return sizes.sortedBy { maxOf(it.width, it.height) }
+            .firstOrNull { maxOf(it.width, it.height) >= target } ?: full
+    }
+
     private fun MessageContent.toMedia(): MediaItem? = when (this) {
         is MessagePhoto -> {
             val sizes = photo.sizes.orEmpty().filterNotNull()
             val full = sizes.maxByOrNull { it.width.toLong() * it.height }
-            val preview = sizes.firstOrNull { maxOf(it.width, it.height) >= 600 } ?: full
+            val preview = full?.let { quarterPreview(sizes, it) }
             if (full == null) null else {
                 track(full.photo)
                 track(preview?.photo)
@@ -3763,7 +4326,7 @@ class ChatRepository(
             is PaidMediaPhoto -> {
                 val sizes = first.photo.sizes.orEmpty().filterNotNull()
                 val full = sizes.maxByOrNull { it.width.toLong() * it.height }
-                val preview = sizes.firstOrNull { maxOf(it.width, it.height) >= 600 } ?: full
+                val preview = full?.let { quarterPreview(sizes, it) }
                 if (full == null) null else {
                     track(full.photo)
                     track(preview?.photo)
@@ -3869,4 +4432,15 @@ private val ServiceContentNames = setOf(
     "ChatJoinByLink", "ChatJoinByRequest", "ChatAddMembers", "ChatDeleteMember",
     "ChatChangeTitle", "ChatChangePhoto", "ChatDeletePhoto",
     "BasicGroupChatCreate", "SupergroupChatCreate", "PinMessage", "ContactRegistered",
+    "ChatSetMessageAutoDeleteTime", "ChatSetTheme", "ChatUpgradeTo", "ChatUpgradeFrom", "ScreenshotTaken",
+    "ForumTopicCreated", "ForumTopicEdited", "ForumTopicIsClosedToggled", "ForumTopicIsHiddenToggled",
+    "VideoChatScheduled", "VideoChatStarted", "VideoChatEnded", "InviteVideoChatParticipants",
+    "ProximityAlertTriggered", "BotWriteAccessAllowed", "WebAppDataSent", "WebAppDataReceived",
+    "GameScore", "PaymentSuccessful", "PaymentSuccessfulBot", "PaymentRefunded", "CustomServiceAction",
+    "ExpiredPhoto", "ExpiredVideo", "ExpiredVideoNote", "ExpiredVoiceNote", "ChatBoost", "ChatShared", "UsersShared",
+    "PaidMessagesRefunded", "PaidMessagePriceChanged", "GiftedStars", "GiftedPremium", "GiftedTon",
+    "ChecklistTasksDone", "ChecklistTasksAdded", "DirectMessagePriceChanged", "ChatHasProtectedContentToggled",
+    "SuggestProfilePhoto", "ChatOwnerLeft", "ChatOwnerChanged", "ChatBackground", "Giveaway", "GiveawayCreated",
+    "GiveawayCompleted", "GiveawayWinners", "GiveawayPrizeStars", "UpgradedGift", "RefundedUpgradedGift",
+    "SuggestedPostApprovalFailed", "SuggestedPostApproved", "SuggestedPostDeclined", "SuggestedPostPaid", "SuggestedPostRefunded",
 )

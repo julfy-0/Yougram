@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.ui
 
+import app.yougram.core.ui.component.CustomEmojiSpan
 import app.yougram.core.i18n.tr
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -512,7 +513,12 @@ class ChatViewModel(
                 _state.update { s ->
                     s.copy(
                         messages = s.messages.map {
-                            if (it.id == event.messageId) it.copy(reactions = event.reactions) else it
+                            if (it.id == event.messageId) {
+                                it.copy(
+                                    reactions = event.reactions,
+                                    viewCount = if (it.viewCount > 0 || event.viewCount > 0) event.viewCount else 0,
+                                )
+                            } else it
                         },
                     )
                 }
@@ -638,11 +644,21 @@ class ChatViewModel(
     fun react(messageId: Long, emoji: String) {
         val mine = _state.value.messages.firstOrNull { it.id == messageId }
             ?.reactions?.any { it.emoji == emoji && it.chosen } == true
-        action { repository.react(chatId, messageId, emoji, remove = mine) }
+        action {
+            try {
+                repository.react(chatId, messageId, emoji, remove = mine)
+            } catch (e: Exception) {
+                // TDLib отвечает по-английски, если реакции нет в списке разрешённых для чата.
+                if (e.message?.contains("isn't available", ignoreCase = true) == true) {
+                    throw IllegalStateException(tr("Эта реакция недоступна в этом чате"))
+                }
+                throw e
+            }
+        }
     }
 
-    /** Эмодзи-реакции, доступные для сообщения; пустой список — использовать набор по умолчанию. */
-    suspend fun availableReactions(messageId: Long): List<String> =
+    /** Эмодзи-реакции, разрешённые для сообщения; null — не удалось узнать. */
+    suspend fun availableReactions(messageId: Long): List<String>? =
         repository.availableReactions(chatId, messageId)
 
     fun edit(messageId: Long, text: String) {
@@ -698,6 +714,9 @@ class ChatViewModel(
     /** Публичная ссылка на сообщение; null — недоступна (приватный чат и т.п.). */
     suspend fun messageLink(messageId: Long): String? = repository.messageLink(chatId, messageId)
 
+    /** Строка чата показана: запускает загрузку её аватарки. */
+    fun chatShown(chatId: Long) = repository.chatShown(chatId)
+
     fun forward(messageId: Long, toChatId: Long) =
         action(tr("Сообщение переслано")) { repository.forwardMessage(toChatId, chatId, messageId) }
 
@@ -711,11 +730,11 @@ class ChatViewModel(
 
     fun refreshScheduled() = action { _scheduled.value = repository.scheduledMessages(chatId) }
 
-    fun sendScheduled(text: String, schedule: SendSchedule, replyToId: Long? = null, mentions: Map<String, Long> = emptyMap()) {
+    fun sendScheduled(text: String, schedule: SendSchedule, replyToId: Long? = null, mentions: Map<String, Long> = emptyMap(), emojis: List<CustomEmojiSpan> = emptyList()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         action(tr("Сообщение запланировано")) {
-            repository.sendText(chatId, trimmed, replyToId, mentions = mentions, schedule = schedule)
+            repository.sendText(chatId, trimmed, replyToId, mentions = mentions, schedule = schedule, customEmojis = emojis)
             _scheduled.value = repository.scheduledMessages(chatId)
         }
     }
@@ -735,12 +754,12 @@ class ChatViewModel(
         _scheduled.value = repository.scheduledMessages(chatId)
     }
 
-    fun send(text: String, replyToId: Long? = null, mentions: Map<String, Long> = emptyMap()) {
+    fun send(text: String, replyToId: Long? = null, mentions: Map<String, Long> = emptyMap(), emojis: List<CustomEmojiSpan> = emptyList()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             try {
-                repository.sendText(chatId, trimmed, replyToId, mentions = mentions)
+                repository.sendText(chatId, trimmed, replyToId, mentions = mentions, customEmojis = emojis)
                 // Режим призрака: сообщения читаем только когда пользователь сам что-то делает в чате.
                 if (settings.ghost.value.enabled && settings.ghost.value.readOnAction) {
                     val unread = _state.value.messages.filter { !it.isOutgoing }.take(50).map { it.id }
@@ -780,6 +799,17 @@ class ChatViewModel(
 
     fun sendPoll(question: String, options: List<String>, anonymous: Boolean, multiple: Boolean) =
         sendMedia { repository.sendPoll(chatId, question, options, anonymous, multiple) }
+
+    /** Несколько музыкальных файлов: каждый отдельным аудио-сообщением. */
+    fun sendAudios(paths: List<String>) = sendMedia {
+        paths.forEach { repository.sendAudio(chatId, it, title = java.io.File(it).nameWithoutExtension) }
+    }
+
+    fun sendContact(phone: String, firstName: String, lastName: String = "") =
+        sendMedia { repository.sendContact(chatId, phone, firstName, lastName) }
+
+    fun sendChecklist(title: String, tasks: List<String>, othersCanAdd: Boolean, othersCanMark: Boolean) =
+        sendMedia { repository.sendChecklist(chatId, title, tasks, othersCanAdd, othersCanMark) }
 
     fun sendLocation(latitude: Double, longitude: Double, accuracy: Double, livePeriod: Int = 0) =
         sendMedia { repository.sendLocation(chatId, latitude, longitude, accuracy, livePeriod) }
@@ -853,6 +883,12 @@ class ChatViewModel(
 
     /** Стикер премиум-эмодзи по id. */
     suspend fun customEmoji(id: Long) = repository.customEmoji(id)
+
+    suspend fun isPremium() = repository.isPremium()
+
+    suspend fun customEmojiSets() = repository.loadCustomEmojiSets()
+
+    suspend fun customEmojiSet(setId: Long) = repository.loadCustomEmojiSet(setId)
 
     /** Анимировать ли эмодзи в тексте: в энергосбережении показываем только статичные. */
     val animateEmoji: Boolean get() = !settings.powerSaving.value

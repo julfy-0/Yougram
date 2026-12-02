@@ -38,10 +38,14 @@ import app.yougram.R
 import app.yougram.core.settings.ThemeMode
 import app.yougram.core.settings.ThemeSettings
 import app.yougram.feature.splash.ui.HalloweenEvent
+import app.yougram.feature.splash.ui.WinterEvent
 import java.io.File
 
 /** Акцент на время хэллоуинского ивента. */
 val HalloweenAccent = Color(0xFFFF8A1F)
+
+/** Акцент на время зимнего ивента (ледяной голубой). */
+val WinterAccent = Color(0xFF2E9BE6)
 
 /** Готовые акценты для случая, когда системные цвета выключены. */
 data class Accent(val name: String, val color: Color)
@@ -122,14 +126,17 @@ fun YougramTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
     val context = LocalContext.current
     // Пока идёт ивент и оформление под ивенты включено, акцент фиксированный (хэллоуинский оранжевый),
     // а системные цвета не применяются.
-    val event = HalloweenEvent.isActive()
+    val halloween = HalloweenEvent.isActive()
+    val winter = WinterEvent.isActive()
+    val event = halloween || winter
     val dynamicColors = settings.dynamic && !event
     val base = if (dynamicColors) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
         accentScheme(
             when {
-                event -> HalloweenAccent
+                halloween -> HalloweenAccent
+                winter -> WinterAccent
                 settings.customAccent != 0 -> Color(settings.customAccent)
                 else -> Accents[settings.accent.coerceIn(Accents.indices)].color
             },
@@ -148,7 +155,9 @@ fun YougramTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
         val withLevels = if (dark || !dynamicColors) withBackground.withContainerLevels(dark) else withBackground
         // Фон чата остаётся прежним, остальной фон и подложки затемняются.
         val chat = withLevels.withReadableContent(dark)
-        chat.darkenedBackgrounds(AppDarkenAmount).withReadableContent(dark) to chat.background
+        // Затемнение нужно только тёмной теме; светлую оно превращало в грязно-серую.
+        val app = if (dark) chat.darkenedBackgrounds(AppDarkenAmount) else chat
+        app.withReadableContent(dark) to chat.background
     }
     val colorScheme = schemes.first
     val chatBackground = schemes.second
@@ -252,7 +261,7 @@ private fun rememberTypography(
             }
         }.getOrNull()
     } ?: googleFont?.takeIf { it.isNotBlank() }?.let { googleFontFamily(it, roundness) }
-        ?: AppSansFamily
+    ?: AppSansFamily
     val cache = HashMap<String, FontFamily>()
     val baseFont = if (fontPath != null) null else googleFont?.takeIf { it.isNotBlank() }
     // Свой файл шрифта или шрифт Google Fonts уважаем: скруглённую иерархию ставим только на шрифт по умолчанию.
@@ -338,7 +347,7 @@ private fun expressiveTypography(family: FontFamily, weightShift: Int, italic: B
 
 /** Доля акцента в фоне приложения: фон и подложки слегка окрашиваются в цвет акцента. */
 private const val DarkBackgroundTint = 0.12f
-private const val LightBackgroundTint = 0.07f
+private const val LightBackgroundTint = 0.035f
 
 /** В тёмной теме весь текст светлый, а фон тёмный с лёгким оттенком акцента (от него считаются и подложки). */
 private fun ColorScheme.withLightText(): ColorScheme {
@@ -355,7 +364,7 @@ private fun ColorScheme.withLightText(): ColorScheme {
 
 /** Светлая тема со своим акцентом: фон и surface с оттенком primary (системные динамические цвета не трогаем). */
 private fun ColorScheme.withLightAccentBackground(): ColorScheme {
-    val bg = lerp(Color(0xFFFCFCFC), primary, LightBackgroundTint)
+    val bg = lerp(Color(0xFFF9F9FB), primary.hsv(saturation = 0.55f), LightBackgroundTint)
     return copy(background = bg, surface = bg)
 }
 
@@ -377,14 +386,17 @@ private fun ColorScheme.withContainerLevels(dark: Boolean): ColorScheme {
             surfaceContainerHighest = lerp(base, lift, 0.17f),
         )
     } else {
+        // Чистые светлые поверхности: лёгкий оттенок приглушённого акцента, без «грязи» от насыщенного цвета.
+        val tint = primary.hsv(saturation = 0.7f)
+        fun level(t: Float, dim: Float) = lerp(lerp(base, Color.Black, dim), tint, t)
         copy(
-            surfaceDim = lerp(base, primary, 0.14f),
-            surfaceBright = base,
+            surfaceDim = lerp(lerp(base, Color.Black, 0.10f), tint, 0.08f),
+            surfaceBright = Color.White,
             surfaceContainerLowest = Color.White,
-            surfaceContainerLow = lerp(base, primary, 0.04f),
-            surfaceContainer = lerp(base, primary, 0.07f),
-            surfaceContainerHigh = lerp(base, primary, 0.10f),
-            surfaceContainerHighest = lerp(base, primary, 0.14f),
+            surfaceContainerLow = level(0.07f, 0.02f),
+            surfaceContainer = level(0.12f, 0.035f),
+            surfaceContainerHigh = level(0.17f, 0.05f),
+            surfaceContainerHighest = level(0.22f, 0.065f),
         )
     }
 }
@@ -429,27 +441,27 @@ private fun accentScheme(seed: Color, dark: Boolean): ColorScheme = if (dark) {
         outlineVariant = Color(0xFF3A3A3A),
     )
 } else {
-    val base = Color(0xFFFCFCFC)
-    val secondary = seed.hsv(saturation = 0.6f, value = 0.85f)
-    val tertiary = seed.hsv(hueShift = 45f, saturation = 0.7f, value = 0.85f)
+    val base = Color(0xFFF9F9FB)
+    val secondary = seed.hsv(saturation = 0.7f, value = 0.8f)
+    val tertiary = seed.hsv(hueShift = 45f, saturation = 0.65f, value = 0.8f)
     lightColorScheme(
         primary = seed,
         onPrimary = Color.White,
-        primaryContainer = lerp(seed, Color.White, 0.75f),
-        onPrimaryContainer = lerp(seed, Color.Black, 0.65f),
+        primaryContainer = lerp(seed, Color.White, 0.7f),
+        onPrimaryContainer = lerp(seed, Color.Black, 0.75f),
         secondary = secondary,
         onSecondary = Color.White,
-        secondaryContainer = lerp(base, seed, 0.25f),
-        onSecondaryContainer = lerp(seed, Color.Black, 0.65f),
+        secondaryContainer = lerp(base, secondary, 0.4f),
+        onSecondaryContainer = lerp(seed, Color.Black, 0.75f),
         tertiary = tertiary,
         onTertiary = Color.White,
-        tertiaryContainer = lerp(base, tertiary, 0.30f),
-        onTertiaryContainer = lerp(tertiary, Color.Black, 0.65f),
+        tertiaryContainer = lerp(base, tertiary, 0.4f),
+        onTertiaryContainer = lerp(tertiary, Color.Black, 0.75f),
         background = base,
         surface = base,
-        surfaceVariant = lerp(Color(0xFFE6E6E6), seed, 0.12f),
-        onSurfaceVariant = Color(0xFF4A4A4A),
-        outline = Color(0xFF7A7A7A),
-        outlineVariant = Color(0xFFCACACA),
+        surfaceVariant = lerp(Color(0xFFE2E2E6), seed.hsv(saturation = 0.55f), 0.1f),
+        onSurfaceVariant = Color(0xFF3A3A3F),
+        outline = Color(0xFF6A6A70),
+        outlineVariant = Color(0xFFBDBDC2),
     )
 }

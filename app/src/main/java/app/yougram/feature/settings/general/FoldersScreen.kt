@@ -11,6 +11,7 @@ import app.yougram.feature.settings.component.SectionLabel
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SettingsFootnote
+import app.yougram.feature.settings.component.SettingsStatusText
 import app.yougram.feature.settings.component.SettingsPageColumn
 
 @Composable
@@ -19,7 +20,7 @@ fun FoldersScreen(viewModel: SettingsDetailsViewModel, contentPadding: PaddingVa
 
     SettingsPageColumn(contentPadding) {
         if (folders.isEmpty()) {
-            SettingsFootnote("Папок пока нет. Создайте их в официальном приложении Telegram, и они появятся здесь.")
+            SettingsStatusText("Папок пока нет. Создайте их в официальном приложении Telegram, и они появятся здесь.")
         } else {
             SectionLabel("Ваши папки")
             SettingGroup {
