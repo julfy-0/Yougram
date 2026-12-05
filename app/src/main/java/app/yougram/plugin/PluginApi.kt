@@ -227,6 +227,11 @@ class PluginApi(
                 true
             }
 
+            // ---- любой метод TDLib ----
+            "td_call" -> tdCall(pid, a)
+            "td_methods" -> TdBridge.list()
+            "td_describe" -> TdBridge.describe(a.getString("method"))
+
             // ---- chat.read ----
             "get_me" -> TdObjectMapper.toMap(td.getMe().getOrThrow())
             "get_chat" -> TdObjectMapper.toMap(td.getChat(chatId = a.getLong("chat_id")).getOrThrow())
@@ -779,6 +784,21 @@ class PluginApi(
         "permissions" to manager.permissionsOf(pid),
         "methods" to PluginMethods.REQUIRED.keys.sorted(),
     )
+
+    /** td_call{method,params}: read -> chat.read, send* -> chat.send, остальное -> chat.modify; вход/аккаунт/платежи закрыты. */
+    private suspend fun tdCall(pid: String, a: JSONObject): Any? {
+        val name = a.getString("method")
+        val kind = TdBridge.kindOf(name)
+        require(kind != TdBridge.Kind.BLOCKED) { tr("Метод {0} недоступен плагинам", name) }
+        val need = TdBridge.permission(kind)
+        if (need !in manager.permissionsOf(pid)) error(tr("Нет разрешения {0}", need))
+        if (kind != TdBridge.Kind.READ) {
+            check(limiter.tryAcquire(pid)) {
+                tr("Слишком часто: не больше {0} вызовов за {1} с", THROTTLE_CALLS, THROTTLE_WINDOW_MS / 1000)
+            }
+        }
+        return TdBridge.call(telegram.client, name, a.optJSONObject("params") ?: JSONObject())
+    }
 
     private fun normalizeCommand(raw: String) = raw.lowercase().removePrefix("/")
 

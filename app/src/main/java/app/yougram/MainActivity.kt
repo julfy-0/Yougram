@@ -84,7 +84,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            // Отказ = уведомления не придут вообще: один раз ведём в системные настройки уведомлений приложения.
+            val misc = getSharedPreferences("yougram_misc", MODE_PRIVATE)
+            if (!granted && !misc.getBoolean("notif_settings_prompted", false)) {
+                misc.edit().putBoolean("notif_settings_prompted", true).apply()
+                runCatching {
+                    startActivity(
+                        Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName),
+                    )
+                }
+            }
+        }
 
         // Флаг защиты ставим до первого кадра, чтобы превью в «Недавних» не успело показать содержимое.
         applySecureFlag(container.appLock.settings.value.let { it.type != LockType.None && it.secureScreen })

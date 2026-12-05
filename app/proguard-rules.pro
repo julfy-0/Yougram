@@ -41,3 +41,7 @@
 -keep class * extends androidx.glance.appwidget.GlanceAppWidget { *; }
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver { *; }
 -keep class app.yougram.feature.widget.** { *; }
+
+# TdBridge (kotlin-reflect по DTO tdl-coroutines)
+-keep class kotlin.Metadata { *; }
+-keepattributes Signature,RuntimeVisibleAnnotations,InnerClasses,EnclosingMethod

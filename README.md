@@ -341,6 +341,7 @@ extern "C" YG_EXPORT const YgPlugin* yougram_plugin_entry(void);
 | Скрыть встроенные кнопки приложения | `hide_ui`, `show_ui` | `ui` |
 | Профиль: имя, «О себе», аватарка | `set_profile`, `set_profile_photo` | `profile` |
 | Картинки и стикеры с текстом «на лету» | `render_image` (Canvas), затем `send_photo` / `send_sticker` | `ui` |
+| Любой метод TDLib (~700) | `td_call{method,params}`, `td_methods`, `td_describe` | `chat.read` / `chat.send` / `chat.modify` по классу метода |
 | Больше типов отправки | `send_sticker`, `send_animation`, `send_album` | `chat.send` |
 
 **Принципы**

@@ -60,6 +60,8 @@ import androidx.navigation.navArgument
 import app.yougram.core.di.AppContainer
 import app.yougram.core.telegram.TgLinkHandler
 import app.yougram.core.telegram.TgLinkResult
+import app.yougram.feature.settings.general.PassportRequestDialog
+import app.yougram.feature.settings.general.PassportRequestParams
 import app.yougram.core.telegram.joinByInvite
 import app.yougram.core.ui.adaptive.DetailRoute
 import app.yougram.feature.settings.SettingsDetailPane
@@ -195,6 +197,8 @@ fun YougramNavHost(container: AppContainer) {
     // Мини-приложение (Telegram Web App), открытое поверх любого экрана.
     var miniApp by remember { mutableStateOf<MiniAppRequest?>(null) }
     val openMiniApp: (MiniAppRequest) -> Unit = remember { { r -> miniApp = r } }
+    // Запрос данных Паспорта от бота или сервиса (tg://passport), поверх любого экрана.
+    var passportRequest by remember { mutableStateOf<PassportRequestParams?>(null) }
     val linkHandler = remember(container) { TgLinkHandler(container.telegram.client) }
 
     // Ссылки t.me / tg:// разбираем через TDLib и открываем прямо в клиенте; обычные — в браузере.
@@ -222,6 +226,8 @@ fun YougramNavHost(container: AppContainer) {
                     when (val r = runCatching { linkHandler.resolve(url) }.getOrDefault(TgLinkResult.Failed)) {
                         is TgLinkResult.OpenChat -> openChat(r.chatId, r.messageId)
                         is TgLinkResult.JoinInvite -> joinPrompt = r
+                        is TgLinkResult.PassportRequest -> passportRequest =
+                            PassportRequestParams(r.botUserId, r.scope, r.publicKey, r.nonce, r.callbackUrl)
                         is TgLinkResult.MiniApp -> miniApp = MiniAppRequest(
                             chatId = r.chatId,
                             botUserId = r.botUserId,
@@ -545,10 +551,17 @@ fun YougramNavHost(container: AppContainer) {
                         key = "groupadmin-$chatId",
                         factory = GroupAdminViewModel.factory(container.groupAdmin, chatId),
                     )
-                    GroupAdminScreen(viewModel = vm, onBack = { navController.popBackStack() })
+                    GroupAdminScreen(viewModel = vm, onBack = { navController.popBackStack() }, chats = container.chatRepository)
                 }
             }
             CallOverlay(container.callManager, container.chatRepository, callBackdrop)
+            passportRequest?.let { pr ->
+                PassportRequestDialog(
+                    client = container.telegram.client,
+                    request = pr,
+                    onClose = { passportRequest = null },
+                )
+            }
             MiniAppHost(
                 request = miniApp,
                 repository = container.chatRepository,

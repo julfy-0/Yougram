@@ -11,7 +11,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
 
-enum class WallpaperKind { None, Preset, Pattern, Photo }
+/** Topo — обои по умолчанию: топографические линии в цветах акцента (рисуются из ресурса topo_wallpaper). */
+enum class WallpaperKind { None, Preset, Pattern, Photo, Topo }
 
 enum class WallpaperPattern(val title: String) {
     Doodle("Микс"),
@@ -44,7 +45,9 @@ enum class GradientType(val title: String) { Linear("Линейный"), Radial(
 const val CustomPresetId = "custom"
 
 data class WallpaperConfig(
-    val kind: WallpaperKind = WallpaperKind.None,
+    val kind: WallpaperKind = WallpaperKind.Topo,
+    /** Пользователь уже менял обои (в хранилище есть запись). Пока false, старые обои-фото из «Настроек чатов» важнее обоев по умолчанию. */
+    val chosen: Boolean = false,
     /** Базовые цвета: для пресета — сам фон, для узора — подложка. */
     val presetId: String = "midnight",
     val pattern: WallpaperPattern = WallpaperPattern.Doodle,
@@ -72,6 +75,7 @@ class WallpaperStore private constructor(private val appContext: Context) {
     private fun load(): WallpaperConfig {
         val d = WallpaperConfig()
         return WallpaperConfig(
+            chosen = prefs.contains("kind"),
             kind = runCatching { WallpaperKind.valueOf(prefs.getString("kind", null) ?: "") }.getOrDefault(d.kind),
             presetId = prefs.getString("preset", d.presetId) ?: d.presetId,
             pattern = runCatching { WallpaperPattern.valueOf(prefs.getString("pattern", null) ?: "") }.getOrDefault(d.pattern),
@@ -87,7 +91,7 @@ class WallpaperStore private constructor(private val appContext: Context) {
     }
 
     fun update(transform: (WallpaperConfig) -> WallpaperConfig) {
-        val next = transform(_config.value)
+        val next = transform(_config.value).copy(chosen = true)
         _config.value = next
         prefs.edit()
             .putString("kind", next.kind.name)

@@ -96,6 +96,10 @@ class AppContainer(private val context: Context, previous: AppContainer? = null)
     val callManager = CallManager(telegram, appScope, chatRepository, context.applicationContext, callAudio)
         .also { it.engine = TgCallsEngine(context.applicationContext) }
 
+    val groupCallEngine = app.yougram.feature.calls.data.GroupCallEngine(
+        context.applicationContext, { telegram.client }, appScope, callAudio, { callManager.call.value != null },
+    )
+
     init {
         // Окно приложения уже на экране: новому центру уведомлений не нужно показывать уведомления поверх него.
         notificationCenter.appVisible = previous?.notificationCenter?.appVisible ?: false
@@ -122,6 +126,8 @@ class AppContainer(private val context: Context, previous: AppContainer? = null)
                 .collect { runCatching { telegram.applyProxy(settings.dataPrefs.value) } }
         }
         chatRepository.start()
+        // Свои трансляции геопозиции после перезапуска процесса: сверяем с сервером и продолжаем.
+        app.yougram.feature.chat.location.LiveLocationSharer.restore(context.applicationContext, chatRepository, telegram.accountDirName)
         autoReply.start()
         wallpaperSync.start()
         notificationCenter.start()
@@ -138,6 +144,7 @@ class AppContainer(private val context: Context, previous: AppContainer? = null)
     /** Останавливает всё, что связано с аккаунтом контейнера: звонок, TDLib-клиент и корутины. Общие объекты не трогает. */
     suspend fun shutdown() {
         runCatching { callManager.hangUp() }
+        runCatching { groupCallEngine.leave() }
         runCatching { callAudio.stop() }
         notificationCenter.appVisible = false
         runCatching { telegram.close() }

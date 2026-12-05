@@ -70,7 +70,7 @@ class WallpaperSync(
     private data class Wire(val mode: Int, val colors: List<Int>, val angle: Float, val stamp: Long)
 
     private fun wireOf(c: WallpaperConfig): Wire = when (c.kind) {
-        WallpaperKind.None -> Wire(0, emptyList(), 0f, 0L)
+        WallpaperKind.None, WallpaperKind.Topo -> Wire(0, emptyList(), 0f, 0L)
         WallpaperKind.Photo -> Wire(1, emptyList(), 0f, c.photoStamp)
         WallpaperKind.Preset, WallpaperKind.Pattern -> Wire(
             2,
@@ -123,7 +123,7 @@ class WallpaperSync(
         val first = seen.add(dark)
         latest[dark] = bg
         if (dark != isDark()) return@withLock
-        val hasLocal = store.config.value.kind != WallpaperKind.None
+        val hasLocal = store.config.value.kind.let { it != WallpaperKind.None && it != WallpaperKind.Topo }
         if (bg == null) {
             // В Telegram обоев нет: при первом ответе отправляем туда локальные, позже — значит их убрали на другом устройстве.
             if (hasLocal) {

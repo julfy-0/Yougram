@@ -33,8 +33,8 @@ android {
         targetSdk = 36
 
         // Версия без суффиксов: обновления сравниваются по versionCode (см. update.json в релизе).
-        val appVersion = "1.5.0"
-        versionCode = 46
+        val appVersion = "1.5.1.1"
+        versionCode = 48
         versionName = appVersion
 
         buildConfigField(
@@ -170,6 +170,7 @@ dependencies {
     implementation(libs.zxing.core)
 
     implementation(libs.tdl.coroutines)
+    implementation(kotlin("reflect")) // plugin/TdBridge.kt: вызов любых методов TDLib по имени
 
     implementation("com.airbnb.android:lottie-compose:6.6.7")
 

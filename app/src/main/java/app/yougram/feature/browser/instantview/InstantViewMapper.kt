@@ -9,6 +9,9 @@ import java.util.Date
 private fun <T> Array<out T?>?.items(): List<T> = this?.filterNotNull().orEmpty()
 private fun <T> Iterable<T?>?.items(): List<T> = this?.filterNotNull().orEmpty()
 
+/** Якоря, найденные при разборе текущего блока верхнего уровня (имена в нижнем регистре). */
+private val anchorSink = ThreadLocal<MutableList<String>?>()
+
 private class RichBuilder {
     val sb = StringBuilder()
     val spans = mutableListOf<IvSpan>()
@@ -34,9 +37,17 @@ private fun RichBuilder.append(t: RichText?) {
         is RichTextUrl -> span(IvStyle.Link, t.url) { append(t.text) }
         is RichTextEmailAddress -> span(IvStyle.Link, "mailto:" + t.emailAddress) { append(t.text) }
         is RichTextPhoneNumber -> span(IvStyle.Link, "tel:" + t.phoneNumber) { append(t.text) }
-        is RichTextSubscript -> append(t.text)
-        is RichTextSuperscript -> append(t.text)
-        is RichTextAnchorLink -> append(t.text)
+        is RichTextSubscript -> span(IvStyle.Sub, null) { append(t.text) }
+        is RichTextSuperscript -> span(IvStyle.Sup, null) { append(t.text) }
+        is RichTextAnchor -> {
+            if (t.name.isNotEmpty()) anchorSink.get()?.add(t.name.lowercase())
+        }
+        // Ссылка на якорь страницы: «iv-anchor:имя»; без имени остаётся обычная ссылка.
+        is RichTextAnchorLink -> {
+            val target = if (t.anchorName.isNotEmpty()) "iv-anchor:" + t.anchorName.lowercase() else t.url
+            if (target.isNotEmpty()) span(IvStyle.Link, target) { append(t.text) } else append(t.text)
+        }
+        // У RichTextReference в этой версии TDLib нет ни url, ни anchorName: показываем только текст.
         is RichTextReference -> append(t.text)
         else -> Unit
     }
@@ -64,6 +75,19 @@ private fun photoBlock(photo: Photo?, caption: PageBlockCaption?): List<IvBlock>
             credit = rich(caption?.credit),
         ),
     )
+}
+
+private fun videoBlock(fileId: Int, thumbFileId: Int, width: Int, height: Int, caption: PageBlockCaption?, animated: Boolean): List<IvBlock> =
+    if (fileId == 0) emptyList()
+    else listOf(IvBlock.Video(fileId, thumbFileId, width, height, rich(caption?.text), rich(caption?.credit), animated))
+
+private fun gallery(blocks: Array<out PageBlock?>?, caption: PageBlockCaption?, slideshow: Boolean): List<IvBlock> {
+    val items = mapBlocks(blocks).filter { it is IvBlock.Photo || it is IvBlock.Video }
+    return when {
+        items.isEmpty() -> emptyList()
+        items.size == 1 -> items
+        else -> listOf(IvBlock.Gallery(items, rich(caption?.text), slideshow))
+    }
 }
 
 private fun one(block: IvBlock, text: IvText): List<IvBlock> = if (text.isBlank) emptyList() else listOf(block)
@@ -96,8 +120,12 @@ private fun mapBlock(b: PageBlock?): List<IvBlock> = when (b) {
     }
     is PageBlockPhoto -> photoBlock(b.photo, b.caption)
     is PageBlockCover -> mapBlock(b.cover)
-    is PageBlockCollage -> mapBlocks(b.blocks)
-    is PageBlockSlideshow -> mapBlocks(b.blocks)
+    is PageBlockCollage -> gallery(b.blocks, b.caption, slideshow = false)
+    is PageBlockSlideshow -> gallery(b.blocks, b.caption, slideshow = true)
+    is PageBlockAnchor -> {
+        if (b.name.isNotEmpty()) anchorSink.get()?.add(b.name.lowercase())
+        emptyList()
+    }
     is PageBlockDetails -> listOf(IvBlock.Details(rich(b.header), mapBlocks(b.blocks), b.isOpen))
     is PageBlockRelatedArticles -> {
         val items = b.articles.items().map {
@@ -109,16 +137,68 @@ private fun mapBlock(b: PageBlock?): List<IvBlock> = when (b) {
         val rows = b.cells.items().map { row -> row.items().map { rich(it.text) } }
         if (rows.isEmpty()) emptyList() else listOf(IvBlock.Table(rich(b.caption), rows))
     }
-    is PageBlockVideo -> listOf(IvBlock.Unsupported("Видео"))
-    is PageBlockAnimation -> listOf(IvBlock.Unsupported("Анимация"))
-    is PageBlockAudio -> listOf(IvBlock.Unsupported("Аудио"))
-    is PageBlockEmbedded, is PageBlockEmbeddedPost -> listOf(IvBlock.Unsupported("Встроенное содержимое"))
-    is PageBlockMap -> listOf(IvBlock.Unsupported("Карта"))
+    is PageBlockVideo -> b.video?.let {
+        videoBlock(it.video.id, it.thumbnail?.file?.id ?: 0, it.width, it.height, b.caption, animated = false)
+    } ?: listOf(IvBlock.Unsupported("Видео"))
+    is PageBlockAnimation -> b.animation?.let {
+        videoBlock(it.animation.id, it.thumbnail?.file?.id ?: 0, it.width, it.height, b.caption, animated = true)
+    } ?: listOf(IvBlock.Unsupported("Анимация"))
+    is PageBlockAudio -> b.audio?.let {
+        listOf(
+            IvBlock.Audio(
+                fileId = it.audio.id,
+                title = it.title.orEmpty().ifBlank { it.fileName.orEmpty() },
+                performer = it.performer.orEmpty(),
+                duration = it.duration,
+                caption = rich(b.caption?.text),
+                credit = rich(b.caption?.credit),
+            ),
+        )
+    } ?: listOf(IvBlock.Unsupported("Аудио"))
+    // Встраивание (iframe, твит, видео сайта): карточка с постером; WebView поднимается только после нажатия «Показать».
+    is PageBlockEmbedded -> {
+        val poster = b.posterPhoto?.sizes.items().maxByOrNull { it.width * it.height }
+        if (b.url.isNullOrEmpty() && b.html.isNullOrEmpty() && poster == null) listOf(IvBlock.Unsupported("Встроенное содержимое"))
+        else listOf(
+            IvBlock.Embed(
+                url = b.url.orEmpty(),
+                posterFileId = poster?.photo?.id ?: 0,
+                width = if (b.width > 0) b.width else poster?.width ?: 0,
+                height = if (b.height > 0) b.height else poster?.height ?: 0,
+                caption = rich(b.caption?.text),
+                credit = rich(b.caption?.credit),
+                html = b.html.orEmpty(),
+                allowScrolling = b.allowScrolling,
+            ),
+        )
+    }
+    is PageBlockEmbeddedPost -> {
+        val inner = mapBlocks(b.blocks)
+        val date = if (b.date > 0) DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(b.date * 1000L)) else ""
+        if (inner.isEmpty() && b.author.isNullOrEmpty()) listOf(IvBlock.Unsupported("Встроенная публикация"))
+        else listOf(IvBlock.EmbeddedPost(b.author.orEmpty(), date, inner, b.url.orEmpty(), rich(b.caption?.text), rich(b.caption?.credit)))
+    }
+    is PageBlockMap -> listOf(IvBlock.MapPoint(b.location.latitude, b.location.longitude, rich(b.caption?.text)))
     else -> emptyList()
 }
 
 internal fun mapInstantView(url: String, iv: WebPageInstantView): InstantViewPage {
-    val blocks = mapBlocks(iv.blocks)
+    val blocks = mutableListOf<IvBlock>()
+    val anchors = mutableMapOf<String, Int>()
+    val found = mutableListOf<String>()
+    anchorSink.set(found)
+    try {
+        for (pb in iv.blocks.items()) {
+            found.clear()
+            val before = blocks.size
+            blocks += mapBlock(pb)
+            // Якорь указывает на блок, в котором он найден; пустой блок (PageBlockAnchor) — на следующий.
+            val target = if (blocks.size > before) before else blocks.size
+            for (name in found) anchors.putIfAbsent(name, target)
+        }
+    } finally {
+        anchorSink.remove()
+    }
     val title = (blocks.firstOrNull { it is IvBlock.Title } as? IvBlock.Title)?.text?.text.orEmpty()
-    return InstantViewPage(url = url, title = title, blocks = blocks)
+    return InstantViewPage(url = url, title = title, blocks = blocks, anchors = anchors)
 }

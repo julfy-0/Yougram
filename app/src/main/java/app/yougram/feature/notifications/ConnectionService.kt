@@ -40,8 +40,13 @@ class ConnectionService : Service() {
     override fun onCreate() {
         super.onCreate()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, tr("Фоновое соединение"), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL, tr("Фоновое соединение"), NotificationManager.IMPORTANCE_MIN).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_SECRET
+            },
         )
+        getSystemService(NotificationManager::class.java).deleteNotificationChannel("connection")
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -80,7 +85,10 @@ class ConnectionService : Service() {
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle("Yougram")
             .setContentText(tr("Соединение с Telegram"))
-            .setOngoing(true)
+            .setOngoing(false) // с Android 14 такое уведомление можно смахнуть, служба продолжит работать
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(open)
@@ -107,7 +115,7 @@ class ConnectionService : Service() {
     companion object {
         private const val TAG = "ConnectionService"
         private const val NOTIFICATION_ID = 4102
-        private const val CHANNEL = "connection"
+        private const val CHANNEL = "connection_min"
 
         fun start(context: Context) {
             try {

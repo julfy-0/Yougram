@@ -2,7 +2,7 @@ package app.yougram.feature.browser.instantview
 
 import android.net.Uri
 
-enum class IvStyle { Bold, Italic, Underline, Strike, Fixed, Marked, Link }
+enum class IvStyle { Bold, Italic, Underline, Strike, Fixed, Marked, Link, Sub, Sup }
 
 data class IvSpan(val start: Int, val end: Int, val style: IvStyle, val url: String? = null)
 
@@ -41,11 +41,63 @@ sealed interface IvBlock {
     data class Details(val header: IvText, val blocks: List<IvBlock>, val open: Boolean) : IvBlock
     data class Related(val header: IvText, val items: List<IvRelated>) : IvBlock
     data class Table(val caption: IvText, val rows: List<List<IvText>>) : IvBlock
+    /** Видео или анимация (GIF): постер, по нажатию — плеер; [animated] — без звука, зациклено. [thumbFileId] 0 — постера нет. */
+    data class Video(
+        val fileId: Int,
+        val thumbFileId: Int,
+        val width: Int,
+        val height: Int,
+        val caption: IvText,
+        val credit: IvText,
+        val animated: Boolean,
+    ) : IvBlock
+    /** Коллаж или слайдшоу: фото и видео, листаются по горизонтали. */
+    data class Gallery(val items: List<IvBlock>, val caption: IvText, val slideshow: Boolean) : IvBlock
+    /** Сноска: метка и текст. Переход к ней — по якорю из ссылки-сноски в тексте. */
+    data class Footnote(val label: IvText, val blocks: List<IvBlock>) : IvBlock
+    /** Точка на карте: открывается в приложении карт. */
+    data class MapPoint(val latitude: Double, val longitude: Double, val caption: IvText) : IvBlock
+    /** Аудиофайл: кнопка воспроизведения и прогресс. */
+    data class Audio(
+        val fileId: Int,
+        val title: String,
+        val performer: String,
+        val duration: Int,
+        val caption: IvText,
+        val credit: IvText,
+    ) : IvBlock
+    /** Встраивание (iframe, соцсети): карточка с постером; [url] пусто — открыть страницу в браузере. */
+    data class Embed(
+        val url: String,
+        val posterFileId: Int,
+        val width: Int,
+        val height: Int,
+        val caption: IvText,
+        val credit: IvText,
+        /** HTML встраивания (iframe); непусто или [url] непусто — можно показать в WebView по нажатию. */
+        val html: String = "",
+        val allowScrolling: Boolean = false,
+    ) : IvBlock
+    /** Встроенная публикация соцсети: автор, дата и текст внутри. */
+    data class EmbeddedPost(
+        val author: String,
+        val date: String,
+        val blocks: List<IvBlock>,
+        val url: String,
+        val caption: IvText,
+        val credit: IvText,
+    ) : IvBlock
     /** Видео, встраивания, карты и т. п.: заглушка со ссылкой «Открыть в браузере». */
     data class Unsupported(val label: String) : IvBlock
 }
 
-data class InstantViewPage(val url: String, val title: String, val blocks: List<IvBlock>)
+/** [anchors]: имя якоря (в нижнем регистре) → индекс блока верхнего уровня, к которому надо прокрутить. */
+data class InstantViewPage(
+    val url: String,
+    val title: String,
+    val blocks: List<IvBlock>,
+    val anchors: Map<String, Int> = emptyMap(),
+)
 
 /** Сайты, где Instant View запрашиваем из сети; для остальных берём только уже закэшированный в TDLib. */
 fun isInstantViewHost(url: String): Boolean {

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FlipCameraAndroid
@@ -81,8 +82,10 @@ const val HOLD_CANCELLED = 4 // свайп влево: отменить
  */
 @Composable
 fun VideoNoteRecorderDialog(
-    onSend: (path: String, seconds: Int, length: Int) -> Unit,
+    onSend: (path: String, seconds: Int, length: Int, effectId: Long) -> Unit,
     onDismiss: () -> Unit,
+    /** Не null — рядом с «Отправить» появляется кнопка выбора эффекта (личные чаты). */
+    effectPicker: EffectPicker? = null,
     autoStart: Boolean = false,
     hold: Int = HOLD_NONE,
     camera: CameraPrefs = CameraPrefs(),
@@ -106,6 +109,16 @@ fun VideoNoteRecorderDialog(
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
     val handle = remember { RecordingHandle() }
+    var chosenEffect by remember { mutableStateOf(0L) }
+    var effectDialog by remember { mutableStateOf(false) }
+    if (effectDialog && effectPicker != null) {
+        MessageEffectDialog(
+            loadEffects = effectPicker.load,
+            loadPremium = effectPicker.premium,
+            onDismiss = { effectDialog = false },
+            onPick = { id -> effectDialog = false; chosenEffect = id },
+        )
+    }
 
     // (Пере)привязка камеры при смене объектива.
     LaunchedEffect(front, previewView) {
@@ -170,7 +183,7 @@ fun VideoNoteRecorderDialog(
         val valid = segments.filter { it.exists() && it.length() > 0 }
         if (valid.isEmpty() || elapsed < 1) return fail()
         if (valid.size == 1) {
-            onSend(valid[0].absolutePath, elapsed.coerceAtMost(MAX_SECONDS), squareSide(valid[0]))
+            onSend(valid[0].absolutePath, elapsed.coerceAtMost(MAX_SECONDS), squareSide(valid[0]), chosenEffect)
             onDismiss()
             return
         }
@@ -178,7 +191,7 @@ fun VideoNoteRecorderDialog(
         mergeSegments(context, valid, out) { ok ->
             segments.forEach { it.delete() }
             if (ok && out.length() > 0) {
-                onSend(out.absolutePath, elapsed.coerceAtMost(MAX_SECONDS), squareSide(out))
+                onSend(out.absolutePath, elapsed.coerceAtMost(MAX_SECONDS), squareSide(out), chosenEffect)
                 onDismiss()
             } else {
                 out.delete()
@@ -318,6 +331,12 @@ fun VideoNoteRecorderDialog(
                             Icons.Filled.FiberManualRecord, tr("Запись"),
                             MaterialTheme.colorScheme.error, size = 72,
                         ) { start() }
+                    }
+                    if (effectPicker != null) {
+                        RoundButton(
+                            Icons.Filled.AutoAwesome, tr("Эффект"),
+                            if (chosenEffect != 0L) MaterialTheme.colorScheme.tertiary else Color.White.copy(alpha = 0.18f),
+                        ) { if (chosenEffect != 0L) chosenEffect = 0L else effectDialog = true }
                     }
                     RoundButton(
                         Icons.Filled.FlipCameraAndroid, tr("Сменить камеру"),

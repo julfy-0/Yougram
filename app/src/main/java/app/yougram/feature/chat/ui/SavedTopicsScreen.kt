@@ -163,7 +163,53 @@ private fun SavedTopicsScreen(
 ) {
     val scope = rememberCoroutineScope()
     var tags by remember { mutableStateOf<List<SavedTagItem>>(emptyList()) }
-    LaunchedEffect(chatId) { tags = runCatching { repository.savedTags() }.getOrDefault(emptyList()) }
+    var tagReload by remember { mutableStateOf(0) }
+    LaunchedEffect(chatId, tagReload) { tags = runCatching { repository.savedTags() }.getOrDefault(emptyList()) }
+    var renaming by remember { mutableStateOf<SavedTagItem?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var renameError by remember { mutableStateOf<String?>(null) }
+    renaming?.let { t ->
+        // Подписи к тегам Telegram разрешает только с Premium: без него вместо поля ввода — пояснение.
+        val premium by produceState<Boolean?>(null, t) { value = repository.isPremium() }
+        if (premium == false) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { renaming = null },
+                title = { Text("Подписи к тегам") },
+                text = { Text("Переименовывать теги можно только с Telegram Premium. Без него теги работают как раньше, но подписать их нельзя.") },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { renaming = null }) { Text("Понятно") } },
+            )
+            return@let
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text(tr("Название тега {0}", t.emoji)) },
+            text = {
+                Column {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = renameText, onValueChange = { renameText = it.take(12); renameError = null },
+                        singleLine = true, label = { Text("Название (до 12 символов)") },
+                    )
+                    renameError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            repository.setSavedTagLabel(t.emoji, renameText)
+                            renaming = null
+                            tagReload++
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            renameError = e.message ?: tr("Не удалось переименовать тег")
+                        }
+                    }
+                }) { Text("Сохранить") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { renaming = null }) { Text("Отмена") } },
+        )
+    }
     val version by repository.savedTopicsVersion.collectAsState()
     var topics by remember { mutableStateOf<List<SavedTopicItem>?>(null) }
     val title by produceState("", chatId) {
@@ -204,11 +250,23 @@ private fun SavedTopicsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             items(tags, key = { it.emoji }) { t ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = { onOpenTopic(ALL, t.emoji) },
-                                    label = { Text(if (t.label.isEmpty()) "${t.emoji} ${t.count}" else "${t.emoji} ${t.label}") },
-                                )
+                                // Нажатие открывает «Избранное» по тегу, долгое — переименование.
+                                Surface(
+                                    shape = androidx.compose.material3.FilterChipDefaults.shape,
+                                    color = androidx.compose.ui.graphics.Color.Transparent,
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                ) {
+                                    Text(
+                                        if (t.label.isEmpty()) "${t.emoji} ${t.count}" else "${t.emoji} ${t.label}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier
+                                            .combinedClickable(
+                                                onClick = { onOpenTopic(ALL, t.emoji) },
+                                                onLongClick = { renameText = t.label; renameError = null; renaming = t },
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         }
                     }

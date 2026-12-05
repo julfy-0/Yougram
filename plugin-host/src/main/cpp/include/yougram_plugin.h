@@ -117,6 +117,14 @@
  *  profile: (2.4; лимит как у chat.send)
  *    set_profile{first_name?,last_name?,bio?} / set_profile_photo{path}
  *
+ *  td:      (2.5; весь TDLib, ~700 методов)
+ *    td_call{method,params?{}}  -> результат метода TDLib как JSON. method/params — camelCase или snake_case,
+ *        полиморфные объекты — поле "_type": {"method":"sendMessage","params":{"chat_id":1,"input_message_content":
+ *        {"_type":"InputMessageText","text":{"text":"hi","entities":[]}}}}
+ *        разрешение по методу: get.., search.., load.., check.. -> chat.read; send.., forward.., share.. -> chat.send, прочее -> chat.modify
+ *        (кроме read — лимит частоты); вход, пароли, смена номера, удаление аккаунта, платежи, подарки, отладка закрыты
+ *    td_methods{} -> [{name,kind}] доступные методы;  td_describe{method} -> {name,kind,permission,params[{name,type,optional}]}
+ *
  *  ipc:
  *    send_to_plugin{plugin_id,payload}      -> событие plugin_message у целевого плагина
  *

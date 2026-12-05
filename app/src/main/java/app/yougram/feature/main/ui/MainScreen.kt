@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -270,6 +271,7 @@ fun MainScreen(
 ) {
     val glass by container.settings.glass.collectAsState()
     val chatPrefs by container.settings.chatPrefs.collectAsState()
+    val lockSettings by container.appLock.settings.collectAsState()
     val backdrop = rememberBackdropState()
     val badgeOn by container.settings.badge.collectAsState()
     val navOrderRaw by container.settings.navOrder.collectAsState()
@@ -762,6 +764,14 @@ fun MainScreen(
                 onAddStory = { onOpenStories(0L, 0) },
                 searchOnTop = chatPrefs.searchOnTop,
                 onSearch = { searching = true },
+                // Кнопка-замок есть на всех вкладках: блокирует приложение, а если код не задан — ведёт в настройки безопасности.
+                onLock = {
+                    if (lockSettings.type != app.yougram.feature.security.data.LockType.None) {
+                        container.appLock.lockNow()
+                    } else {
+                        openSettingsPage(SettingsPage.Privacy)
+                    }
+                },
                 onMusic = { rect ->
                     musicOverlayOrigin = rect
                     musicOverlayOpen = true
@@ -1007,6 +1017,7 @@ private fun GlassTopBar(
     onAddStory: () -> Unit,
     searchOnTop: Boolean,
     onSearch: () -> Unit,
+    onLock: (() -> Unit)? = null,
     onMusic: (androidx.compose.ui.geometry.Rect) -> Unit,
     searchWithBack: Boolean = false,
     backdrop: BackdropState,
@@ -1185,7 +1196,7 @@ private fun GlassTopBar(
                         val musicTrack by MusicPlayer.current.collectAsState()
                         val musicPlaying by MusicPlayer.playing.collectAsState()
                         val showMusic = musicTrack != null
-                        if (showMusic || searchWithBack || (onBack == null && (searchOnTop || canReadAll))) Spacer(Modifier.weight(1f))
+                        if (showMusic || searchWithBack || onLock != null || (onBack == null && (searchOnTop || canReadAll))) Spacer(Modifier.weight(1f))
                         if (showMusic) {
                             var musicBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
                             ExpressiveIconButton(
@@ -1207,6 +1218,11 @@ private fun GlassTopBar(
                         if (searchWithBack || (searchOnTop && onBack == null)) {
                             ExpressiveIconButton(onClick = onSearch) {
                                 Icon(Icons.Filled.Search, contentDescription = tr("Поиск"))
+                            }
+                        }
+                        if (onLock != null) {
+                            ExpressiveIconButton(onClick = onLock) {
+                                Icon(Icons.Filled.Lock, contentDescription = tr("Заблокировать"))
                             }
                         }
                     }

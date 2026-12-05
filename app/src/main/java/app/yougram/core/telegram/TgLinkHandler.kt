@@ -15,6 +15,14 @@ sealed interface TgLinkResult {
         val shortName: String?,
         val startParameter: String,
     ) : TgLinkResult
+    /** Запрос данных Паспорта от бота или сервиса (tg://passport, telegrampassport://). */
+    data class PassportRequest(
+        val botUserId: Long,
+        val scope: String,
+        val publicKey: String,
+        val nonce: String,
+        val callbackUrl: String,
+    ) : TgLinkResult
     data object Failed : TgLinkResult
 }
 
@@ -23,7 +31,8 @@ class TgLinkHandler(private val tdl: TdlClient) {
     // t.me, telegram.me и telegram.dog: обычные ссылки на чаты, сообщения и приглашения.
     private val tme = Regex("""^(?:https?://)?(?:t\.me|telegram\.me|telegram\.dog)/.+""", RegexOption.IGNORE_CASE)
 
-    fun isTgLink(url: String) = tme.matches(url) || url.startsWith("tg:", ignoreCase = true)
+    fun isTgLink(url: String) =
+        tme.matches(url) || url.startsWith("tg:", ignoreCase = true) || url.startsWith("telegrampassport:", ignoreCase = true)
 
     suspend fun resolve(url: String): TgLinkResult =
         if (isTgLink(url)) tdl.resolveInternalLink(url) else TgLinkResult.OpenUrl(url)

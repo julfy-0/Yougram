@@ -14,6 +14,9 @@ import org.webrtc.Camera2Enumerator;
 import org.webrtc.CapturerObserver;
 import org.webrtc.ContextUtils;
 import org.webrtc.EglBase;
+import org.webrtc.ScreenCapturerAndroid;
+import android.content.Intent;
+import android.util.DisplayMetrics;
 import org.webrtc.SurfaceTextureHelper;
 import org.webrtc.VideoCapturer;
 
@@ -61,6 +64,25 @@ public class VideoCapturerDevice {
 
     public static MediaProjection getMediaProjection() { return null; }
 
+    /** Результат запроса разрешения на захват экрана и обратный вызов, если система или пользователь остановили захват. */
+    private static volatile Intent screenData;
+    private static volatile Runnable screenStopListener;
+
+    public static void setScreenSession(Intent data, Runnable onStopped) {
+        screenData = data;
+        screenStopListener = onStopped;
+    }
+
+    public static void clearScreenSession() {
+        screenData = null;
+        screenStopListener = null;
+    }
+
+    /** Останавливает захват экрана (блокирует поток, не вызывать с главного). */
+    public static void releaseScreenCapturers() {
+        for (VideoCapturerDevice d : LIVE) if (d.screencast) d.releaseCameraBlocking();
+    }
+
     public static synchronized EglBase.Context getSharedEGLContext() {
         if (eglBase == null) {
             eglBase = EglBase.create(null, EglBase.CONFIG_PLAIN);
@@ -70,7 +92,7 @@ public class VideoCapturerDevice {
 
     /** Останавливает и освобождает все камеры. Блокирует вызывающий поток, не вызывать с главного. */
     public static void releaseAllCameras() {
-        for (VideoCapturerDevice d : LIVE) d.releaseCameraBlocking();
+        for (VideoCapturerDevice d : LIVE) if (!d.screencast) d.releaseCameraBlocking();
     }
 
     // ---- вызываются из C++ по именам ----
@@ -78,19 +100,20 @@ public class VideoCapturerDevice {
     private void init(long ptr, String name) {
         Handler h;
         synchronized (lock) {
-            if (destroyed || screencast) return;
+            if (destroyed) return;
             nativePtr = ptr;
             deviceName = name == null ? "front" : name;
             retries = 0;
             h = ensureThread();
         }
-        h.post(() -> setup(ptr));
+        if (screencast) h.post(() -> setupScreen(ptr));
+        else h.post(() -> setup(ptr));
     }
 
     private void onStateChanged(long ptr, int state) {
         Handler h;
         synchronized (lock) {
-            if (destroyed || screencast) return;
+            if (destroyed) return;
             wantActive = state == STATE_ACTIVE;
             h = handler;
         }
@@ -200,6 +223,60 @@ public class VideoCapturerDevice {
         }
     }
 
+    /** Захват экрана: нужен результат системного запроса ([setScreenSession]) и служба типа mediaProjection. */
+    private void setupScreen(long ptr) {
+        synchronized (lock) {
+            if (destroyed || nativePtr != ptr) return;
+        }
+        disposeCapturer();
+        Context ctx = appContext();
+        Intent data = screenData;
+        if (ctx == null || data == null) {
+            Log.w(TAG, "нет данных разрешения на захват экрана");
+            return;
+        }
+        try {
+            VideoCapturer capturer = new ScreenCapturerAndroid(data, new MediaProjection.Callback() {
+                @Override public void onStop() {
+                    Runnable r = screenStopListener;
+                    if (r != null) r.run();
+                }
+            });
+            SurfaceTextureHelper helper = SurfaceTextureHelper.create("ScreenCapturerThread", getSharedEGLContext());
+            CapturerObserver observer;
+            synchronized (lock) {
+                if (destroyed || nativePtr != ptr) {
+                    helper.dispose();
+                    capturer.dispose();
+                    return;
+                }
+                observer = nativeGetJavaVideoCapturerObserver(ptr);
+            }
+            capturer.initialize(helper, ctx, observer);
+            videoCapturer = capturer;
+            surfaceTextureHelper = helper;
+            capturing = false;
+            applyState();
+        } catch (Throwable e) {
+            Log.e(TAG, "setupScreen failed", e);
+            disposeCapturer();
+            Runnable r = screenStopListener;
+            if (r != null) r.run();
+        }
+    }
+
+    /** Размер кадра: экран с большей стороной не более 1280, стороны чётные. */
+    private int[] screenSize() {
+        Context ctx = appContext();
+        if (ctx == null) return new int[]{CAPTURE_WIDTH, CAPTURE_HEIGHT};
+        DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+        float k = 1280f / Math.max(dm.widthPixels, dm.heightPixels);
+        if (k > 1f) k = 1f;
+        int w = Math.max(2, Math.round(dm.widthPixels * k) & ~1);
+        int h = Math.max(2, Math.round(dm.heightPixels * k) & ~1);
+        return new int[]{w, h};
+    }
+
     private void applyState() {
         VideoCapturer c = videoCapturer;
         if (c == null) return;
@@ -207,7 +284,12 @@ public class VideoCapturerDevice {
         synchronized (lock) { want = wantActive && !destroyed; }
         try {
             if (want && !capturing) {
-                c.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS);
+                if (screencast) {
+                    int[] sz = screenSize();
+                    c.startCapture(sz[0], sz[1], CAPTURE_FPS);
+                } else {
+                    c.startCapture(CAPTURE_WIDTH, CAPTURE_HEIGHT, CAPTURE_FPS);
+                }
                 capturing = true;
             } else if (!want && capturing) {
                 c.stopCapture();

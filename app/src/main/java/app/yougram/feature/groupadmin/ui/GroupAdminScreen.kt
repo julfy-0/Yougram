@@ -15,6 +15,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +81,8 @@ import app.yougram.feature.groupadmin.data.AdminEventKind
 import app.yougram.feature.groupadmin.data.AdminLogEntry
 import app.yougram.feature.groupadmin.data.BoostInfo
 import app.yougram.feature.groupadmin.data.ChatStatsResult
+import app.yougram.feature.groupadmin.data.DiscussionChatItem
+import app.yougram.feature.groupadmin.data.DiscussionInfo
 import app.yougram.feature.groupadmin.data.GroupAdminRepository
 import app.yougram.feature.groupadmin.data.InviteLinkItem
 import app.yougram.feature.groupadmin.data.JoinRequestItem
@@ -96,7 +99,7 @@ import java.util.Date
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit) {
+fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit, chats: app.yougram.feature.chat.data.ChatRepository? = null) {
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     var showCreate by remember { mutableStateOf(false) }
@@ -166,7 +169,16 @@ fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit) {
                     onRevoke = viewModel::revokeLink,
                     onDelete = viewModel::deleteRevokedLink,
                 )
-                AdminTab.STATS -> StatsTab(state.statsLoaded, state.stats, state.statsError)
+                AdminTab.STATS -> StatsTab(state.statsLoaded, state.stats, state.statsError, state.graphs, viewModel::zoomGraph, viewModel.chatId)
+                AdminTab.BOOSTS -> BoostsTab(state.boostsLoaded, state.boosts, state.boostsError, state.boostBusy, viewModel::boostChat, viewModel::launchGiveaway)
+                AdminTab.LOOK -> ChannelLookTab(
+                    look = state.look,
+                    error = state.lookError,
+                    busy = state.lookBusy,
+                    colors = viewModel.appearanceColors,
+                    chats = chats,
+                    onApply = viewModel::applyLook,
+                )
                 AdminTab.SETTINGS -> SlowModeTab(
                     loaded = state.slowModeLoaded,
                     current = state.slowMode,
@@ -175,10 +187,22 @@ fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit) {
                     autoDeleteSteps = viewModel.autoDeleteSteps,
                     onSelect = viewModel::setSlowMode,
                     onAutoDelete = viewModel::setAutoDelete,
+                    discussion = state.discussion,
+                    discussionBusy = state.discussionBusy,
+                    onPickDiscussion = viewModel::loadDiscussionOptions,
+                    onUnlinkDiscussion = viewModel::unlinkDiscussion,
                 )
             }
             }
         }
+    }
+
+    state.discussionOptions?.let { options ->
+        DiscussionPickerDialog(
+            options = options,
+            onDismiss = viewModel::clearDiscussionOptions,
+            onPick = { viewModel.linkDiscussion(it.chatId) },
+        )
     }
 
     if (showCreate) {
@@ -484,13 +508,18 @@ private fun formatNumber(v: Double): String =
     if (v == v.toLong().toDouble()) "%,d".format(v.toLong()) else "%.1f".format(v)
 
 @Composable
-private fun StatsTab(loaded: Boolean, stats: ChatStatsResult?, error: String?) {
+private fun StatsTab(loaded: Boolean, stats: ChatStatsResult?, error: String?, graphs: List<app.yougram.feature.groupadmin.data.StatGraph> = emptyList(),
+    onZoom: (suspend (app.yougram.feature.groupadmin.data.StatGraph, Long) -> app.yougram.feature.groupadmin.data.StatGraph?)? = null,
+    chatId: Long = 0L,
+) {
+    val top = if (chatId != 0L) rememberTopContent(chatId) else null
     when {
         !loaded -> Centered { LoadingIndicator(contained = true) }
         stats == null -> EmptyState(Icons.Filled.Settings, error ?: "Статистика недоступна")
         else -> LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp), modifier = androidx.compose.ui.Modifier.motionBlurVertical()) {
             val boost = stats.boost
-            val cards = stats.items.size + if (boost != null) 1 else 0
+            val cards = stats.items.size + (if (boost != null) 1 else 0) + graphs.size +
+                (if (top?.messages?.isNotEmpty() == true) 1 else 0) + (if (top?.stories?.isNotEmpty() == true) 1 else 0)
             var index = 0
             if (boost != null) {
                 val i = index++
@@ -526,6 +555,18 @@ private fun StatsTab(loaded: Boolean, stats: ChatStatsResult?, error: String?) {
                     }
                 }
             }
+            graphs.forEach { g ->
+                val i = index++
+                item(key = "graph-" + g.title) { SegmentTile(i, cards) { StatGraphView(g, onZoom) } }
+            }
+            if (top != null && top.messages.isNotEmpty()) {
+                val i = index++
+                item(key = "top-messages") { SegmentTile(i, cards) { TopContentCard("Лучшие публикации", top.messages) } }
+            }
+            if (top != null && top.stories.isNotEmpty()) {
+                val i = index++
+                item(key = "top-stories") { SegmentTile(i, cards) { TopContentCard("Лучшие истории", top.stories) } }
+            }
         }
     }
 }
@@ -554,6 +595,111 @@ private fun BoostCard(boost: BoostInfo) {
     }
 }
 
+@Composable
+private fun BoostsTab(
+    loaded: Boolean,
+    details: app.yougram.feature.groupadmin.data.BoostDetails?,
+    error: String?,
+    busy: Boolean,
+    onBoost: () -> Unit,
+    onLaunch: (app.yougram.feature.groupadmin.data.PrepaidGiveawayItem, Int, Boolean, Boolean, String) -> Unit,
+) {
+    var launching by remember { mutableStateOf<app.yougram.feature.groupadmin.data.PrepaidGiveawayItem?>(null) }
+    launching?.let { g ->
+        LaunchGiveawayDialog(
+            item = g,
+            onDismiss = { launching = null },
+            onConfirm = { date, onlyNew, publicWinners, prize ->
+                launching = null
+                onLaunch(g, date, onlyNew, publicWinners, prize)
+            },
+        )
+    }
+    when {
+        !loaded -> Centered { LoadingIndicator(contained = true) }
+        details == null -> EmptyState(Icons.Filled.Settings, error ?: "Бусты недоступны")
+        else -> LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp), modifier = androidx.compose.ui.Modifier.motionBlurVertical()) {
+            val extra = listOf(
+                tr("Подписчики с Premium: {0} ({1}%)", details.premiumMembers, "%.1f".format(details.premiumPercent)),
+                tr("Бустов от подарочных кодов и розыгрышей: {0}", details.giftBoosts),
+            )
+            item(key = "summary") {
+                SegmentTile(0, 2) {
+                    Column {
+                        BoostCard(details.info)
+                        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            extra.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
+                    }
+                }
+            }
+            item(key = "boost-action") {
+                SegmentTile(1, 2) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        androidx.compose.material3.FilledTonalButton(onClick = onBoost, enabled = !busy && !details.boostedByMe) {
+                            Text(if (details.boostedByMe) "Вы уже усилили этот чат" else "Усилить этот чат")
+                        }
+                        Text(
+                            "Буст берётся из ваших слотов Telegram Premium.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            if (details.prepaid.isNotEmpty()) {
+                item(key = "prepaid-h") { Text("Предоплаченные розыгрыши", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
+                itemsIndexed(details.prepaid, key = { _, g -> "pg${g.id}" }) { index, g ->
+                    SegmentTile(index, details.prepaid.size) {
+                        Column(Modifier.fillMaxWidth().clickable(enabled = !busy) { launching = g }.padding(16.dp)) {
+                            Text(tr("Победителей: {0}", g.winners), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (g.stars > 0) tr("Приз: {0} ⭐ на всех", g.stars) else tr("Приз: Premium на {0} мес.", g.premiumMonths),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                tr("Бустов: {0} · оплачено {1}", g.boosts, formatDate(g.paymentDate)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                tr("Нажмите, чтобы запустить"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+            if (details.boosters.isNotEmpty()) {
+                item(key = "boosters-h") { Text(tr("Бустеры: {0}", details.totalBoosters), Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall) }
+                itemsIndexed(details.boosters, key = { _, b -> "b${b.id}" }) { index, b ->
+                    SegmentTile(index, details.boosters.size) {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Text(
+                                b.name.ifEmpty { tr("Не получено") },
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            val what = when (b.kind) {
+                                app.yougram.feature.groupadmin.data.BoosterKind.PREMIUM -> tr("Буст Premium")
+                                app.yougram.feature.groupadmin.data.BoosterKind.GIFT -> tr("Подарочный код")
+                                app.yougram.feature.groupadmin.data.BoosterKind.GIVEAWAY -> tr("Приз розыгрыша")
+                                app.yougram.feature.groupadmin.data.BoosterKind.UNCLAIMED -> tr("Приз розыгрыша не получен")
+                            }
+                            Text(
+                                tr("{0} · до {1}", what, formatDate(b.expirationDate)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 // ── Режимы чата ─────────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -565,6 +711,10 @@ private fun SlowModeTab(
     autoDeleteSteps: List<Int>,
     onSelect: (Int) -> Unit,
     onAutoDelete: (Int) -> Unit,
+    discussion: DiscussionInfo?,
+    discussionBusy: Boolean,
+    onPickDiscussion: () -> Unit,
+    onUnlinkDiscussion: () -> Unit,
 ) {
     if (!loaded) {
         Centered { LoadingIndicator(contained = true) }
@@ -572,6 +722,9 @@ private fun SlowModeTab(
     }
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val cards = buildList<@Composable () -> Unit> {
+            if (discussion != null) add {
+                DiscussionCard(discussion, discussionBusy, onPickDiscussion, onUnlinkDiscussion)
+            }
             if (current != null) add {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Медленный режим", style = MaterialTheme.typography.titleMedium)
@@ -609,4 +762,148 @@ private fun SlowModeTab(
             cards.forEachIndexed { i, card -> SegmentTile(i, cards.size) { card() } }
         }
     }
+}
+
+
+// ── Группа обсуждения ───────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun DiscussionCard(
+    info: DiscussionInfo,
+    busy: Boolean,
+    onPick: () -> Unit,
+    onUnlink: () -> Unit,
+) {
+    val linked = info.linked
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            if (info.isChannel) "Группа обсуждения" else "Связанный канал",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            when {
+                linked != null && info.isChannel ->
+                    "Комментарии к постам канала идут в группу «${linked.title}»."
+                linked != null ->
+                    "Эта группа служит обсуждением канала «${linked.title}»."
+                info.isChannel ->
+                    "Привяжите группу, чтобы под постами канала появились комментарии."
+                else -> "Эта группа не привязана к каналу."
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (busy) {
+            LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (info.isChannel) {
+                    Button(onClick = onPick) { Text(if (linked == null) "Выбрать группу" else "Сменить группу") }
+                }
+                if (linked != null) {
+                    TextButton(onClick = onUnlink) { Text("Отвязать") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscussionPickerDialog(
+    options: List<DiscussionChatItem>,
+    onDismiss: () -> Unit,
+    onPick: (DiscussionChatItem) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Filled.Group, null) },
+        title = { Text("Группа обсуждения") },
+        text = {
+            if (options.isEmpty()) {
+                Text("Нет подходящих групп. Нужна группа, где вы администратор с правом менять информацию.")
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    itemsIndexed(options, key = { _, o -> o.chatId }) { i, option ->
+                        Surface(
+                            onClick = { onPick(option) },
+                            shape = segmentShape(i, options.size),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                option.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
+}
+
+/** Запуск предоплаченного розыгрыша: дата выбора победителей, только новые подписчики, публичный список, описание приза. */
+@Composable
+private fun LaunchGiveawayDialog(
+    item: app.yougram.feature.groupadmin.data.PrepaidGiveawayItem,
+    onDismiss: () -> Unit,
+    onConfirm: (selectionDate: Int, onlyNewMembers: Boolean, publicWinners: Boolean, prize: String) -> Unit,
+) {
+    var date by remember { mutableStateOf(0) }
+    var picking by remember { mutableStateOf(false) }
+    var onlyNew by remember { mutableStateOf(false) }
+    var publicWinners by remember { mutableStateOf(true) }
+    var prize by remember { mutableStateOf("") }
+    if (picking) {
+        app.yougram.feature.chat.ui.ScheduleSendDialog(
+            canWhenOnline = false,
+            onDismiss = { picking = false },
+            onConfirm = { s ->
+                picking = false
+                if (s is app.yougram.feature.chat.data.SendSchedule.At) date = s.epochSeconds
+            },
+        )
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Запустить розыгрыш") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    tr("Победителей: {0} · бустов: {1}", item.winners, item.boosts) +
+                        if (item.stars > 0) " · " + tr("{0} ⭐", item.stars) else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.TextButton(onClick = { picking = true }) {
+                    Text(if (date == 0) "Выбрать дату и время" else tr("Победители: {0}", formatDate(date)))
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Только новые подписчики", Modifier.weight(1f))
+                    Switch(checked = onlyNew, onCheckedChange = { onlyNew = it })
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Показать победителей всем", Modifier.weight(1f))
+                    Switch(checked = publicWinners, onCheckedChange = { publicWinners = it })
+                }
+                OutlinedTextField(
+                    value = prize, onValueChange = { prize = it.take(128) },
+                    label = { Text("Дополнительный приз (необязательно)") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(enabled = date != 0, onClick = { onConfirm(date, onlyNew, publicWinners, prize.trim()) }) {
+                Text("Запустить")
+            }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Отмена") } },
+    )
 }

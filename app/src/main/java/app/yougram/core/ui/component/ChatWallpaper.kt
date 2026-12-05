@@ -55,7 +55,8 @@ fun ChatWallpaper(version: Long, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val store = remember { WallpaperStore.get(context) }
     val config by store.config.collectAsState()
-    if (config.kind != WallpaperKind.None) {
+    val legacyFirst = config.kind == WallpaperKind.None || (config.kind == WallpaperKind.Topo && !config.chosen)
+    if (!(legacyFirst && version != 0L) && config.kind != WallpaperKind.None) {
         WallpaperBackground(config, modifier)
     } else if (version != 0L) {
         val bitmap by produceState<ImageBitmap?>(null, version) {

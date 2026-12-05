@@ -88,6 +88,14 @@ fun LocationMessage(
                 color = muted,
                 modifier = Modifier.padding(horizontal = 6.dp),
             )
+            if (active && item.proximityRadius > 0) {
+                Text(
+                    "Оповещение о приближении: " + if (item.proximityRadius >= 1000) "${item.proximityRadius / 1000} км" else "${item.proximityRadius} м",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = muted,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
+            }
             if (active && mine) {
                 TextButton(onClick = onStopLive) { Text("Остановить трансляцию") }
             }

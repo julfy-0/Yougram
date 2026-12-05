@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.material.icons.filled.Star
@@ -98,6 +101,27 @@ fun TelegramHubScreen(
                         icon = Icons.Filled.Storefront,
                         polygon = MaterialShapes.Clover4Leaf,
                         onClick = { onNavigate(SettingsPage.Business) },
+                    ),
+                    HubTile(
+                        title = "Эмодзи-статус",
+                        subtitle = "Значок рядом с именем (Premium)",
+                        icon = Icons.Filled.EmojiEmotions,
+                        polygon = MaterialShapes.Cookie6Sided,
+                        onClick = { onNavigate(SettingsPage.EmojiStatus) },
+                    ),
+                    HubTile(
+                        title = "Цвета профиля и имени",
+                        subtitle = "Цвет имени и фон профиля (Premium)",
+                        icon = Icons.Filled.Palette,
+                        polygon = MaterialShapes.Sunny,
+                        onClick = { onNavigate(SettingsPage.AccentColors) },
+                    ),
+                    HubTile(
+                        title = "Паспорт",
+                        subtitle = "Личные данные и документы",
+                        icon = Icons.Filled.Badge,
+                        polygon = MaterialShapes.Clover4Leaf,
+                        onClick = { onNavigate(SettingsPage.Passport) },
                     ),
                     HubTile(
                         title = "Отправить подарок",

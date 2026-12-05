@@ -159,16 +159,22 @@ fun WallpaperContent() {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             })
         }
-        if (config.kind != WallpaperKind.None) {
-            SettingGroup {
-                item {
-                    SettingRow(
-                        title = "Убрать обои",
-                        subtitle = "Вернуть обычный фон чата",
-                        icon = Icons.Filled.DeleteOutline,
-                        onClick = { store.update { it.copy(kind = WallpaperKind.None) } },
-                    )
-                }
+        SettingGroup {
+            if (config.kind != WallpaperKind.Topo) item {
+                SettingRow(
+                    title = "Обои по умолчанию",
+                    subtitle = "Топографические линии в цветах акцента",
+                    icon = Icons.Filled.Image,
+                    onClick = { store.update { it.copy(kind = WallpaperKind.Topo) } },
+                )
+            }
+            if (config.kind != WallpaperKind.None) item {
+                SettingRow(
+                    title = "Убрать обои",
+                    subtitle = "Вернуть обычный фон чата",
+                    icon = Icons.Filled.DeleteOutline,
+                    onClick = { store.update { it.copy(kind = WallpaperKind.None) } },
+                )
             }
         }
     }

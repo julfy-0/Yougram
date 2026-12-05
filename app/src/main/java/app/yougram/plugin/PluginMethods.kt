@@ -62,6 +62,10 @@ object PluginMethods {
         "hide_ui" to PluginPermission.UI,
         "show_ui" to PluginPermission.UI,
         "render_image" to PluginPermission.UI,
+        // ---- API 2.5: весь TDLib; разрешение проверяется по классу метода (read/send/write) ----
+        "td_call" to null,
+        "td_methods" to null,
+        "td_describe" to null,
     )
 
     /** Методы, меняющие что-то в Telegram: на них действует лимит частоты, чтобы плагин не устроил флуд. */

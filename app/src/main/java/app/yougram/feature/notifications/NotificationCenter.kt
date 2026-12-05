@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -13,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import app.yougram.MainActivity
+import app.yougram.R
 import app.yougram.core.di.AppContainer
 import app.yougram.core.settings.NotificationPrefs
 import app.yougram.core.settings.SettingsRepository
@@ -81,7 +84,8 @@ class NotificationCenter(
                         added = it.notifications.orEmpty().filterNotNull(),
                     )
                 }
-                mutex.withLock { onActive(list) }
+                runCatching { mutex.withLock { onActive(list) } }
+                    .onFailure { android.util.Log.w("NotificationCenter", "onActive failed", it) }
             }
         }
         scope.launch {
@@ -90,7 +94,9 @@ class NotificationCenter(
                 if (type is NotificationGroupTypeCalls || type is NotificationGroupTypeSecretChat) return@collect
                 val added = update.addedNotifications.orEmpty().filterNotNull()
                 val removed = update.removedNotificationIds.toSet()
-                mutex.withLock { apply(update.notificationGroupId, update.chatId, added, removed, alert = true) }
+                runCatching {
+                    mutex.withLock { apply(update.notificationGroupId, update.chatId, added, removed, alert = true) }
+                }.onFailure { android.util.Log.w("NotificationCenter", "apply failed", it) }
             }
         }
     }
@@ -100,12 +106,29 @@ class NotificationCenter(
     }
 
     private fun createChannels() {
-        fun channel(id: String, name: String, importance: Int) =
-            nm.createNotificationChannel(NotificationChannel(id, name, importance))
-        channel(CH_PRIVATE, tr("Личные сообщения"), NotificationManager.IMPORTANCE_HIGH)
-        channel(CH_GROUPS, tr("Группы"), NotificationManager.IMPORTANCE_HIGH)
-        channel(CH_CHANNELS, tr("Каналы"), NotificationManager.IMPORTANCE_HIGH)
-        channel(CH_SILENT, tr("Без звука"), NotificationManager.IMPORTANCE_LOW)
+        // Настройки канала (звук, вибрация) после создания изменить нельзя, поэтому каналы со своим звуком
+        // получили новые id (_v2), а старые удаляем.
+        listOf(OLD_CH_PRIVATE, OLD_CH_GROUPS, OLD_CH_CHANNELS).forEach { nm.deleteNotificationChannel(it) }
+        val soundUri = Uri.parse("android.resource://${context.packageName}/${R.raw.eureka}")
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        fun loud(id: String, name: String) {
+            val ch = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(soundUri, attrs)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 120, 80, 120)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+            }
+            nm.createNotificationChannel(ch)
+        }
+        loud(CH_PRIVATE, tr("Личные сообщения"))
+        loud(CH_GROUPS, tr("Группы"))
+        loud(CH_CHANNELS, tr("Каналы"))
+        nm.createNotificationChannel(
+            NotificationChannel(CH_SILENT, tr("Без звука"), NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) },
+        )
     }
 
     private fun channelFor(kind: ChatKind) = when (kind) {
@@ -155,7 +178,8 @@ class NotificationCenter(
             val m = type.message
             if (m.content is MessagePinMessage && !prefs.pinnedMessages) continue
             if (g.entries.any { it.id == n.id }) continue
-            val (name, text) = chats.describeForNotification(m)
+            val (name, text) = runCatching { chats.describeForNotification(m) }
+                .getOrDefault("" to tr("Новое сообщение"))
             val shown = if (prefs.preview && type.showPreview) text else tr("Новое сообщение")
             g.entries += Entry(n.id, m.id, name, shown, n.date * 1000L)
             fresh = true
@@ -241,6 +265,7 @@ class NotificationCenter(
             .setContentText(tail.last().text)
             .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(if (alertNow) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .setGroup(GROUP_KEY)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(!alertNow)
@@ -335,9 +360,12 @@ class NotificationCenter(
         const val ACTION_READ = "app.yougram.notification.READ"
         const val ACTION_DISMISS = "app.yougram.notification.DISMISS"
 
-        private const val CH_PRIVATE = "msg_private"
-        private const val CH_GROUPS = "msg_groups"
-        private const val CH_CHANNELS = "msg_channels"
+        private const val CH_PRIVATE = "msg_private_v2"
+        private const val CH_GROUPS = "msg_groups_v2"
+        private const val CH_CHANNELS = "msg_channels_v2"
+        private const val OLD_CH_PRIVATE = "msg_private"
+        private const val OLD_CH_GROUPS = "msg_groups"
+        private const val OLD_CH_CHANNELS = "msg_channels"
         private const val CH_SILENT = "msg_silent"
         private const val GROUP_KEY = "app.yougram.messages"
         private const val SUMMARY_ID = 4200

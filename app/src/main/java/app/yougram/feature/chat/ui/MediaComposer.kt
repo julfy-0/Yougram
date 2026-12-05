@@ -10,7 +10,9 @@ import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,12 +31,31 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Brush
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Slider
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +98,11 @@ enum class PendingKind { PHOTO, VIDEO, GIF }
 /** Выбранный, но ещё не отправленный файл. */
 data class PendingMedia(val path: String, val kind: PendingKind)
 
+private val StickerEmoji = listOf(
+    "😀", "😂", "🥰", "😎", "🤔", "😭", "😡", "🥳", "😱", "🙏", "👍", "👎", "👏", "🔥", "❤️", "💔",
+    "✨", "⭐", "🎉", "🎁", "💯", "✅", "❌", "❓", "❗", "👀", "💀", "🤝", "🌈", "☀️", "🌙", "🍕",
+)
+
 private const val MaxCaption = 1024
 private const val ExportMaxSide = 4096
 private const val PreviewMaxSide = 2048
@@ -90,20 +117,101 @@ private enum class Handle { NONE, MOVE, TL, TR, BL, BR }
  * Экран перед отправкой: превью, подпись, для фото ещё поворот и обрезка.
  * Для видео и GIF — превью и подпись (без редактирования).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaComposerDialog(
     pending: PendingMedia,
     onDismiss: () -> Unit,
     onSend: (path: String, caption: String) -> Unit,
+    /** Не null — долгое нажатие на «Отправить» открывает выбор эффекта (личные чаты). */
+    effectPicker: EffectPicker? = null,
+    onSendWithEffect: (path: String, caption: String, effectId: Long) -> Unit = { path, caption, _ -> onSend(path, caption) },
 ) {
+    var effectDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var caption by remember { mutableStateOf("") }
     var turns by remember { mutableIntStateOf(0) } // поворот по часовой, в четвертях
     var crop by remember { mutableStateOf(FullCrop) }
-    var cropMode by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(EditMode.NONE) }
+    val cropMode = mode == EditMode.CROP
+    var mirror by remember { mutableStateOf(false) }
+    var adjust by remember { mutableStateOf(Adjust()) }
+    var strokes by remember { mutableStateOf<List<BrushStroke>>(emptyList()) }
+    var texts by remember { mutableStateOf<List<OverlayText>>(emptyList()) }
+    var brushColor by remember { mutableStateOf(Color.White) }
+    var brushWidth by remember { mutableStateOf(0.012f) }
+    var newTextAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var stickerSize by remember { mutableStateOf(0.15f) }
+    var textSize by remember { mutableStateOf(0.06f) }
+    var textFont by remember { mutableStateOf(TextFont.SANS) }
+    var curves by remember { mutableStateOf(Curves()) }
+    var curveChannel by remember { mutableStateOf(CurveChannel.RGB) }
+    val context = LocalContext.current
+    val hasOverlays = strokes.isNotEmpty() || texts.isNotEmpty()
+    val photoEdited = turns != 0 || mirror || crop != FullCrop || !adjust.isIdentity || !curves.isIdentity || hasOverlays
+
+    // Видео: обрезка по времени и отключение звука.
+    var videoDuration by remember { mutableStateOf(0L) }
+    var trim by remember { mutableStateOf(0f..1f) }
+    var mute by remember { mutableStateOf(false) }
+    var videoCropRect by remember { mutableStateOf<Rect?>(null) } // null — весь кадр
+    var videoLock by remember { mutableStateOf<Float?>(null) } // null — свободная рамка
+    var videoPreviewAt by remember { mutableStateOf(0f) } // положение превью в долях длительности
+    var videoQuality by remember { mutableStateOf(VideoQuality.ORIGINAL) }
+    var videoSize by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    // GIF: те же обрезка и рамка, что у видео, плюс скорость, «наоборот» и размер.
+    val isGif = pending.kind == PendingKind.GIF
+    val isClip = pending.kind == PendingKind.VIDEO || isGif
+    var gifSpeed by remember { mutableStateOf(GifSpeed.NORMAL) }
+    var gifReverse by remember { mutableStateOf(false) }
+    var gifSize by remember { mutableStateOf<GifSize?>(null) } // null — исходный
+    LaunchedEffect(pending.path) {
+        if (pending.kind == PendingKind.VIDEO) {
+            videoDuration = videoDurationMs(pending.path)
+            videoSize = videoDisplaySize(pending.path)
+        } else if (isGif) {
+            // Статичный GIF (одна картинка) не редактируется: ползунок не покажется.
+            gifInfo(pending.path)?.let { videoDuration = it.durationMs; videoSize = it.width to it.height }
+        }
+    }
+    val videoCrop = videoCropRect?.takeIf { it != FullCrop }
+    val videoEdited = (pending.kind == PendingKind.VIDEO &&
+        (trim != 0f..1f || mute || videoCrop != null || videoQuality != VideoQuality.ORIGINAL)) ||
+        (isGif && videoDuration > 0L &&
+            (trim != 0f..1f || videoCrop != null || gifSpeed != GifSpeed.NORMAL || gifReverse || gifSize != null))
     var ratioLock by remember { mutableStateOf<Float?>(null) }
     var busy by remember { mutableStateOf(false) }
     val editable = pending.kind == PendingKind.PHOTO
+
+    // Экспорт правок и отправка; effectId 0 — без эффекта.
+    val sendNow: (Long) -> Unit = { effectId ->
+        busy = true
+        scope.launch {
+            val out = when {
+                editable -> withContext(Dispatchers.IO) { exportEdited(pending.path, turns, mirror, crop, adjust, strokes, texts, curves) }
+                videoEdited && isGif -> exportGif(
+                    pending.path,
+                    (trim.start * videoDuration).toLong(), (trim.endInclusive * videoDuration).toLong(),
+                    videoCrop, gifSpeed.k, gifReverse, gifSize?.side ?: 4096,
+                ) ?: pending.path
+                videoEdited -> exportVideo(
+                    context, pending.path,
+                    (trim.start * videoDuration).toLong(), (trim.endInclusive * videoDuration).toLong(), mute,
+                    crop = videoCrop, size = videoSize, quality = videoQuality,
+                ) ?: pending.path
+                else -> pending.path
+            }
+            if (effectId != 0L) onSendWithEffect(out, caption.trim(), effectId) else onSend(out, caption.trim())
+        }
+    }
+    if (effectDialog && effectPicker != null) {
+        MessageEffectDialog(
+            loadEffects = effectPicker.load,
+            loadPremium = effectPicker.premium,
+            onDismiss = { effectDialog = false },
+            onPick = { id -> effectDialog = false; sendNow(id) },
+        )
+    }
 
     // Исходник (с учётом EXIF) для превью; полноразмерный декодируется только при экспорте.
     val source by produceState<Bitmap?>(null, pending.path) {
@@ -123,7 +231,23 @@ fun MediaComposerDialog(
             }
         }
     }
-    val shown = remember(source, turns) { source?.rotated(turns) }
+    // Превью видео: кадр в выбранном месте (последняя сдвинутая граница обрезки); пока грузится — прежний кадр.
+    val videoFrame by produceState<Bitmap?>(null, pending.path, videoPreviewAt, videoDuration) {
+        if (isClip && videoDuration > 0L) {
+            kotlinx.coroutines.delay(150) // не дёргать декодер на каждый пиксель движения ползунка
+            val t = (videoPreviewAt * videoDuration).toLong()
+            value = (if (isGif) gifFrameAt(pending.path, t) else videoFrameAt(pending.path, t)) ?: value
+        }
+    }
+    val shownBase = remember(source, videoFrame, turns, mirror) { (videoFrame ?: source)?.rotated(turns)?.mirrored(mirror) }
+    // Кривые в превью считаются на уменьшенной копии (до 1024 px), в экспорте — на полноразмерной.
+    val curvedPreview by produceState<Bitmap?>(null, shownBase, curves) {
+        value = if (curves.isIdentity) null else shownBase?.let { b -> withContext(Dispatchers.Default) { curves.applyTo(b.fitSide(1024)) } }
+    }
+    val shown = if (curves.isIdentity) shownBase else (curvedPreview ?: shownBase)
+    // Размытая копия для мазков-размытия: считается один раз на картинку.
+    val blurredCopy = remember(shown, editable) { if (editable) shown?.let { makeBlurred(it) } else null }
+    val androidFilter = remember(adjust) { if (adjust.isIdentity) null else android.graphics.ColorMatrixColorFilter(adjust.matrix()) }
 
     Dialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -137,21 +261,50 @@ fun MediaComposerDialog(
                 IconButton(onClick = onDismiss, enabled = !busy) {
                     Icon(Icons.Filled.Close, tr("Закрыть"), tint = Color.White)
                 }
-                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 if (editable) {
-                    IconButton(onClick = { turns = (turns + 1) % 4; crop = FullCrop }, enabled = !busy) {
+                    IconButton(onClick = { turns = (turns + 1) % 4; crop = FullCrop }, enabled = !busy && !hasOverlays) {
                         Icon(Icons.Filled.RotateRight, tr("Повернуть"), tint = Color.White)
                     }
-                    IconButton(onClick = { cropMode = !cropMode }, enabled = !busy) {
-                        Icon(
-                            Icons.Filled.Crop, tr("Обрезать"),
-                            tint = if (cropMode) MaterialTheme.colorScheme.primary else Color.White,
-                        )
+                    IconButton(onClick = { mirror = !mirror }, enabled = !busy && !hasOverlays) {
+                        Icon(Icons.Filled.Flip, tr("Отразить"), tint = if (mirror) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    fun modeButton(m: EditMode) { mode = if (mode == m) EditMode.NONE else m }
+                    IconButton(onClick = { modeButton(EditMode.CROP) }, enabled = !busy) {
+                        Icon(Icons.Filled.Crop, tr("Обрезать"), tint = if (mode == EditMode.CROP) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    IconButton(onClick = { modeButton(EditMode.DRAW) }, enabled = !busy) {
+                        Icon(Icons.Filled.Brush, tr("Рисовать"), tint = if (mode == EditMode.DRAW) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    IconButton(onClick = { modeButton(EditMode.TEXT) }, enabled = !busy) {
+                        Icon(Icons.Filled.TextFields, tr("Текст"), tint = if (mode == EditMode.TEXT) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    IconButton(onClick = { modeButton(EditMode.STICKER) }, enabled = !busy) {
+                        Icon(Icons.Filled.EmojiEmotions, tr("Наклейки"), tint = if (mode == EditMode.STICKER) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    IconButton(onClick = { modeButton(EditMode.BLUR) }, enabled = !busy) {
+                        Icon(Icons.Filled.BlurOn, tr("Размытие"), tint = if (mode == EditMode.BLUR) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    IconButton(onClick = { modeButton(EditMode.ERASE) }, enabled = !busy && hasOverlays) {
+                        Icon(Icons.Filled.CleaningServices, tr("Ластик"), tint = if (mode == EditMode.ERASE) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    IconButton(onClick = { modeButton(EditMode.FILTER) }, enabled = !busy) {
+                        Icon(Icons.Filled.Tune, tr("Фильтры"), tint = if (mode == EditMode.FILTER) MaterialTheme.colorScheme.primary else Color.White)
+                    }
+                    IconButton(onClick = { modeButton(EditMode.CURVES) }, enabled = !busy) {
+                        Icon(Icons.Filled.ShowChart, tr("Кривые"), tint = if (mode == EditMode.CURVES) MaterialTheme.colorScheme.primary else Color.White)
                     }
                     IconButton(
-                        onClick = { turns = 0; crop = FullCrop; ratioLock = null },
-                        enabled = !busy && (turns != 0 || crop != FullCrop),
+                        onClick = {
+                            turns = 0; crop = FullCrop; ratioLock = null; mirror = false
+                            adjust = Adjust(); curves = Curves(); strokes = emptyList(); texts = emptyList()
+                        },
+                        enabled = !busy && photoEdited,
                     ) { Icon(Icons.Filled.Refresh, tr("Сбросить"), tint = Color.White) }
+                }
                 }
             }
 
@@ -168,7 +321,28 @@ fun MediaComposerDialog(
                             bmp.asImageBitmap(), null,
                             Modifier.fillMaxSize(),
                             contentScale = ContentScale.FillBounds,
+                            colorFilter = if (editable && !adjust.isIdentity) ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(adjust.matrix().array)) else null,
                         )
+                        if (editable) {
+                            EditOverlay(
+                                mode = mode, strokes = strokes, texts = texts,
+                                brushColor = brushColor, brushWidth = brushWidth,
+                                onStrokes = { strokes = it }, onTexts = { texts = it },
+                                onAddTextAt = { newTextAt = it },
+                                modifier = Modifier.fillMaxSize(),
+                                blurred = blurredCopy,
+                                filter = androidFilter,
+                            )
+                        }
+                        if (isClip && videoCropRect != null) {
+                            // Кадр видео: рамку можно двигать и тянуть за углы; вне рамки — затемнение.
+                            CropOverlay(
+                                crop = videoCropRect!!,
+                                aspect = bmp.width.toFloat() / bmp.height,
+                                lock = videoLock,
+                                onChange = { if (!busy) videoCropRect = it },
+                            )
+                        }
                         if (editable && cropMode) {
                             CropOverlay(
                                 crop = crop,
@@ -208,6 +382,232 @@ fun MediaComposerDialog(
                 }
             }
 
+            if (editable && mode == EditMode.DRAW) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(Color.White, Color.Black, Color(0xFFFF3B30), Color(0xFFFF9500), Color(0xFFFFCC00), Color(0xFF34C759), Color(0xFF007AFF), Color(0xFFAF52DE))
+                        .forEach { c ->
+                            Box(
+                                Modifier.size(if (c == brushColor) 32.dp else 26.dp).background(c, CircleShape).clickable { brushColor = c },
+                            )
+                        }
+                    Spacer(Modifier.weight(1f))
+                    listOf(0.006f, 0.012f, 0.024f).forEach { w ->
+                        FilterChip(selected = brushWidth == w, onClick = { brushWidth = w }, label = { Text(if (w < 0.01f) "•" else if (w < 0.02f) "●" else "⬤") })
+                    }
+                    IconButton(onClick = { val i = strokes.indexOfLast { !it.blur }; if (i >= 0) strokes = strokes.filterIndexed { j, _ -> j != i } }, enabled = strokes.any { !it.blur }) {
+                        Icon(Icons.Filled.Undo, tr("Отменить"), tint = Color.White)
+                    }
+                }
+            }
+            if (editable && mode == EditMode.TEXT) {
+                // Размер, шрифт и цвет меняют последнюю добавленную подпись и становятся настройкой для новых.
+                fun editLastText(change: (OverlayText) -> OverlayText) {
+                    val i = texts.indexOfLast { !it.sticker }
+                    if (i >= 0) texts = texts.toMutableList().also { it[i] = change(it[i]) }
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Нажмите на фото, чтобы добавить текст; перетащите, чтобы переместить", color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
+                        IconButton(onClick = { val i = texts.indexOfLast { !it.sticker }; if (i >= 0) texts = texts.filterIndexed { j, _ -> j != i } }, enabled = texts.any { !it.sticker }) {
+                            Icon(Icons.Filled.Undo, tr("Отменить"), tint = Color.White)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Размер", color = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(width = 110.dp, height = 24.dp))
+                        Slider(
+                            value = textSize, valueRange = 0.03f..0.2f,
+                            onValueChange = { v -> textSize = v; editLastText { it.copy(size = v) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextFont.entries.forEach { f ->
+                            FilterChip(selected = textFont == f, onClick = { textFont = f; editLastText { it.copy(font = f) } }, label = { Text(f.label) })
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(Color.White, Color.Black, Color(0xFFFF3B30), Color(0xFFFF9500), Color(0xFFFFCC00), Color(0xFF34C759), Color(0xFF007AFF), Color(0xFFAF52DE))
+                            .forEach { c ->
+                                Box(
+                                    Modifier.size(if (c == brushColor) 32.dp else 26.dp).background(c, CircleShape)
+                                        .clickable { brushColor = c; editLastText { it.copy(color = c) } },
+                                )
+                            }
+                    }
+                }
+            }
+            if (editable && mode == EditMode.BLUR) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Проведите пальцем по тому, что надо скрыть", color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
+                    listOf(0.006f, 0.012f, 0.024f).forEach { w ->
+                        FilterChip(selected = brushWidth == w, onClick = { brushWidth = w }, label = { Text(if (w < 0.01f) "•" else if (w < 0.02f) "●" else "⬤") })
+                    }
+                    IconButton(onClick = { val i = strokes.indexOfLast { it.blur }; if (i >= 0) strokes = strokes.filterIndexed { j, _ -> j != i } }, enabled = strokes.any { it.blur }) {
+                        Icon(Icons.Filled.Undo, tr("Отменить"), tint = Color.White)
+                    }
+                }
+            }
+            if (editable && mode == EditMode.ERASE) {
+                Text(
+                    "Ластик убирает мазок, размытие, подпись или наклейку целиком — проведите пальцем или нажмите на них",
+                    color = Color.White.copy(alpha = 0.8f), modifier = Modifier.padding(horizontal = 12.dp),
+                )
+            }
+            if (editable && mode == EditMode.STICKER) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                        StickerEmoji.forEach { e ->
+                            Text(
+                                e,
+                                fontSize = androidx.compose.ui.unit.TextUnit(30f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                modifier = Modifier.clickable {
+                                    texts = texts + OverlayText(e, Offset(0.5f, 0.5f), Color.White, stickerSize, sticker = true)
+                                }.padding(6.dp),
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Размер", color = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(width = 110.dp, height = 24.dp))
+                        Slider(
+                            value = stickerSize, valueRange = 0.06f..0.4f,
+                            onValueChange = { v ->
+                                stickerSize = v
+                                // Меняем размер последней добавленной наклейки.
+                                val i = texts.indexOfLast { it.sticker }
+                                if (i >= 0) texts = texts.toMutableList().also { it[i] = it[i].copy(size = v) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { val i = texts.indexOfLast { it.sticker }; if (i >= 0) texts = texts.filterIndexed { j, _ -> j != i } }, enabled = texts.any { it.sticker }) {
+                            Icon(Icons.Filled.Undo, tr("Отменить"), tint = Color.White)
+                        }
+                    }
+                    Text("Нажмите на эмодзи, чтобы добавить; перетащите на фото, чтобы переместить", color = Color.White.copy(alpha = 0.6f))
+                }
+            }
+            if (editable && mode == EditMode.CURVES) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    CurveEditor(
+                        ys = curves.channel(curveChannel), color = curveChannel.color,
+                        onChange = { curves = curves.with(curveChannel, it) },
+                        modifier = Modifier.size(170.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        CurveChannel.entries.forEach { c ->
+                            FilterChip(selected = curveChannel == c, onClick = { curveChannel = c }, label = { Text(c.label) })
+                        }
+                        TextButton(
+                            onClick = { curves = curves.with(curveChannel, Curves().channel(curveChannel)) },
+                            enabled = curves.channel(curveChannel) != Curves().channel(curveChannel),
+                        ) { Text("Сбросить кривую") }
+                    }
+                }
+            }
+            if (editable && mode == EditMode.FILTER) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterPreset.entries.forEach { p ->
+                            FilterChip(selected = adjust.preset == p, onClick = { adjust = adjust.copy(preset = p) }, label = { Text(p.label) })
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
+                        AdjustSlider("Экспозиция", adjust.exposure) { adjust = adjust.copy(exposure = it) }
+                        AdjustSlider("Яркость", adjust.brightness) { adjust = adjust.copy(brightness = it) }
+                        AdjustSlider("Контраст", adjust.contrast) { adjust = adjust.copy(contrast = it) }
+                        AdjustSlider("Насыщенность", adjust.saturation) { adjust = adjust.copy(saturation = it) }
+                        AdjustSlider("Температура", adjust.warmth) { adjust = adjust.copy(warmth = it) }
+                        AdjustSlider("Оттенок", adjust.tint) { adjust = adjust.copy(tint = it) }
+                        AdjustSlider("Выцветание", adjust.fade, 0f..1f) { adjust = adjust.copy(fade = it) }
+                    }
+                }
+            }
+            if (isClip && videoDuration > 0L) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    RangeSlider(value = trim, onValueChange = { v ->
+                        if (!busy && (v.endInclusive - v.start) * videoDuration >= (if (isGif) 200f else 1000f)) {
+                            // Превью — там, где сдвинули границу.
+                            videoPreviewAt = if (v.start != trim.start) v.start else (v.endInclusive - 0.01f).coerceAtLeast(v.start)
+                            trim = v
+                        }
+                    }, enabled = !busy)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${fmtMs((trim.start * videoDuration).toLong())} – ${fmtMs((trim.endInclusive * videoDuration).toLong())}",
+                            color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f),
+                        )
+                        if (!isGif) {
+                            IconButton(onClick = { mute = !mute }, enabled = !busy) {
+                                Icon(if (mute) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp, tr("Звук"), tint = if (mute) MaterialTheme.colorScheme.primary else Color.White)
+                            }
+                        }
+                    }
+                    if (videoSize != null) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = videoCropRect == null,
+                                onClick = { if (!busy) { videoCropRect = null; videoLock = null } },
+                                label = { Text("Кадр: весь") },
+                            )
+                            FilterChip(
+                                selected = videoCropRect != null && videoLock == null,
+                                onClick = { if (!busy) { videoLock = null; if (videoCropRect == null) videoCropRect = Rect(0.1f, 0.1f, 0.9f, 0.9f) } },
+                                label = { Text("Свободно") },
+                            )
+                            listOf<Pair<String, Float>>(
+                                "1:1" to 1f, "4:3" to 4f / 3, "3:4" to 3f / 4, "16:9" to 16f / 9, "9:16" to 9f / 16,
+                            ).forEach { (label, r) ->
+                                FilterChip(
+                                    selected = videoLock == r && videoCropRect != null,
+                                    onClick = {
+                                        val sz = videoSize
+                                        if (!busy && sz != null) {
+                                            videoLock = r
+                                            videoCropRect = centeredCrop(r, sz.first.toFloat() / sz.second)
+                                        }
+                                    },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        if (isGif) {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GifSpeed.entries.forEach { sp ->
+                                    FilterChip(selected = gifSpeed == sp, onClick = { if (!busy) gifSpeed = sp }, label = { Text("Скорость ${sp.label}") })
+                                }
+                                FilterChip(selected = gifReverse, onClick = { if (!busy) gifReverse = !gifReverse }, label = { Text("Наоборот") })
+                            }
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = gifSize == null, onClick = { if (!busy) gifSize = null }, label = { Text("Размер: исходный") })
+                                GifSize.entries.sortedByDescending { it.side }.forEach { gs ->
+                                    FilterChip(selected = gifSize == gs, onClick = { if (!busy) gifSize = gs }, label = { Text("до ${gs.label} px") })
+                                }
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VideoQuality.entries.forEach { q ->
+                                    FilterChip(selected = videoQuality == q, onClick = { if (!busy) videoQuality = q }, label = { Text(if (q == VideoQuality.ORIGINAL) "Качество: исходное" else q.label) })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Подпись и отправка.
             Row(
                 Modifier.fillMaxWidth().padding(8.dp),
@@ -231,19 +631,32 @@ fun MediaComposerDialog(
                     Modifier
                         .size(52.dp)
                         .background(MaterialTheme.colorScheme.primary, CircleShape)
-                        .clickable(enabled = !busy && (source != null || !editable)) {
-                            busy = true
-                            scope.launch {
-                                val out = if (editable) {
-                                    withContext(Dispatchers.IO) { exportEdited(pending.path, turns, crop) }
-                                } else pending.path
-                                onSend(out, caption.trim())
-                            }
-                        },
+                        .combinedClickable(
+                            enabled = !busy && (source != null || !editable),
+                            onLongClick = if (effectPicker != null) ({ effectDialog = true }) else null,
+                        ) { sendNow(0L) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, tr("Отправить"), tint = MaterialTheme.colorScheme.onPrimary)
                 }
+            }
+            newTextAt?.let { at ->
+                var value by remember { mutableStateOf("") }
+                AlertDialog(
+                    onDismissRequest = { newTextAt = null },
+                    title = { Text("Текст") },
+                    text = { TextField(value = value, onValueChange = { value = it.take(60) }, singleLine = true) },
+                    confirmButton = {
+                        TextButton(
+                            enabled = value.isNotBlank(),
+                            onClick = {
+                                texts = texts + OverlayText(value.trim(), at, brushColor, textSize, font = textFont)
+                                newTextAt = null
+                            },
+                        ) { Text("Добавить") }
+                    },
+                    dismissButton = { TextButton(onClick = { newTextAt = null }) { Text("Отмена") } },
+                )
             }
         }
     }
@@ -389,12 +802,28 @@ internal fun loadOriented(path: String, maxSide: Int): Bitmap? {
     return if (m.isIdentity) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
 }
 
-/** Применяет поворот и кадрирование к полноразмерной картинке. Без правок возвращает исходный путь. */
-private fun exportEdited(path: String, turns: Int, crop: Rect): String {
-    if (turns % 4 == 0 && crop == FullCrop) return path
+@Composable
+private fun AdjustSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float> = -1f..1f, onChange: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(width = 110.dp, height = 24.dp))
+        Slider(value = value, onValueChange = onChange, valueRange = range, modifier = Modifier.weight(1f))
+    }
+}
+
+private fun fmtMs(ms: Long): String {
+    val total = ms / 1000
+    return "%d:%02d".format(total / 60, total % 60)
+}
+
+/** Применяет поворот, отражение, цвет, рисунок, текст и кадрирование к полноразмерной картинке. Без правок возвращает исходный путь. */
+private fun exportEdited(
+    path: String, turns: Int, mirror: Boolean, crop: Rect,
+    adjust: Adjust, strokes: List<BrushStroke>, texts: List<OverlayText>, curves: Curves,
+): String {
+    if (turns % 4 == 0 && !mirror && crop == FullCrop && adjust.isIdentity && curves.isIdentity && strokes.isEmpty() && texts.isEmpty()) return path
     return runCatching {
         val base = loadOriented(path, ExportMaxSide) ?: return path
-        val rot = base.rotated(turns)
+        val rot = renderEdits(base.rotated(turns).mirrored(mirror), adjust, strokes, texts, curves)
         val x = (crop.left * rot.width).toInt().coerceIn(0, rot.width - 1)
         val y = (crop.top * rot.height).toInt().coerceIn(0, rot.height - 1)
         val w = (crop.width * rot.width).toInt().coerceIn(1, rot.width - x)
@@ -404,4 +833,12 @@ private fun exportEdited(path: String, turns: Int, crop: Rect): String {
         file.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 92, it) }
         file.absolutePath
     }.getOrDefault(path)
+}
+
+/** Уменьшенная копия с большей стороной не больше [max] px (для превью кривых). */
+private fun Bitmap.fitSide(max: Int): Bitmap {
+    val side = maxOf(width, height)
+    if (side <= max) return this
+    val k = max / side.toFloat()
+    return Bitmap.createScaledBitmap(this, (width * k).toInt().coerceAtLeast(1), (height * k).toInt().coerceAtLeast(1), true)
 }

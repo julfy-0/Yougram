@@ -50,6 +50,8 @@ data class ChatUiState(
     val loadingOlder: Boolean = false,
     val error: String? = null,
     val canSendMessages: Boolean = true,
+    /** Открыта тема «Избранного» с чатом-источником или скрытым автором: писать в неё нельзя, поле ввода скрыто. */
+    val savedReadOnly: Boolean = false,
     val isChannel: Boolean = false,
     val isGroup: Boolean = false,
     val isSecret: Boolean = false,
@@ -274,6 +276,23 @@ class ChatViewModel(
     private val _state = MutableStateFlow(ChatUiState())
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
+    init {
+        if (savedTopicId != 0L) {
+            // Темы приходят обновлениями и могут прийти позже открытия чата: просим их подгрузить и
+            // перепроверяем тип темы при каждом обновлении, пока она не найдётся.
+            viewModelScope.launch { runCatching { repository.requestSavedTopics() } }
+            viewModelScope.launch {
+                repository.savedTopicsVersion.collect {
+                    val topic = runCatching { repository.savedTopics() }.getOrNull()?.firstOrNull { t -> t.id == savedTopicId }
+                    if (topic != null) {
+                        val readOnly = topic.kind != app.yougram.feature.chat.data.SavedTopicKind.NOTES
+                        if (_state.value.savedReadOnly != readOnly) _state.update { it.copy(savedReadOnly = readOnly) }
+                    }
+                }
+            }
+        }
+    }
+
     private val _stickers = MutableStateFlow<List<StickerItem>>(emptyList())
     val stickers: StateFlow<List<StickerItem>> = _stickers.asStateFlow()
 
@@ -333,7 +352,7 @@ class ChatViewModel(
         }
     }
 
-    fun sendGif(gif: GifItem) = sendMedia { repository.sendAnimationById(chatId, gif) }
+    fun sendGif(gif: GifItem, effectId: Long = 0L) = sendMedia { repository.sendAnimationById(chatId, gif, effectId) }
 
     private val _senders = MutableStateFlow<Map<Long, SenderInfo>>(emptyMap())
 
@@ -730,6 +749,24 @@ class ChatViewModel(
 
     fun refreshScheduled() = action { _scheduled.value = repository.scheduledMessages(chatId) }
 
+    val groupCalls get() = repository.groupCalls
+
+    suspend fun messageEffects() = repository.messageEffects()
+
+    suspend fun giveawayDetails(messageId: Long, winnerIds: List<Long>) = repository.giveawayDetails(chatId, messageId, winnerIds)
+
+    fun sendWithEffect(text: String, effectId: Long, replyToId: Long? = null, mentions: Map<String, Long> = emptyMap(), emojis: List<CustomEmojiSpan> = emptyList()) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        action {
+            repository.sendText(chatId, trimmed, replyToId, mentions = mentions, customEmojis = emojis, effectId = effectId)
+        }
+    }
+
+    fun sendPaidReaction(messageId: Long, stars: Long) = action(tr("Реакция отправлена")) {
+        repository.sendPaidReaction(chatId, messageId, stars)
+    }
+
     fun sendScheduled(text: String, schedule: SendSchedule, replyToId: Long? = null, mentions: Map<String, Long> = emptyMap(), emojis: List<CustomEmojiSpan> = emptyList()) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
@@ -771,17 +808,25 @@ class ChatViewModel(
         }
     }
 
-    fun sendPhoto(path: String, caption: String = "") = sendMedia { repository.sendPhoto(chatId, path, caption) }
+    fun sendPhoto(path: String, caption: String = "", effectId: Long = 0L) =
+        sendMedia { repository.sendPhoto(chatId, path, caption, effectId) }
 
-    fun sendPhotoAlbum(paths: List<String>, caption: String = "") =
-        sendMedia { repository.sendPhotoAlbum(chatId, paths, caption) }
+    fun sendPhotoAlbum(paths: List<String>, caption: String = "", effectId: Long = 0L) =
+        sendMedia { repository.sendPhotoAlbum(chatId, paths, caption, effectId) }
 
-    fun sendDocument(path: String, caption: String = "") = sendMedia { repository.sendDocument(chatId, path, caption) }
+    fun sendDocument(path: String, caption: String = "", effectId: Long = 0L) =
+        sendMedia { repository.sendDocument(chatId, path, caption, effectId) }
+
+    /** Анимация эффекта сообщения (для проигрывания поверх чата); null — у эффекта нет анимации. */
+    suspend fun effectData(effectId: Long) = repository.effectData(effectId)
 
     /** Несколько файлов разом: пачками по 10 (лимит Telegram на альбом), по порядку выбора. */
-    fun sendDocuments(paths: List<String>) = sendMedia {
-        paths.chunked(10).forEach { chunk ->
-            if (chunk.size == 1) repository.sendDocument(chatId, chunk[0]) else repository.sendDocumentAlbum(chatId, chunk)
+    fun sendDocuments(paths: List<String>, caption: String = "", effectId: Long = 0L) = sendMedia {
+        // Подпись и эффект получает только первая пачка.
+        paths.chunked(10).forEachIndexed { i, chunk ->
+            val cap = if (i == 0) caption else ""
+            val eff = if (i == 0) effectId else 0L
+            if (chunk.size == 1) repository.sendDocument(chatId, chunk[0], cap, eff) else repository.sendDocumentAlbum(chatId, chunk, cap, eff)
         }
     }
 
@@ -811,8 +856,14 @@ class ChatViewModel(
     fun sendChecklist(title: String, tasks: List<String>, othersCanAdd: Boolean, othersCanMark: Boolean) =
         sendMedia { repository.sendChecklist(chatId, title, tasks, othersCanAdd, othersCanMark) }
 
-    fun sendLocation(latitude: Double, longitude: Double, accuracy: Double, livePeriod: Int = 0) =
-        sendMedia { repository.sendLocation(chatId, latitude, longitude, accuracy, livePeriod) }
+    fun sendLocation(latitude: Double, longitude: Double, accuracy: Double, livePeriod: Int = 0, proximityRadius: Int = 0) =
+        sendMedia { repository.sendLocation(chatId, latitude, longitude, accuracy, livePeriod, proximityRadius) }
+
+    /** Места рядом с точкой; пустой [query] — ближайшие. */
+    suspend fun searchVenues(query: String, latitude: Double, longitude: Double) =
+        runCatching { repository.searchVenues(chatId, query, latitude, longitude) }.getOrDefault(emptyList())
+
+    fun sendVenue(venue: app.yougram.feature.chat.location.VenueItem) = sendMedia { repository.sendVenue(chatId, venue) }
 
     /** Останавливает свою трансляцию геопозиции в сообщении [messageId]. */
     fun stopLiveLocation(messageId: Long) = sendMedia { repository.stopLiveLocation(chatId, messageId) }
@@ -823,14 +874,14 @@ class ChatViewModel(
 
     fun sendVoice(path: String, duration: Int) = sendMedia { repository.sendVoice(chatId, path, duration) }
 
-    fun sendVideoNote(path: String, duration: Int, length: Int) =
-        sendMedia { repository.sendVideoNote(chatId, path, duration, length) }
+    fun sendVideoNote(path: String, duration: Int, length: Int, effectId: Long = 0L) =
+        sendMedia { repository.sendVideoNote(chatId, path, duration, length, effectId) }
 
-    fun sendAnimation(path: String, width: Int = 0, height: Int = 0, duration: Int = 0, caption: String = "") =
-        sendMedia { repository.sendAnimation(chatId, path, width, height, duration, caption) }
+    fun sendAnimation(path: String, width: Int = 0, height: Int = 0, duration: Int = 0, caption: String = "", effectId: Long = 0L) =
+        sendMedia { repository.sendAnimation(chatId, path, width, height, duration, caption, effectId) }
 
-    fun sendSticker(sticker: StickerItem) =
-        sendMedia { repository.sendSticker(chatId, sticker.fileId, sticker.width, sticker.height, sticker.emoji) }
+    fun sendSticker(sticker: StickerItem, effectId: Long = 0L) =
+        sendMedia { repository.sendSticker(chatId, sticker.fileId, sticker.width, sticker.height, sticker.emoji, effectId) }
 
     fun sendStickerFile(path: String) =
         sendMedia { repository.sendStickerFile(chatId, path) }

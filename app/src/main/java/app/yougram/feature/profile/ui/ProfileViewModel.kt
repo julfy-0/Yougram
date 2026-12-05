@@ -150,6 +150,19 @@ class ProfileViewModel(
         }
     }
 
+    fun toggleBlock() {
+        val current = _state.value.details ?: return
+        val target = !current.blocked
+        viewModelScope.launch {
+            try {
+                repository.setUserBlocked(current.id, target)
+                _state.update { s -> s.copy(details = s.details?.copy(blocked = target)) }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.message) }
+            }
+        }
+    }
+
     fun loadMembers(query: String = "") {
         _state.update { it.copy(membersLoading = true) }
         viewModelScope.launch {

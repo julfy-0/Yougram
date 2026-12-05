@@ -37,6 +37,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
@@ -216,6 +217,7 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
     var held by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var statsOpen by remember { mutableStateOf(false) }
     var viewersOpen by remember { mutableStateOf(false) }
     var replyFocused by remember { mutableStateOf(false) }
     var reply by remember(s.key) { mutableStateOf("") }
@@ -229,7 +231,7 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
     val replyShape = RoundedCornerShape(24.dp)
 
     val ready = item != null && (!item.supported || item.mediaPath != null)
-    val holding = held || menuOpen || confirmDelete || viewersOpen || replyFocused || !ready
+    val holding = held || menuOpen || confirmDelete || statsOpen || viewersOpen || replyFocused || !ready
     val durationMs = when {
         item == null -> 5000
         item.isVideo -> if (videoMs > 0) videoMs else (item.durationSec * 1000).toInt().coerceAtLeast(3000)
@@ -365,6 +367,11 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, tr("Меню"), tint = Color.White) }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
+                                text = { Text("Статистика") },
+                                leadingIcon = { Icon(Icons.Default.BarChart, null) },
+                                onClick = { menuOpen = false; statsOpen = true },
+                            )
+                            DropdownMenuItem(
                                 text = { Text("Удалить") },
                                 leadingIcon = { Icon(Icons.Default.Delete, null) },
                                 onClick = { menuOpen = false; confirmDelete = true },
@@ -475,6 +482,13 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (statsOpen) {
+        val storyId = if (item != null) item.id else 0
+        if (storyId == 0) statsOpen = false else app.yougram.feature.groupadmin.ui.ContentStatsDialog(
+            chatId = s.ref.chatId, storyId = storyId, onDismiss = { statsOpen = false },
+        )
     }
 
     if (confirmDelete) {

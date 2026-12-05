@@ -4,6 +4,7 @@ import app.yougram.core.i18n.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
@@ -72,6 +74,9 @@ import kotlin.math.roundToInt
 private const val MaxPinLength = 16
 private val DefaultKeySize = 76.dp
 private val DefaultKeyGap = 16.dp
+
+/** Насколько клавиша осветляется (к белому) в момент нажатия. */
+private const val PressedLighten = 0.35f
 
 /** Цифровая клавиатура: клавиши «перетекают» из круга в скруглённый квадрат при нажатии, точки появляются пружиной, при ошибке встряхивание. */
 @Composable
@@ -90,6 +95,8 @@ fun PinEntry(
     keySize: Dp = DefaultKeySize,
     keyGap: Dp = DefaultKeyGap,
     submitHeight: Dp = 64.dp,
+    /** false — кнопки подтверждения нет: экран сам решает, когда код введён (например, автоматическая разблокировка). */
+    showSubmit: Boolean = true,
 ) {
     val shakeOffset = remember { Animatable(0f) }
     LaunchedEffect(isError) {
@@ -163,17 +170,19 @@ fun PinEntry(
                 Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = tr("Стереть"))
             }
         }
-        Button(
-            onClick = onSubmit,
-            enabled = enabled && value.length >= minLength,
-            shape = CircleShape,
-            modifier = Modifier.width(keySize * 3 + keyGap * 2).height(submitHeight),
-        ) {
-            if (submitIcon != null) {
-                Icon(submitIcon, contentDescription = null, modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(12.dp))
+        if (showSubmit) {
+            Button(
+                onClick = onSubmit,
+                enabled = enabled && value.length >= minLength,
+                shape = CircleShape,
+                modifier = Modifier.width(keySize * 3 + keyGap * 2).height(submitHeight),
+            ) {
+                if (submitIcon != null) {
+                    Icon(submitIcon, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                }
+                Text(submitLabel, style = MaterialTheme.typography.titleMedium)
             }
-            Text(submitLabel, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -182,11 +191,20 @@ fun PinEntry(
 @Composable
 fun BiometricKey(onClick: () -> Unit, size: Dp = DefaultKeySize) {
     val scheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    // При нажатии клавиша становится светлее.
+    val color by animateColorAsState(
+        targetValue = if (isPressed) lerp(scheme.primaryContainer, Color.White, PressedLighten) else scheme.primaryContainer,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "bioKeyColor",
+    )
     Surface(
         onClick = onClick,
         shape = MaterialShapes.Cookie9Sided.toShape(),
-        color = scheme.primaryContainer,
+        color = color,
         contentColor = scheme.onPrimaryContainer,
+        interactionSource = interactionSource,
         modifier = Modifier.size(size),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -246,6 +264,13 @@ private fun PinKey(size: Dp, enabled: Boolean, onClick: () -> Unit, tonal: Boole
     )
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
+    val baseColor = if (tonal) scheme.secondaryContainer else scheme.surfaceContainerHigh
+    // При нажатии клавиша становится светлее.
+    val keyColor by animateColorAsState(
+        targetValue = if (isPressed) lerp(baseColor, Color.White, PressedLighten) else baseColor,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "keyColor",
+    )
 
     Surface(
         onClick = {
@@ -254,7 +279,7 @@ private fun PinKey(size: Dp, enabled: Boolean, onClick: () -> Unit, tonal: Boole
         },
         enabled = enabled,
         shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
-        color = if (tonal) scheme.secondaryContainer else scheme.surfaceContainerHigh,
+        color = keyColor,
         contentColor = if (tonal) scheme.onSecondaryContainer else scheme.onSurface,
         interactionSource = interactionSource,
         modifier = Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale },

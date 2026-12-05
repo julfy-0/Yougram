@@ -303,6 +303,7 @@ private fun AppearanceHub(settings: SettingsRepository, onOpen: (Int) -> Unit) {
             WallpaperKind.Preset -> "Цвет"
             WallpaperKind.Pattern -> "Узор"
             WallpaperKind.Photo -> "Фото"
+            WallpaperKind.Topo -> "Топо"
         },
     )
 

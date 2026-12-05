@@ -50,6 +50,14 @@ class TelegramClient(
 ) {
     val client: TdlClient = TdlClient.create()
 
+    /** Палитры цветов имени и профиля (updateAccentColors / updateProfileAccentColors). */
+    val accentColors = AccentColorsStore()
+
+    private val _messageEffectIds = MutableStateFlow<List<Long>>(emptyList())
+
+    /** Идентификаторы доступных эффектов сообщений (updateAvailableMessageEffects): сначала популярные. */
+    val messageEffectIds: StateFlow<List<Long>> = _messageEffectIds.asStateFlow()
+
     private val _authState = MutableStateFlow<AuthorizationState?>(null)
     val authState: StateFlow<AuthorizationState?> = _authState.asStateFlow()
 
@@ -128,6 +136,19 @@ class TelegramClient(
                 }
             }
         }
+        scope.launch {
+            runCatching {
+                client.availableMessageEffectsUpdates.collect { u ->
+                    // Имена полей списков в этой версии TDLib неизвестны (popularEffectIds не найден), поэтому берём все LongArray обновления.
+                    _messageEffectIds.value = u.javaClass.declaredFields.flatMap { f ->
+                        f.isAccessible = true
+                        (f.get(u) as? LongArray)?.toList().orEmpty()
+                    }.distinct()
+                }
+            }
+        }
+        scope.launch { runCatching { accentColors.collectName(client) } }
+        scope.launch { runCatching { accentColors.collectProfile(client) } }
         // ВАЖНО: подписка на обновления должна начаться до первого запроса.
         scope.launch {
             client.authorizationStateUpdates.collect { update ->

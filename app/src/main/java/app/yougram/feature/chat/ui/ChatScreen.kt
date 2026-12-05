@@ -199,9 +199,12 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ChatBubble
+import app.yougram.feature.chat.data.EffectData
+import app.yougram.feature.chat.data.GifItem
 import app.yougram.feature.chat.data.MediaItem
 import app.yougram.feature.chat.data.MediaKind
 import app.yougram.feature.chat.data.MessageItem
+import app.yougram.feature.chat.data.StickerItem
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -299,6 +302,7 @@ fun ChatScreen(
     var menuFor by remember { mutableStateOf<ChatEntry?>(null) }
     var forwardOf by remember { mutableStateOf<Long?>(null) }
     var noteFor by remember { mutableStateOf<MessageItem?>(null) }
+    var statsFor by remember { mutableStateOf<Long?>(null) }
     var menuAnchor by remember { mutableStateOf<MessageAnchor?>(null) }
     LaunchedEffect(menuFor) { if (menuFor == null) menuAnchor = null }
     var attachOpen by remember { mutableStateOf(false) }
@@ -313,6 +317,20 @@ fun ChatScreen(
     var articleOpen by remember { mutableStateOf(false) }
     var checklistOpen by remember { mutableStateOf(false) }
     var scheduleOpen by remember { mutableStateOf(false) }
+    var voiceChatOpen by remember { mutableStateOf(false) }
+    var sendOptionsOpen by remember { mutableStateOf(false) }
+    var effectOpen by remember { mutableStateOf(false) }
+    // Эффект, который сейчас проигрывается поверх чата (второе значение: рисовать у правого края).
+    var playingEffect by remember { mutableStateOf<Pair<EffectData, Boolean>?>(null) }
+    // Несколько фото, ожидающих отправки альбомом (личные чаты, чтобы можно было добавить эффект).
+    var albumPaths by remember { mutableStateOf<List<String>?>(null) }
+    // Стикер из панели, для которого выбирают эффект (долгое нажатие).
+    var stickerEffect by remember { mutableStateOf<StickerItem?>(null) }
+    // GIF из панели, для которого выбирают эффект (долгое нажатие).
+    var gifEffect by remember { mutableStateOf<GifItem?>(null) }
+    // Выбранные файлы, ожидающие отправки с подписью и эффектом (личные чаты).
+    var pendingFiles by remember { mutableStateOf<List<String>?>(null) }
+    var paidFor by remember { mutableStateOf<Long?>(null) }
     var scheduledSheetOpen by remember { mutableStateOf(false) }
     val scheduled by viewModel.scheduled.collectAsState()
     var locationOpen by remember { mutableStateOf(false) }
@@ -437,6 +455,29 @@ fun ChatScreen(
     val isDirect = !threadMode && !state.isGroup && !state.isChannel && !state.isSecret && viewModel.chatId > 0L
     val atBottom by remember { derivedStateOf { listState.firstVisibleItemIndex <= 1 } }
 
+    // Эффекты сообщений: выбор при отправке и проигрывание (свои — сразу после отправки, входящие — при появлении).
+    val effectPicker = remember(viewModel) { EffectPicker(load = { viewModel.messageEffects() }, premium = { viewModel.isPremium() }) }
+    val playEffect: (Long, Boolean) -> Unit = { id, alignEnd ->
+        if (playingEffect == null) scope.launch { viewModel.effectData(id)?.let { playingEffect = it to alignEnd } }
+    }
+    val effectUi = remember(viewModel) {
+        MessageEffectUi(
+            play = { id -> if (playingEffect == null) scope.launch { viewModel.effectData(id)?.let { playingEffect = it to false } } },
+            resolve = { id -> viewModel.effectData(id) },
+        )
+    }
+    val effectBaseline = remember { longArrayOf(-1L) }
+    val effectSeen = remember { HashSet<Long>() }
+    LaunchedEffect(state.messages, state.loading) {
+        if (state.loading) return@LaunchedEffect
+        if (effectBaseline[0] < 0L) { // всё, что уже лежало в чате при открытии, не проигрываем
+            effectBaseline[0] = state.messages.maxOfOrNull { it.id } ?: 0L
+            return@LaunchedEffect
+        }
+        val fresh = state.messages.filter { !it.isOutgoing && it.effectId != 0L && it.id > effectBaseline[0] && effectSeen.add(it.id) }
+        fresh.maxByOrNull { it.id }?.let { playEffect(it.effectId, false) }
+    }
+
     // Прыжок к сообщению (из поиска, ответа, закрепа).
     LaunchedEffect(pendingJump, entries) {
         val target = pendingJump ?: return@LaunchedEffect
@@ -465,7 +506,8 @@ fun ChatScreen(
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
             val paths = uris.mapNotNull { copyToCache(context, it)?.path }
-            if (paths.isNotEmpty()) viewModel.sendDocuments(paths)
+            if (paths.isEmpty()) return@launch
+            if (isDirect) pendingFiles = paths else viewModel.sendDocuments(paths)
         }
     }
     // Фото и видео: одно — через редактор с подписью, несколько — сразу альбомом.
@@ -494,7 +536,8 @@ fun ChatScreen(
                         else -> photos += path
                     }
                 }
-                if (photos.isNotEmpty()) viewModel.sendPhotos(photos)
+                if (photos.size >= 2 && isDirect) albumPaths = photos
+                else if (photos.isNotEmpty()) viewModel.sendPhotos(photos)
                 // Видео уходят так же, как и одиночное: файлом-документом.
                 if (videos.isNotEmpty()) viewModel.sendDocuments(videos)
                 if (gifs.isNotEmpty()) viewModel.sendAnimations(gifs)
@@ -604,7 +647,7 @@ fun ChatScreen(
                             }
                         }
 
-                    else -> MessageList(
+                    else -> androidx.compose.runtime.CompositionLocalProvider(LocalMessageEffects provides effectUi) { MessageList(
                         topPad = with(density) { topBarPx.toDp() },
                         bottomPad = with(density) { (bottomBarPx - panelPx).coerceAtLeast(0).toDp() },
                         bottomShift = { panelPx.toFloat() },
@@ -621,10 +664,10 @@ fun ChatScreen(
                         onOpenProfile = { key -> viewModel.openSender(key, onOpenProfile) },
                         onOpenComments = onOpenComments,
                         onLongPress = { e, a -> menuAnchor = a; menuFor = e },
-                        onReact = { id, emoji -> viewModel.react(id, emoji); haptics(Haptics.Kind.Click) },
+                        onReact = { id, emoji -> if (emoji == app.yougram.feature.chat.data.PAID_REACTION) paidFor = id else viewModel.react(id, emoji); haptics(Haptics.Kind.Click) },
                         onReplyTap = { viewModel.jumpTo(it) },
                         onSwipeReply = { mode = ComposerMode.Reply(it); haptics(Haptics.Kind.Tick) },
-                    )
+                    ) }
                 }
             }
 
@@ -657,6 +700,7 @@ fun ChatScreen(
                     viewModel.refreshScheduled()
                     scheduledSheetOpen = true
                 }),
+                onVoiceChat = if (state.isGroup || state.isChannel) ({ voiceChatOpen = true }) else null,
                 chatId = viewModel.chatId,
             )
             // API 2.4: кнопки плагинов под шапкой чата (register_ui slot=chat_top_bar)
@@ -690,7 +734,7 @@ fun ChatScreen(
                     onJoin = viewModel::join,
                 )
 
-                !state.canSendMessages -> ReadOnlyBar()
+                !state.canSendMessages || state.savedReadOnly -> ReadOnlyBar()
 
                 else -> Column {
                     // Пилюля записи голосового: вместо поля ввода — индикатор, таймер и кнопки завершения.
@@ -775,7 +819,7 @@ fun ChatScreen(
                             draft = ""
                             mode = ComposerMode.Idle
                         },
-                        onSendOptions = { if (!state.isSecret) scheduleOpen = true },
+                        onSendOptions = { if (!state.isSecret) { if (isDirect) sendOptionsOpen = true else scheduleOpen = true } },
                     )
 
                     Column(Modifier.onSizeChanged { panelPx = it.height }) {
@@ -829,11 +873,13 @@ fun ChatScreen(
                                             onQueryChange = { stickerQuery = it },
                                             onPickFile = { pickStickerFile.launch("image/*") },
                                             onSent = { pickerOpen = false },
+                                            onStickerLongPress = if (isDirect) ({ sticker -> stickerEffect = sticker }) else null,
                                         )
                                         PickerTab.Gif -> GifTab(
                                             viewModel = viewModel,
                                             onPickFile = { pickMedia.launch("image/gif") },
                                             onSent = { pickerOpen = false },
+                                            onGifLongPress = if (isDirect) ({ gif -> gifEffect = gif }) else null,
                                         )
                                     }
                                 }
@@ -898,18 +944,29 @@ fun ChatScreen(
             )
         }
 
+        // Эффект сообщения — последним слоем, поверх шапки, поля ввода и панелей эмодзи/вложений.
+        playingEffect?.let { (effect, alignEnd) ->
+            MessageEffectOverlay(
+                effect = effect,
+                viewModel = viewModel,
+                alignEnd = alignEnd,
+                onDone = { playingEffect = null },
+            )
+        }
     }
 
     // ───── диалоги и панели ─────
     if (roundOpen) {
         VideoNoteRecorderDialog(
-            onSend = { path, seconds, length ->
+            onSend = { path, seconds, length, effectId ->
                 roundOpen = false
                 roundHold = HOLD_NONE
                 roundAuto = false
-                scope.launch { viewModel.sendVideoNote(path, seconds, length) }
+                scope.launch { viewModel.sendVideoNote(path, seconds, length, effectId) }
+                if (effectId != 0L) playEffect(effectId, true)
                 haptics(Haptics.Kind.Confirm)
             },
+            effectPicker = if (isDirect) effectPicker else null,
             onDismiss = { roundOpen = false; roundHold = HOLD_NONE; roundAuto = false },
             autoStart = roundAuto,
             hold = roundHold,
@@ -920,11 +977,17 @@ fun ChatScreen(
     if (locationOpen) {
         LocationDialog(
             onDismiss = { locationOpen = false },
-            onSend = { lat, lon, accuracy, livePeriod ->
+            onSend = { lat, lon, accuracy, livePeriod, proximityRadius ->
                 locationOpen = false
-                viewModel.sendLocation(lat, lon, accuracy, livePeriod)
+                viewModel.sendLocation(lat, lon, accuracy, livePeriod, proximityRadius)
                 if (livePeriod > 0) viewModel.ensureLiveLocation(locationContext)
             },
+            onSendVenue = { venue ->
+                locationOpen = false
+                viewModel.sendVenue(venue)
+            },
+            searchVenues = viewModel::searchVenues,
+            allowProximity = isDirect,
         )
     }
 
@@ -955,6 +1018,51 @@ fun ChatScreen(
                 pollOpen = false
                 viewModel.sendPoll(q, options, anonymous, multiple)
             },
+        )
+    }
+
+    if (voiceChatOpen) {
+        app.yougram.feature.calls.ui.VoiceChatDialog(
+            repository = viewModel.groupCalls,
+            chatId = viewModel.chatId,
+            onDismiss = { voiceChatOpen = false },
+        )
+    }
+
+    if (sendOptionsOpen) {
+        SendOptionsDialog(
+            onDismiss = { sendOptionsOpen = false },
+            onSchedule = { sendOptionsOpen = false; scheduleOpen = true },
+            onEffect = { sendOptionsOpen = false; effectOpen = true },
+        )
+    }
+
+    if (effectOpen) {
+        MessageEffectDialog(
+            loadEffects = { viewModel.messageEffects() },
+            loadPremium = { viewModel.isPremium() },
+            onDismiss = { effectOpen = false },
+            onPick = { effectId ->
+                effectOpen = false
+                val text = draft.trim()
+                if (text.isNotEmpty()) {
+                    val emojis = trimmedEmojis(draft, draftEmojis)
+                    when (val m = mode) {
+                        is ComposerMode.Reply -> viewModel.sendWithEffect(text, effectId, replyToId = m.message.id, emojis = emojis)
+                        else -> viewModel.sendWithEffect(text, effectId, emojis = emojis)
+                    }
+                    playEffect(effectId, true)
+                    draft = ""
+                    mode = ComposerMode.Idle
+                }
+            },
+        )
+    }
+
+    paidFor?.let { id ->
+        PaidReactionDialog(
+            onDismiss = { paidFor = null },
+            onSend = { stars -> paidFor = null; viewModel.sendPaidReaction(id, stars) },
         )
     }
 
@@ -1001,6 +1109,70 @@ fun ChatScreen(
                     PendingKind.VIDEO -> viewModel.sendDocument(path, caption)
                 }
             },
+            effectPicker = if (isDirect) effectPicker else null,
+            onSendWithEffect = { path, caption, effectId ->
+                pendingMedia = null
+                when (pending.kind) {
+                    PendingKind.PHOTO -> viewModel.sendPhoto(path, caption, effectId)
+                    PendingKind.GIF -> viewModel.sendAnimation(path, caption = caption, effectId = effectId)
+                    PendingKind.VIDEO -> viewModel.sendDocument(path, caption, effectId)
+                }
+                playEffect(effectId, true)
+            },
+        )
+    }
+
+    albumPaths?.let { paths ->
+        AlbumComposerDialog(
+            paths = paths,
+            effectPicker = effectPicker,
+            onDismiss = { albumPaths = null },
+            onSend = { caption, effectId ->
+                albumPaths = null
+                viewModel.sendPhotoAlbum(paths, caption, effectId)
+                if (effectId != 0L) playEffect(effectId, true)
+            },
+        )
+    }
+
+    stickerEffect?.let { sticker ->
+        MessageEffectDialog(
+            loadEffects = effectPicker.load,
+            loadPremium = effectPicker.premium,
+            onDismiss = { stickerEffect = null },
+            onPick = { effectId ->
+                stickerEffect = null
+                pickerOpen = false
+                viewModel.sendSticker(sticker, effectId)
+                playEffect(effectId, true)
+            },
+        )
+    }
+
+    gifEffect?.let { gif ->
+        MessageEffectDialog(
+            loadEffects = effectPicker.load,
+            loadPremium = effectPicker.premium,
+            onDismiss = { gifEffect = null },
+            onPick = { effectId ->
+                gifEffect = null
+                pickerOpen = false
+                viewModel.sendGif(gif, effectId)
+                playEffect(effectId, true)
+            },
+        )
+    }
+
+    pendingFiles?.let { files ->
+        FilesComposerDialog(
+            paths = files,
+            effectPicker = effectPicker,
+            onDismiss = { pendingFiles = null },
+            onSend = { caption, effectId ->
+                pendingFiles = null
+                viewModel.sendDocuments(files, caption, effectId)
+                if (effectId != 0L) playEffect(effectId, true)
+            },
         )
     }
 
@@ -1034,6 +1206,7 @@ fun ChatScreen(
         val allowed by produceState<List<String>?>(null, m.id) { value = viewModel.availableReactions(m.id) }
         val menuReactions = allowed?.let { av -> QuickReactions.filter { it in av }.ifEmpty { av.take(QuickReactions.size) } }
             ?: QuickReactions
+        val menuReactionsPaid = if (allowed?.contains(app.yougram.feature.chat.data.PAID_REACTION) == true) menuReactions + app.yougram.feature.chat.data.PAID_REACTION else menuReactions
         MessageMenu(
             message = m,
             isRead = (state.readAt[m.id] ?: 0) > 0,
@@ -1042,9 +1215,9 @@ fun ChatScreen(
             canShadowBan = false,
             canWatchTyping = false,
             watchingTyping = false,
-            reactions = menuReactions,
+            reactions = menuReactionsPaid,
             onDismiss = { menuFor = null },
-            onReact = { viewModel.react(m.id, it); menuFor = null },
+            onReact = { if (it == app.yougram.feature.chat.data.PAID_REACTION) paidFor = m.id else viewModel.react(m.id, it); menuFor = null },
             onReply = { mode = ComposerMode.Reply(m); menuFor = null },
             onSave = {
                 menuFor = null
@@ -1103,10 +1276,16 @@ fun ChatScreen(
                 }
             },
             onNote = { noteFor = m; menuFor = null },
+            // Статистика сообщения: только в каналах и только для обычных сообщений; права проверяет сервер.
+            onStats = if (state.isChannel && !m.isService && m.id > 0) ({ statsFor = m.id; menuFor = null }) else null,
             hasNote = app.yougram.feature.extras.MessageNotesStore.get(context).get(viewModel.chatId, m.id) != null,
             chatId = viewModel.chatId,
             anchor = menuAnchor,
         )
+    }
+
+    statsFor?.let { id ->
+        app.yougram.feature.groupadmin.ui.ContentStatsDialog(chatId = viewModel.chatId, messageId = id, onDismiss = { statsFor = null })
     }
 
     noteFor?.let { m ->
@@ -1163,6 +1342,7 @@ private fun ChatTopBar(
     onOverflow: (Boolean) -> Unit,
     onSearch: () -> Unit,
     onScheduled: (() -> Unit)? = null,
+    onVoiceChat: (() -> Unit)? = null,
     chatId: Long = 0L,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -1228,6 +1408,13 @@ private fun ChatTopBar(
                             text = { Text("Запланированные") },
                             leadingIcon = { Icon(Icons.Filled.Schedule, null) },
                             onClick = { onOverflow(false); onScheduled() },
+                        )
+                    }
+                    if (onVoiceChat != null) {
+                        DropdownMenuItem(
+                            text = { Text("Голосовой чат") },
+                            leadingIcon = { Icon(Icons.Filled.Mic, null) },
+                            onClick = { onOverflow(false); onVoiceChat() },
                         )
                     }
                     DropdownMenuItem(
@@ -1656,6 +1843,9 @@ private fun MessageRow(
                                             read = read,
                                             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
                                         )
+                                        if (m.effectId != 0L) {
+                                            EffectBadge(m.effectId, Modifier.align(Alignment.BottomStart).padding(6.dp), onDark = true)
+                                        }
                                     }
                                 }
                             }
@@ -1671,7 +1861,15 @@ private fun MessageRow(
                         }
 
                         m.card?.let { card ->
-                            MessageCardView(
+                            if (card.kind == app.yougram.feature.chat.data.MessageCardKind.GIVEAWAY) {
+                                GiveawayCard(
+                                    card = card,
+                                    messageId = card.giveawayMessageId.takeIf { it != 0L } ?: m.id,
+                                    load = { id, winners -> viewModel.giveawayDetails(id, winners) },
+                                    onOpenProfile = onOpenProfile,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            } else MessageCardView(
                                 card = card,
                                 onOpenProfile = onOpenProfile,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -1745,6 +1943,10 @@ private fun MessageRow(
                                     Spacer(Modifier.size(3.dp))
                                     Text(formatViews(m.viewCount), style = MaterialTheme.typography.labelSmall, color = muted)
                                     Spacer(Modifier.size(6.dp))
+                                }
+                                if (m.effectId != 0L) {
+                                    EffectBadge(m.effectId)
+                                    Spacer(Modifier.size(4.dp))
                                 }
                                 if (edited) Text(tr("изм."), style = MaterialTheme.typography.labelSmall, color = muted)
                                 if (edited) Spacer(Modifier.size(4.dp))
@@ -1833,7 +2035,8 @@ private fun ReactionsRow(m: MessageItem, onReact: (String) -> Unit, contentColor
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (r.customEmojiId == 0L) BasicText(r.emoji, style = MaterialTheme.typography.labelLarge)
+                if (r.emoji == app.yougram.feature.chat.data.PAID_REACTION) BasicText("⭐", style = MaterialTheme.typography.labelLarge)
+                else if (r.customEmojiId == 0L) BasicText(r.emoji, style = MaterialTheme.typography.labelLarge)
                 else Icon(Icons.Filled.AddReaction, null, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.size(4.dp))
                 Text(

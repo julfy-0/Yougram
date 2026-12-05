@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.PushPin
 import app.yougram.feature.chat.data.ProfileGift
 import app.yougram.feature.chat.data.ProfileGifts
@@ -182,7 +183,7 @@ private val UrlRegex = Regex("""(https?://|t\.me/)\S+""", RegexOption.IGNORE_CAS
 
 private val MediaKinds = setOf(MediaKind.PHOTO, MediaKind.VIDEO, MediaKind.ANIMATION, MediaKind.VIDEO_NOTE)
 
-private class ProfileAction(val icon: ImageVector, val label: String, val onClick: () -> Unit)
+private class ProfileAction(val icon: ImageVector, val label: String, val danger: Boolean = false, val onClick: () -> Unit)
 
 @Composable
 fun ProfileScreen(
@@ -229,6 +230,7 @@ fun ProfileScreen(
         }
     }
     var confirmLeave by remember { mutableStateOf(false) }
+    var confirmBlock by remember { mutableStateOf(false) }
     var showDossier by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
@@ -341,7 +343,7 @@ fun ProfileScreen(
         if (details == null) {
             if (state.loading) LoadingIndicator(Modifier.align(Alignment.Center), contained = true)
         } else {
-            val actions = actionsFor(details, context, onOpenChat, startCall, viewModel::toggleMute, { showEdit = true }, onAdmin = onOpenAdmin?.let { open -> { open(details.chatId) } }) { confirmLeave = true }
+            val actions = actionsFor(details, context, onOpenChat, startCall, viewModel::toggleMute, { showEdit = true }, onAdmin = onOpenAdmin?.let { open -> { open(details.chatId) } }, onBlock = { if (details.blocked) viewModel.toggleBlock() else confirmBlock = true }, onLeave = { confirmLeave = true })
             val media = remember(state.shared) { state.shared.filter { it.media?.kind in MediaKinds } }
             val files = remember(state.shared) { state.shared.filter { it.media?.kind == MediaKind.DOCUMENT } }
             // Музыка профиля показывается полоской под кнопками действий, а во вкладке — остальное.
@@ -472,6 +474,22 @@ fun ProfileScreen(
         )
     }
 
+    if (confirmBlock) {
+        val title = state.details?.title.orEmpty()
+        AlertDialog(
+            onDismissRequest = { confirmBlock = false },
+            title = { Text(tr("Заблокировать «{0}»?", title)) },
+            text = { Text("Пользователь не сможет писать вам и звонить. Разблокировать можно в любой момент.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBlock = false
+                    viewModel.toggleBlock()
+                }) { Text("Заблокировать") }
+            },
+            dismissButton = { TextButton(onClick = { confirmBlock = false }) { Text("Отмена") } },
+        )
+    }
+
     if (showMembers) {
         GroupMembersSheet(
             viewModel = viewModel,
@@ -573,11 +591,12 @@ private fun actionsFor(
     onToggleMute: () -> Unit,
     onEdit: () -> Unit,
     onAdmin: (() -> Unit)? = null,
+    onBlock: () -> Unit,
     onLeave: () -> Unit,
 ): List<ProfileAction> {
-    val edit = ProfileAction(Icons.Filled.Edit, tr("Изменить"), onEdit)
+    val edit = ProfileAction(Icons.Filled.Edit, tr("Изменить"), onClick = onEdit)
     val manage = if (onAdmin != null && details.canEdit) {
-        listOf(ProfileAction(Icons.Filled.AdminPanelSettings, tr("Управление"), onAdmin))
+        listOf(ProfileAction(Icons.Filled.AdminPanelSettings, tr("Управление"), onClick = onAdmin))
     } else emptyList()
     val dial = {
         val phone = details.phone
@@ -594,7 +613,7 @@ private fun actionsFor(
     val sound = ProfileAction(
         if (details.muted) Icons.Filled.NotificationsOff else Icons.Filled.Notifications,
         "Звук",
-        onToggleMute,
+        onClick = onToggleMute,
     )
     val share = {
         details.link?.let { link ->
@@ -606,25 +625,30 @@ private fun actionsFor(
     }
     return when (details.kind) {
         ProfileKind.USER, ProfileKind.BOT -> if (details.isSelf) listOf(
-            ProfileAction(Icons.Filled.Bookmark, tr("Заметки"), onOpenChat),
+            ProfileAction(Icons.Filled.Bookmark, tr("Заметки"), onClick = onOpenChat),
             edit,
         ) else listOf(
-            ProfileAction(Icons.Filled.ChatBubble, tr("Чат"), onOpenChat),
+            ProfileAction(Icons.Filled.ChatBubble, tr("Чат"), onClick = onOpenChat),
             ProfileAction(Icons.Filled.Call, tr("Звонок")) { if (details.kind == ProfileKind.BOT) dial() else onCall(false) },
             ProfileAction(Icons.Filled.Videocam, tr("Видео")) { if (details.kind == ProfileKind.BOT) dial() else onCall(true) },
             sound,
-        ) + (if (details.canEdit) listOf(edit) else emptyList())
+        ) + (if (details.canEdit) listOf(edit) else emptyList()) + ProfileAction(
+            Icons.Filled.Block,
+            if (details.blocked) tr("Разблокировать") else tr("Заблокировать"),
+            danger = !details.blocked,
+            onClick = onBlock,
+        )
         ProfileKind.GROUP -> listOf(
-            ProfileAction(Icons.Filled.ChatBubble, tr("Чат"), onOpenChat),
+            ProfileAction(Icons.Filled.ChatBubble, tr("Чат"), onClick = onOpenChat),
             sound,
         ) + (if (details.canEdit) listOf(edit) else emptyList()) + manage +
-                ProfileAction(Icons.AutoMirrored.Filled.ExitToApp, tr("Покинуть"), onLeave)
+                ProfileAction(Icons.AutoMirrored.Filled.ExitToApp, tr("Покинуть"), danger = true, onClick = onLeave)
         ProfileKind.CHANNEL -> listOf(
             sound,
-            ProfileAction(Icons.Filled.Share, tr("Ссылка"), share),
+            ProfileAction(Icons.Filled.Share, tr("Ссылка"), onClick = share),
         ) + (if (details.canEdit) listOf(edit) else emptyList()) + manage +
-                ProfileAction(Icons.AutoMirrored.Filled.ExitToApp, tr("Покинуть"), onLeave)
-        ProfileKind.OTHER -> listOf(ProfileAction(Icons.Filled.ChatBubble, tr("Чат"), onOpenChat))
+                ProfileAction(Icons.AutoMirrored.Filled.ExitToApp, tr("Покинуть"), danger = true, onClick = onLeave)
+        ProfileKind.OTHER -> listOf(ProfileAction(Icons.Filled.ChatBubble, tr("Чат"), onClick = onOpenChat))
     }
 }
 
@@ -760,7 +784,7 @@ private fun ActionsGroup(actions: List<ProfileAction>) {
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         actions.forEachIndexed { index, action ->
-            val danger = action.label == tr("Покинуть")
+            val danger = action.danger
             val first = index == 0
             val last = index == actions.lastIndex
             // Первое (главное) действие — акцентное, остальные — тональные.

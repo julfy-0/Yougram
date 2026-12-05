@@ -96,6 +96,12 @@ class AppLock(context: Context) {
         if (backgroundAt != 0L && away >= s.autoLockSeconds * 1000L) _locked.value = true
     }
 
+    /** Заблокировать приложение прямо сейчас (кнопка-замок в верхней панели). */
+    fun lockNow() {
+        if (_settings.value.type == LockType.None) return
+        _locked.value = true
+    }
+
     // --- Код ---
 
     private fun hash(type: LockType, secret: String, salt: ByteArray): ByteArray {
@@ -112,6 +118,7 @@ class AppLock(context: Context) {
                 .putInt(KEY_TYPE, type.ordinal)
                 .putString(KEY_SALT, Base64.getEncoder().encodeToString(salt))
                 .putString(KEY_HASH, Base64.getEncoder().encodeToString(hash))
+                .putInt(KEY_PIN_LENGTH, if (type == LockType.Pin) secret.length else 0)
                 .putInt(KEY_FAILED, 0)
                 .putLong(KEY_LOCKOUT_UNTIL, 0L)
                 .commit()
@@ -132,12 +139,27 @@ class AppLock(context: Context) {
 
         val ok = MessageDigest.isEqual(hash(_settings.value.type, secret, salt), stored)
         if (ok) {
+            if (_settings.value.type == LockType.Pin) prefs.edit().putInt(KEY_PIN_LENGTH, secret.length).apply()
             clearFailures()
             _locked.value = false
             VerifyResult.Success
         } else {
             registerFailure(now)
         }
+    }
+
+    /** Длина пин-кода, если она известна (0 — неизвестна, пин создан в старой версии). */
+    val pinLength: Int get() = prefs.getInt(KEY_PIN_LENGTH, 0)
+
+    /**
+     * Тихая проверка: совпадает ли код, без счётчика неверных попыток и без снятия блокировки.
+     * Нужна, чтобы по ходу набора понять, что пин уже введён целиком.
+     */
+    suspend fun matches(secret: String): Boolean = withContext(Dispatchers.Default) {
+        if (_lockoutUntil.value > System.currentTimeMillis()) return@withContext false
+        val salt = prefs.getString(KEY_SALT, null)?.let { Base64.getDecoder().decode(it) } ?: return@withContext false
+        val stored = prefs.getString(KEY_HASH, null)?.let { Base64.getDecoder().decode(it) } ?: return@withContext false
+        MessageDigest.isEqual(hash(_settings.value.type, secret, salt), stored)
     }
 
     private fun clearFailures() {
@@ -268,5 +290,6 @@ class AppLock(context: Context) {
         const val KEY_SECURE = "secure_screen_v2"
         const val KEY_FAILED = "failed_attempts"
         const val KEY_LOCKOUT_UNTIL = "lockout_until"
+        const val KEY_PIN_LENGTH = "pin_length"
     }
 }

@@ -6,6 +6,13 @@ import app.yougram.core.i18n.tr
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -77,23 +84,44 @@ fun LockGate(appLock: AppLock, promptEnabled: Boolean = true, content: @Composab
     val focusManager = LocalFocusManager.current
     val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    LaunchedEffect(locked) { if (locked) focusManager.clearFocus(force = true) }
+
+    // Экран блокировки остаётся на виду ещё UnlockAnimMillis после снятия блокировки — пока играет анимация разблокировки.
+    var shown by remember { mutableStateOf(locked) }
+    var unlocking by remember { mutableStateOf(false) }
+    LaunchedEffect(locked) {
+        if (locked) {
+            focusManager.clearFocus(force = true)
+            unlocking = false
+            shown = true
+        } else if (shown) {
+            unlocking = true
+            delay(UnlockAnimMillis)
+            shown = false
+            unlocking = false
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
-                .then(if (locked) Modifier.clearAndSetSemantics {} else Modifier),
+                .then(if (shown) Modifier.clearAndSetSemantics {} else Modifier),
         ) { content() }
         AnimatedVisibility(
-            visible = locked,
-            enter = fadeIn(effects) + scaleIn(initialScale = 0.94f, animationSpec = spatial),
-            exit = fadeOut(effects) + scaleOut(targetScale = 0.94f, animationSpec = spatial),
+            visible = shown,
+            enter = fadeIn(effects),
+            // Всю анимацию ухода рисует сам LockScreen (печеньки разлетаются, элементы летят на пользователя).
+            exit = ExitTransition.None,
         ) {
-            LockScreen(appLock, promptEnabled)
+            LockScreen(appLock, promptEnabled, unlocking)
         }
     }
 }
+
+private const val UnlockAnimMillis = 700L
+private const val AppearAnimMillis = 800
+private const val MinPinLength = 4
+private const val MaxPinLength = 16
 
 /** Размеры элементов экрана блокировки под доступную высоту: всё помещается без прокрутки. */
 private class LockMetrics(
@@ -114,7 +142,7 @@ private fun lockMetrics(height: Dp, landscape: Boolean): LockMetrics = when {
 }
 
 @Composable
-private fun LockScreen(appLock: AppLock, promptEnabled: Boolean) {
+private fun LockScreen(appLock: AppLock, promptEnabled: Boolean, unlocking: Boolean) {
     val settings by appLock.settings.collectAsState()
     val lockedUntil by appLock.lockoutUntil.collectAsState()
     val context = LocalContext.current
@@ -174,10 +202,69 @@ private fun LockScreen(appLock: AppLock, promptEnabled: Boolean) {
         }
     }
 
+    // Кнопки «Разблокировать» нет: как только набран верный пин, приложение открывается само.
+    // Если длина пина известна — проверяем ровно на ней (одна попытка). Иначе (пин из старой версии)
+    // на каждой цифре тихо сверяем без штрафа, а неверный код засчитываем только на максимальной длине.
+    fun autoSubmit(value: String) {
+        if (value.length < MinPinLength) return
+        val known = appLock.pinLength
+        when {
+            known > 0 -> if (value.length == known) submit(value)
+            value.length >= MaxPinLength -> submit(value)
+            else -> scope.launch { if (appLock.matches(value)) submit(value) }
+        }
+    }
+
     val scheme = MaterialTheme.colorScheme
     val spin = rememberSlowSpin(60_000)
     val heroSpin = rememberSlowSpin(24_000)
-    Surface(Modifier.fillMaxSize(), color = scheme.background) {
+
+    // Анимация замка: при появлении он «защёлкивается» (открытый → закрытый), при разблокировке открывается и подпрыгивает.
+    var latched by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(220)
+        latched = true
+    }
+    val lockIcon = if (unlocking || !latched) Icons.Filled.LockOpen else Icons.Filled.Lock
+    val badgeScale by animateFloatAsState(
+        targetValue = if (unlocking) 1.22f else 1f,
+        animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow),
+        label = "unlockBadgeScale",
+    )
+    // Появление экрана: печеньки стартуют за углами и заезжают на место, элементы растут от маленьких до обычных.
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val appear by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(AppearAnimMillis, easing = FastOutSlowInEasing),
+        label = "lockAppear",
+    )
+    // 0 → 1 за время разблокировки: печеньки разъезжаются по углам, содержимое летит на пользователя.
+    val flyOut by animateFloatAsState(
+        targetValue = if (unlocking) 1f else 0f,
+        animationSpec = tween(UnlockAnimMillis.toInt(), easing = FastOutSlowInEasing),
+        label = "unlockFlyOut",
+    )
+    val badgeContainer by animateColorAsState(
+        targetValue = when {
+            isError -> scheme.errorContainer
+            unlocking -> scheme.primary
+            else -> scheme.primaryContainer
+        },
+        animationSpec = tween(250),
+        label = "unlockBadgeColor",
+    )
+    val badgeContent by animateColorAsState(
+        targetValue = when {
+            isError -> scheme.onErrorContainer
+            unlocking -> scheme.onPrimary
+            else -> scheme.onPrimaryContainer
+        },
+        animationSpec = tween(250),
+        label = "unlockBadgeContent",
+    )
+    // Фон тает ближе к концу, чтобы приложение проявлялось, пока печеньки улетают.
+    Surface(Modifier.fillMaxSize(), color = scheme.background.copy(alpha = (1f - flyOut * 1.15f).coerceIn(0f, 1f))) {
         Box(Modifier.fillMaxSize()) {
             // Фон: две огромные медленно вращающиеся фигуры, видны только как мягкие пятна цвета темы.
             Box(
@@ -185,7 +272,13 @@ private fun LockScreen(appLock: AppLock, promptEnabled: Boolean) {
                     .align(Alignment.TopEnd)
                     .offset(x = 150.dp, y = (-130).dp)
                     .size(420.dp)
-                    .graphicsLayer { rotationZ = spin() }
+                    .graphicsLayer {
+                        rotationZ = spin()
+                        // Верхняя печенька уезжает в правый верхний угол за экран.
+                        val d = 700.dp.toPx() * (flyOut + (1f - appear))
+                        translationX = d
+                        translationY = -d
+                    }
                     .background(
                         (if (isError) scheme.errorContainer else scheme.primaryContainer).copy(alpha = 0.35f),
                         MaterialShapes.Cookie12Sided.toShape(),
@@ -196,35 +289,60 @@ private fun LockScreen(appLock: AppLock, promptEnabled: Boolean) {
                     .align(Alignment.BottomStart)
                     .offset(x = (-130).dp, y = 150.dp)
                     .size(340.dp)
-                    .graphicsLayer { rotationZ = -spin() }
+                    .graphicsLayer {
+                        rotationZ = -spin()
+                        // Нижний клевер уезжает в левый нижний угол за экран.
+                        val d = 700.dp.toPx() * (flyOut + (1f - appear))
+                        translationX = -d
+                        translationY = d
+                    }
                     .background(scheme.tertiaryContainer.copy(alpha = 0.30f), MaterialShapes.Clover4Leaf.toShape()),
             )
 
             // Без прокрутки: размеры подбираются под высоту экрана, в альбомной ориентации — две колонки.
-            BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    // Текст, иконки и кнопки «летят» на пользователя: растут и растворяются.
+                    .graphicsLayer {
+                        // При появлении элементы маленькие (35%) и расширяются до нормального размера.
+                        val k = (0.35f + 0.65f * appear) * (1f + 1.8f * flyOut)
+                        scaleX = k
+                        scaleY = k
+                        alpha = (appear * 1.5f).coerceIn(0f, 1f) * (1f - flyOut * 1.3f).coerceIn(0f, 1f)
+                    },
+            ) {
                 val landscape = maxWidth > maxHeight
                 val m = lockMetrics(maxHeight, landscape)
 
                 val header: @Composable () -> Unit = {
                     if (m.badge > 0.dp) {
-                        ToneBadge(
-                            polygon = if (isError) MaterialShapes.SoftBurst else MaterialShapes.Cookie9Sided,
-                            icon = Icons.Filled.Lock,
-                            container = if (isError) scheme.errorContainer else scheme.primaryContainer,
-                            content = if (isError) scheme.onErrorContainer else scheme.onPrimaryContainer,
-                            size = m.badge,
-                            iconSize = m.badge * 0.44f,
-                            rotation = heroSpin,
-                        )
+                        Box(Modifier.graphicsLayer { scaleX = badgeScale; scaleY = badgeScale }) {
+                            ToneBadge(
+                                polygon = when {
+                                    isError -> MaterialShapes.SoftBurst
+                                    unlocking -> MaterialShapes.Sunny
+                                    else -> MaterialShapes.Cookie9Sided
+                                },
+                                icon = lockIcon,
+                                container = badgeContainer,
+                                content = badgeContent,
+                                size = m.badge,
+                                iconSize = m.badge * 0.44f,
+                                rotation = heroSpin,
+                            )
+                        }
                         Spacer(Modifier.height(m.spacing))
                     }
                     Text(
-                        "Yougram заблокирован",
+                        if (unlocking) "Yougram разблокирован" else "Yougram заблокирован",
                         style = if (m.badge >= 96.dp) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.titleLargeEmphasized,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(m.spacing))
                     val hint = when {
+                        unlocking -> "Разблокировано"
                         lockedOut -> tr("Слишком много попыток. Повторите через {0} с", remainingSec)
                         message != null -> message.orEmpty()
                         settings.type == LockType.Pattern -> "Нарисуйте графический ключ"
@@ -232,8 +350,16 @@ private fun LockScreen(appLock: AppLock, promptEnabled: Boolean) {
                     }
                     Surface(
                         shape = CircleShape,
-                        color = if (isError) scheme.errorContainer else scheme.surfaceContainerHigh,
-                        contentColor = if (isError) scheme.onErrorContainer else scheme.onSurfaceVariant,
+                        color = when {
+                            isError -> scheme.errorContainer
+                            unlocking -> scheme.primaryContainer
+                            else -> scheme.surfaceContainerHigh
+                        },
+                        contentColor = when {
+                            isError -> scheme.onErrorContainer
+                            unlocking -> scheme.onPrimaryContainer
+                            else -> scheme.onSurfaceVariant
+                        },
                     ) {
                         Text(
                             hint,
@@ -257,7 +383,7 @@ private fun LockScreen(appLock: AppLock, promptEnabled: Boolean) {
                                     }
                                 },
                                 modifier = Modifier.padding(16.dp).size(m.pattern),
-                                enabled = !lockedOut,
+                                enabled = !lockedOut && !unlocking,
                                 isError = isError,
                                 onStart = {
                                     isError = false
@@ -279,16 +405,16 @@ private fun LockScreen(appLock: AppLock, promptEnabled: Boolean) {
                     } else {
                         PinEntry(
                             value = pin,
-                            onValueChange = {
-                                pin = it
+                            onValueChange = { newPin ->
+                                pin = newPin
                                 isError = false
                                 message = null
+                                autoSubmit(newPin)
                             },
                             onSubmit = { submit(pin) },
-                            enabled = !lockedOut,
+                            enabled = !lockedOut && !unlocking,
                             isError = isError,
-                            submitLabel = "Разблокировать",
-                            submitIcon = Icons.Filled.LockOpen,
+                            showSubmit = false,
                             keySize = m.key,
                             keyGap = m.gap,
                             submitHeight = m.submit,

@@ -44,7 +44,11 @@ import app.yougram.feature.settings.general.ArchiveScreen
 import app.yougram.feature.settings.general.CreateChatScreen
 import app.yougram.feature.settings.general.DataStorageScreen
 import app.yougram.feature.settings.general.LanguageScreen
+import app.yougram.feature.settings.general.AccentColorsScreen
+import app.yougram.feature.settings.general.EmojiStatusScreen
+import app.yougram.feature.settings.general.MyPublicChatsScreen
 import app.yougram.feature.settings.general.NetworkUsageScreen
+import app.yougram.feature.settings.general.PassportScreen
 import app.yougram.feature.settings.general.NotificationExceptionsScreen
 import app.yougram.feature.settings.general.NotificationsScreen
 import app.yougram.feature.settings.general.PowerSavingScreen
@@ -166,6 +170,10 @@ fun SettingsPageContent(
             }
             SettingsPage.Stars -> StarsScreen(contentPadding, onGift = { showGift = true })
             SettingsPage.Business -> BusinessScreen(contentPadding)
+            SettingsPage.EmojiStatus -> EmojiStatusScreen(container.chatRepository, container.telegram.client, contentPadding)
+            SettingsPage.AccentColors -> AccentColorsScreen(container.telegram.client, container.telegram.accentColors, container.chatRepository, contentPadding)
+            SettingsPage.Passport -> PassportScreen(container.telegram.client, contentPadding)
+            SettingsPage.PublicChats -> MyPublicChatsScreen(container.groupAdmin, contentPadding, onOpenChat)
             SettingsPage.CreateHub -> CreateHubScreen(container.accountManager, contentPadding, onNavigate)
             SettingsPage.SystemHub -> SystemHubScreen(contentPadding, onNavigate)
             SettingsPage.Music -> app.yougram.feature.settings.player.MusicScreen(container.chatRepository, contentPadding)

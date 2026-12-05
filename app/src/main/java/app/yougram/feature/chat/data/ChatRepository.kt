@@ -81,6 +81,7 @@ import dev.g000sha256.tdl.dto.MessageLiveLocation
 import dev.g000sha256.tdl.dto.LiveLocation
 import dev.g000sha256.tdl.dto.InputMessageLiveLocation
 import app.yougram.feature.chat.location.LiveLocationSharer
+import app.yougram.feature.chat.location.VenueItem
 import dev.g000sha256.tdl.dto.MessageVenue
 import app.yougram.feature.chat.location.LocationItem
 import dev.g000sha256.tdl.dto.MessageContent
@@ -137,6 +138,8 @@ import dev.g000sha256.tdl.dto.Poll
 import dev.g000sha256.tdl.dto.PollTypeQuiz
 import dev.g000sha256.tdl.dto.ReactionTypeCustomEmoji
 import dev.g000sha256.tdl.dto.ReactionTypeEmoji
+import dev.g000sha256.tdl.dto.ReactionTypePaid
+import dev.g000sha256.tdl.dto.PaidReactionTypeRegular
 import dev.g000sha256.tdl.dto.SearchMessagesFilterEmpty
 import dev.g000sha256.tdl.dto.SearchMessagesFilterPinned
 import dev.g000sha256.tdl.dto.Sticker as TdSticker
@@ -387,6 +390,15 @@ data class ReactionItem(
     val customEmojiId: Long = 0L,
 )
 
+/** Эффект сообщения для выбора при отправке. */
+data class EffectItem(val id: Long, val emoji: String, val premium: Boolean)
+
+/** Эффект для проигрывания: эмодзи для метки и файл анимации (.tgs); [animationFileId] 0 — анимации нет. */
+data class EffectData(val id: Long, val emoji: String, val animationFileId: Int)
+
+/** Ключ платной реакции ⭐ в списках реакций ([ReactionItem.emoji]). */
+const val PAID_REACTION = "paid"
+
 /** Реакции сообщения изменились (updateMessageInteractionInfo). */
 data class ReactionEvent(val chatId: Long, val messageId: Long, val reactions: List<ReactionItem>, val viewCount: Int = 0)
 
@@ -481,12 +493,17 @@ data class MessageItem(
     val location: LocationItem? = null,
     /** Карточка нестандартного содержимого (контакт, кубик, игра, счёт, история, подарок, чек-лист); null — обычное. */
     val card: MessageCard? = null,
+    /** Эффект сообщения (анимация при получении); 0 — без эффекта. */
+    val effectId: Long = 0L,
 ) {
     /** Ключ автора: id пользователя (>0) или id чата (<0). */
     val senderKey: Long? get() = senderUserId ?: senderChatId
 }
 
-enum class MessageCardKind { CONTACT, DICE, GAME, INVOICE, STORY, GIFT, CHECKLIST }
+/** Подробности розыгрыша для окна: строки статуса и имена победителей. */
+data class GiveawayDetails(val lines: List<String>, val winners: List<String>)
+
+enum class MessageCardKind { CONTACT, DICE, GAME, INVOICE, STORY, GIFT, CHECKLIST, GIVEAWAY }
 
 /** Данные карточки сообщения без собственного медиа. */
 data class MessageCard(
@@ -500,6 +517,10 @@ data class MessageCard(
     val phone: String = "",
     /** Для чек-листа: пункты, true — выполнен. */
     val items: List<Pair<String, Boolean>> = emptyList(),
+    /** Для карточек розыгрыша: id сообщения-розыгрыша в том же чате; 0 — это само сообщение. */
+    val giveawayMessageId: Long = 0L,
+    /** Для сообщения «Победители розыгрыша»: id победителей. */
+    val winnerIds: List<Long> = emptyList(),
 ) {
     val summary: String get() = when (kind) {
         MessageCardKind.CONTACT -> "👤 $title"
@@ -574,6 +595,8 @@ data class ProfileDetails(
     /** Личный канал пользователя, показанный в профиле (0 — не задан). */
     val personalChatId: Long = 0L,
     val personalChatTitle: String? = null,
+    /** Пользователь в чёрном списке аккаунта. */
+    val blocked: Boolean = false,
 )
 
 /** Подарок, показанный в профиле. Цвета — RGB без альфы (как в TDLib); 0 у обоих — фона нет. */
@@ -737,6 +760,9 @@ class ChatRepository(
     private val plugins: NativePluginManager? = null,
 ) {
     private val client get() = telegram.client
+
+    /** Голосовые чаты групп и каналов (без звука, см. [app.yougram.feature.calls.data.GroupCallRepository]). */
+    val groupCalls: app.yougram.feature.calls.data.GroupCallRepository by lazy { app.yougram.feature.calls.data.GroupCallRepository(client) }
 
     private data class ChatMeta(val isBot: Boolean, val isChannel: Boolean)
     private data class PendingSave(val chatId: Long, val name: String)
@@ -1376,6 +1402,42 @@ class ChatRepository(
     suspend fun blockedUserIds(): Set<Long> =
         client.getBlockedMessageSenders(blockList = BlockListMain(), offset = 0, limit = 100).getOrThrow()
             .senders.mapNotNull { (it as? MessageSenderUser)?.userId }.toSet()
+
+    private fun formatGiveawayDate(seconds: Int): String =
+        java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+            .format(java.util.Date(seconds * 1000L))
+
+    /**
+     * Подробности розыгрыша для окна по нажатию на карточку: свой статус участия или итог и победители.
+     * [messageId] — сообщение-розыгрыш, [winnerIds] — победители из сообщения «Победители розыгрыша».
+     */
+    suspend fun giveawayDetails(chatId: Long, messageId: Long, winnerIds: List<Long>): GiveawayDetails {
+        val winners = winnerIds.map { userName(it) }
+        val lines = mutableListOf<String>()
+        when (val info = client.getGiveawayInfo(chatId = chatId, messageId = messageId).getOrThrow()) {
+            is dev.g000sha256.tdl.dto.GiveawayInfoOngoing -> {
+                lines += tr("Создан: {0}", formatGiveawayDate(info.creationDate))
+                lines += if (info.isEnded) tr("Время вышло, победители выбираются") else tr("Розыгрыш идёт")
+                lines += when (info.status) {
+                    is dev.g000sha256.tdl.dto.GiveawayParticipantStatusEligible -> tr("Вы можете участвовать: подпишитесь на канал")
+                    is dev.g000sha256.tdl.dto.GiveawayParticipantStatusParticipating -> tr("Вы участвуете в розыгрыше")
+                    is dev.g000sha256.tdl.dto.GiveawayParticipantStatusAlreadyWasMember -> tr("Вы вступили в канал до начала розыгрыша и не участвуете")
+                    is dev.g000sha256.tdl.dto.GiveawayParticipantStatusAdministrator -> tr("Администраторы не участвуют")
+                    else -> tr("Вы не можете участвовать в этом розыгрыше")
+                }
+            }
+            is dev.g000sha256.tdl.dto.GiveawayInfoCompleted -> {
+                lines += tr("Создан: {0}", formatGiveawayDate(info.creationDate))
+                lines += tr("Итоги подведены: {0}", formatGiveawayDate(info.actualWinnersSelectionDate))
+                lines += tr("Победителей: {0}", info.winnerCount)
+                if (info.activationCount > 0) lines += tr("Призов получено: {0}", info.activationCount)
+                if (info.wasRefunded) lines += tr("Розыгрыш отменён, оплата возвращена")
+                else if (info.isWinner) lines += tr("Вы победили!")
+            }
+            else -> Unit
+        }
+        return GiveawayDetails(lines, winners)
+    }
 
     suspend fun userName(userId: Long): String = runCatching {
         client.getUser(userId = userId).getOrThrow().let { "${it.firstName} ${it.lastName}".trim() }
@@ -2029,6 +2091,11 @@ class ChatRepository(
                 (t.tag as? ReactionTypeEmoji)?.let { SavedTagItem(it.emoji, t.label, t.count) }
             }
 
+    /** Переименовывает тег «Избранного» [emoji]; пустая [label] снимает подпись (в Telegram нужен Premium). */
+    suspend fun setSavedTagLabel(emoji: String, label: String) {
+        client.setSavedMessagesTagLabel(tag = ReactionTypeEmoji(emoji = emoji), label = label.trim().take(12)).getOrThrow()
+    }
+
     suspend fun setSavedTopicPinned(topicId: Long, pinned: Boolean) {
         client.toggleSavedMessagesTopicIsPinned(savedMessagesTopicId = topicId, isPinned = pinned).getOrThrow()
     }
@@ -2158,6 +2225,8 @@ class ChatRepository(
         formatted: FormattedText? = null,
         /** Премиум-эмодзи, вставленные в текст: смещения считаются в [rawText]. */
         customEmojis: List<CustomEmojiSpan> = emptyList(),
+        /** Эффект сообщения (только личные чаты); 0 — без эффекта. */
+        effectId: Long = 0L,
     ) {
         // Плагинные отправки идут мимо хука, иначе плагин зациклится на собственных сообщениях.
         val text = if (fromPlugin) rawText else plugins?.beforeSend(chatId, rawText, replyToId) ?: return
@@ -2166,7 +2235,7 @@ class ChatRepository(
             topicId = topicParam(chatId),
             replyTo = replyToId?.let { InputMessageReplyToMessage(messageId = it, quote = null, checklistTaskId = 0, pollOptionId = "") }
                 ?: threadReply(chatId),
-            options = schedule?.toSendOptions(),
+            options = if (schedule != null || effectId != 0L) (schedule?.toSendOptions(effectId) ?: effectOptions(effectId)) else null,
             replyMarkup = null,
             inputMessageContent = InputMessageText(
                 text = formatted ?: FormattedText(text = text, entities = if (text == rawText) textEntities(text, mentions, customEmojis) else emptyArray()),
@@ -2181,7 +2250,65 @@ class ChatRepository(
         SendSchedule.WhenOnline -> MessageSchedulingStateSendWhenOnline()
     }
 
-    private fun SendSchedule.toSendOptions() = MessageSendOptions(
+    private fun effectOptions(effectId: Long) = MessageSendOptions(
+        suggestedPostInfo = null,
+        disableNotification = false,
+        fromBackground = false,
+        protectContent = false,
+        allowPaidBroadcast = false,
+        paidMessageStarCount = 0L,
+        updateOrderOfInstalledStickerSets = false,
+        schedulingState = null,
+        effectId = effectId,
+        sendingId = 0,
+        onlyPreview = false,
+    )
+
+    private val effectCache = java.util.concurrent.ConcurrentHashMap<Long, EffectItem>()
+
+    /**
+     * Эффекты сообщений, доступные для отправки. В новой версии TDLib список приходит обновлением
+     * updateAvailableMessageEffects (его хранит TelegramClient.messageEffectIds), а каждый эффект
+     * запрашивается через getMessageEffect. Все обращения к DTO — здесь.
+     */
+    suspend fun messageEffects(): List<EffectItem> =
+        telegram.messageEffectIds.value.mapNotNull { id ->
+            effectCache[id] ?: runCatching {
+                val e = client.getMessageEffect(effectId = id).getOrThrow()
+                EffectItem(e.id, e.emoji, e.isPremium)
+            }.getOrNull()?.also { effectCache[id] = it }
+        }
+
+    private val effectDataCache = java.util.concurrent.ConcurrentHashMap<Long, EffectData>()
+
+    /**
+     * Анимация эффекта для проигрывания. Для эффекта-реакции берётся `effectAnimation`, для премиум-стикера —
+     * `premiumAnimation` полного типа стикера. Все обращения к DTO — здесь.
+     */
+    suspend fun effectData(effectId: Long): EffectData? {
+        if (effectId == 0L) return null
+        effectDataCache[effectId]?.let { return it }
+        return runCatching {
+            val e = client.getMessageEffect(effectId = effectId).getOrThrow()
+            val file = when (val t = e.type) {
+                is dev.g000sha256.tdl.dto.MessageEffectTypeEmojiReaction -> t.effectAnimation.sticker
+                is dev.g000sha256.tdl.dto.MessageEffectTypePremiumSticker -> (t.sticker.fullType as? dev.g000sha256.tdl.dto.StickerFullTypeRegular)?.premiumAnimation
+                else -> null
+            }
+            file?.let { track(it) }
+            EffectData(e.id, e.emoji, file?.id ?: 0)
+        }.getOrNull()?.also { effectDataCache[effectId] = it }
+    }
+
+    /** Платная реакция ⭐: накапливаем и сразу отправляем. */
+    suspend fun sendPaidReaction(chatId: Long, messageId: Long, stars: Long) {
+        client.addPendingPaidMessageReaction(
+            chatId = chatId, messageId = messageId, starCount = stars, type = PaidReactionTypeRegular(),
+        ).getOrThrow()
+        client.commitPendingPaidMessageReactions(chatId = chatId, messageId = messageId).getOrThrow()
+    }
+
+    private fun SendSchedule.toSendOptions(effectId: Long = 0L) = MessageSendOptions(
         suggestedPostInfo = null,
         disableNotification = false,
         fromBackground = false,
@@ -2190,7 +2317,7 @@ class ChatRepository(
         paidMessageStarCount = 0L,
         updateOrderOfInstalledStickerSets = false,
         schedulingState = toSchedulingState(),
-        effectId = 0L,
+        effectId = effectId,
         sendingId = 0,
         onlyPreview = false,
     )
@@ -2385,6 +2512,7 @@ class ChatRepository(
                     isSelf = self,
                     personalChatId = if (personalTitle != null) personalId else 0L,
                     personalChatTitle = personalTitle,
+                    blocked = full?.blockList != null,
                 )
             }
             is ChatTypeSupergroup -> {
@@ -2731,7 +2859,7 @@ class ChatRepository(
                 r.recentReactions.orEmpty().filterNotNull() +
                 r.popularReactions.orEmpty().filterNotNull())
             .filter { !it.needsPremium }
-            .mapNotNull { (it.type as? ReactionTypeEmoji)?.emoji }
+            .mapNotNull { (it.type as? ReactionTypeEmoji)?.emoji ?: if (it.type is ReactionTypePaid) PAID_REACTION else null }
             .distinct()
     }.getOrNull()
 
@@ -2873,12 +3001,12 @@ class ChatRepository(
     private fun captionOf(text: String): FormattedText? =
         text.trim().takeIf { it.isNotEmpty() }?.let { FormattedText(text = it, entities = emptyArray()) }
 
-    private suspend fun sendContent(chatId: Long, content: InputMessageContent) {
+    private suspend fun sendContent(chatId: Long, content: InputMessageContent, effectId: Long = 0L) {
         client.sendMessage(
             chatId = chatId,
             topicId = topicParam(chatId),
             replyTo = threadReply(chatId),
-            options = null,
+            options = if (effectId != 0L) effectOptions(effectId) else null,
             replyMarkup = null,
             inputMessageContent = content,
         ).getOrThrow()
@@ -2887,6 +3015,7 @@ class ChatRepository(
     /** Отправляет GIF/MP4-анимацию как нативное animation-сообщение Telegram. */
     suspend fun sendAnimation(
         chatId: Long, path: String, width: Int = 0, height: Int = 0, duration: Int = 0, caption: String = "",
+        effectId: Long = 0L,
     ) = sendContent(
         chatId,
         InputMessageAnimation(
@@ -2902,10 +3031,11 @@ class ChatRepository(
             showCaptionAboveMedia = false,
             hasSpoiler = false,
         ),
+        effectId,
     )
 
     /** Отправляет уже известный TDLib-стикер по его file id. */
-    suspend fun sendSticker(chatId: Long, fileId: Int, width: Int, height: Int, emoji: String) = sendContent(
+    suspend fun sendSticker(chatId: Long, fileId: Int, width: Int, height: Int, emoji: String, effectId: Long = 0L) = sendContent(
         chatId,
         InputMessageSticker(
             sticker = InputFileId(id = fileId),
@@ -2914,10 +3044,11 @@ class ChatRepository(
             height = height.coerceAtLeast(1),
             emoji = emoji,
         ),
+        effectId,
     )
 
     /** Отправляет локальный WEBP/PNG как нативный Telegram-стикер. */
-    suspend fun sendStickerFile(chatId: Long, path: String, width: Int = 512, height: Int = 512, emoji: String = "🙂") = sendContent(
+    suspend fun sendStickerFile(chatId: Long, path: String, width: Int = 512, height: Int = 512, emoji: String = "🙂", effectId: Long = 0L) = sendContent(
         chatId,
         InputMessageSticker(
             sticker = InputFileLocal(path = path),
@@ -2926,6 +3057,7 @@ class ChatRepository(
             height = height.coerceIn(1, 512),
             emoji = emoji,
         ),
+        effectId,
     )
 
     private fun mapSticker(s: TdSticker): StickerItem {
@@ -3030,7 +3162,7 @@ class ChatRepository(
         }
     }
 
-    suspend fun sendAnimationById(chatId: Long, gif: GifItem) = sendContent(
+    suspend fun sendAnimationById(chatId: Long, gif: GifItem, effectId: Long = 0L) = sendContent(
         chatId,
         InputMessageAnimation(
             animation = InputAnimation(
@@ -3045,10 +3177,11 @@ class ChatRepository(
             showCaptionAboveMedia = false,
             hasSpoiler = false,
         ),
+        effectId,
     )
 
     /** Отправляет фото из локального файла. */
-    suspend fun sendPhoto(chatId: Long, path: String, caption: String = "") = sendContent(
+    suspend fun sendPhoto(chatId: Long, path: String, caption: String = "", effectId: Long = 0L) = sendContent(
         chatId,
         InputMessagePhoto(
             photo = InputPhoto(
@@ -3064,10 +3197,11 @@ class ChatRepository(
             selfDestructType = null,
             hasSpoiler = false,
         ),
+        effectId,
     )
 
     /** Отправляет 2–10 фото одним альбомом; подпись цепляется к первому фото. */
-    suspend fun sendPhotoAlbum(chatId: Long, paths: List<String>, caption: String = "") {
+    suspend fun sendPhotoAlbum(chatId: Long, paths: List<String>, caption: String = "", effectId: Long = 0L) {
         val contents: List<InputMessageContent> = paths.take(10).mapIndexed { index, path ->
             InputMessagePhoto(
                 photo = InputPhoto(
@@ -3088,13 +3222,13 @@ class ChatRepository(
             chatId = chatId,
             topicId = topicParam(chatId),
             replyTo = threadReply(chatId),
-            options = null,
+            options = if (effectId != 0L) effectOptions(effectId) else null,
             inputMessageContents = contents.toTypedArray(),
         ).getOrThrow()
     }
 
     /** Отправляет 2–10 файлов одним альбомом документов; подпись цепляется к первому. */
-    suspend fun sendDocumentAlbum(chatId: Long, paths: List<String>, caption: String = "") {
+    suspend fun sendDocumentAlbum(chatId: Long, paths: List<String>, caption: String = "", effectId: Long = 0L) {
         val contents: List<InputMessageContent> = paths.take(10).mapIndexed { index, path ->
             InputMessageDocument(
                 document = InputDocument(
@@ -3109,13 +3243,13 @@ class ChatRepository(
             chatId = chatId,
             topicId = topicParam(chatId),
             replyTo = threadReply(chatId),
-            options = null,
+            options = if (effectId != 0L) effectOptions(effectId) else null,
             inputMessageContents = contents.toTypedArray(),
         ).getOrThrow()
     }
 
     /** Отправляет любой файл документом (так же уходят видео из галереи). */
-    suspend fun sendDocument(chatId: Long, path: String, caption: String = "") = sendContent(
+    suspend fun sendDocument(chatId: Long, path: String, caption: String = "", effectId: Long = 0L) = sendContent(
         chatId,
         InputMessageDocument(
             document = InputDocument(
@@ -3125,6 +3259,7 @@ class ChatRepository(
             ),
             caption = captionOf(caption),
         ),
+        effectId,
     )
 
     /** Отправляет музыкальный файл как аудио-сообщение (с плеером), а не как обычный документ. */
@@ -3186,7 +3321,7 @@ class ChatRepository(
     )
 
     /** Отправляет видеосообщение-кружок (квадратный mp4, [length] — диаметр в пикселях). */
-    suspend fun sendVideoNote(chatId: Long, path: String, duration: Int, length: Int) = sendContent(
+    suspend fun sendVideoNote(chatId: Long, path: String, duration: Int, length: Int, effectId: Long = 0L) = sendContent(
         chatId,
         InputMessageVideoNote(
             videoNote = InputFileLocal(path = path),
@@ -3195,6 +3330,7 @@ class ChatRepository(
             length = length,
             selfDestructType = null,
         ),
+        effectId,
     )
 
     /** Отправляет опрос (обычный, без режима викторины). */
@@ -3224,12 +3360,12 @@ class ChatRepository(
 
     /** Отправляет геопозицию; [livePeriod] > 0 — трансляция на столько секунд. */
     suspend fun sendLocation(
-        chatId: Long, latitude: Double, longitude: Double, accuracy: Double, livePeriod: Int = 0,
+        chatId: Long, latitude: Double, longitude: Double, accuracy: Double, livePeriod: Int = 0, proximityRadius: Int = 0,
     ) {
         val point = dev.g000sha256.tdl.dto.Location(latitude = latitude, longitude = longitude, horizontalAccuracy = accuracy)
         val content: InputMessageContent = if (livePeriod > 0) {
             InputMessageLiveLocation(
-                location = LiveLocation(location = point, livePeriod = livePeriod, heading = 0, proximityAlertRadius = 0),
+                location = LiveLocation(location = point, livePeriod = livePeriod, heading = 0, proximityAlertRadius = proximityRadius),
             )
         } else {
             InputMessageLocation(location = point)
@@ -3250,7 +3386,7 @@ class ChatRepository(
 
     /** Обновляет координаты одной своей трансляции; [livePeriod] — её исходный период в секундах. */
     suspend fun updateLiveLocation(
-        chatId: Long, messageId: Long, latitude: Double, longitude: Double, accuracy: Double, livePeriod: Int,
+        chatId: Long, messageId: Long, latitude: Double, longitude: Double, accuracy: Double, livePeriod: Int, proximityRadius: Int = 0,
     ) {
         client.editMessageLiveLocation(
             chatId = chatId,
@@ -3260,9 +3396,62 @@ class ChatRepository(
                 location = dev.g000sha256.tdl.dto.Location(latitude = latitude, longitude = longitude, horizontalAccuracy = accuracy),
                 livePeriod = livePeriod,
                 heading = 0,
-                proximityAlertRadius = 0,
+                proximityAlertRadius = proximityRadius,
             ),
         ).getOrThrow()
+    }
+
+    /** Состояние своей трансляции на сервере: [liveUntil] — unix-время конца, [radius] — радиус оповещения. */
+    class LiveState(val liveUntil: Long, val radius: Int)
+
+    /**
+     * Проверяет, что сообщение — всё ещё активная своя трансляция. null — трансляции нет (остановлена, закончилась, чужая);
+     * исключение — не удалось узнать (нет сети, ещё не вошли), тогда запись нужно оставить как есть.
+     */
+    suspend fun liveLocationState(chatId: Long, messageId: Long): LiveState? {
+        val m = client.getMessage(chatId = chatId, messageId = messageId).getOrThrow()
+        val c = m.content as? MessageLiveLocation ?: return null
+        if (!m.isOutgoing || c.expiresIn <= 0) return null
+        return LiveState(System.currentTimeMillis() / 1000 + c.expiresIn, c.location?.proximityAlertRadius ?: 0)
+    }
+
+    private var venueBotId: Long? = null
+
+    /** Id бота поиска мест: опция venue_search_bot_username, иначе foursquare (как в Telegram). */
+    private suspend fun venueBot(): Long? {
+        venueBotId?.let { return it }
+        val name = (client.getOption(name = "venue_search_bot_username").okOrNull() as? dev.g000sha256.tdl.dto.OptionValueString)
+            ?.value?.takeIf { it.isNotBlank() } ?: "foursquare"
+        return client.searchPublicChat(name).okOrNull()?.id?.also { venueBotId = it }
+    }
+
+    /** Места рядом с точкой через inline-бота; пустой [query] — ближайшие. Все обращения к TDLib для мест — здесь. */
+    suspend fun searchVenues(chatId: Long, query: String, latitude: Double, longitude: Double): List<VenueItem> {
+        val bot = venueBot() ?: return emptyList()
+        val res = client.getInlineQueryResults(
+            botUserId = bot,
+            chatId = chatId,
+            userLocation = dev.g000sha256.tdl.dto.Location(latitude = latitude, longitude = longitude, horizontalAccuracy = 0.0),
+            query = query.trim(),
+            offset = "",
+        ).okOrNull() ?: return emptyList()
+        return res.results.mapNotNull { r ->
+            val v = (r as? dev.g000sha256.tdl.dto.InlineQueryResultVenue)?.venue ?: return@mapNotNull null
+            VenueItem(v.id, v.title, v.address, v.location.latitude, v.location.longitude, v.provider, v.type)
+        }
+    }
+
+    /** Отправляет выбранное место как Venue. */
+    suspend fun sendVenue(chatId: Long, v: VenueItem) {
+        sendContent(
+            chatId,
+            dev.g000sha256.tdl.dto.InputMessageVenue(
+                venue = dev.g000sha256.tdl.dto.Venue(
+                    location = dev.g000sha256.tdl.dto.Location(latitude = v.latitude, longitude = v.longitude, horizontalAccuracy = 0.0),
+                    title = v.title, address = v.address, provider = v.provider, id = v.id, type = v.type,
+                ),
+            ),
+        )
     }
 
     private fun locationSummary(l: LocationItem): String = when {
@@ -3289,6 +3478,7 @@ class ChatRepository(
                     livePeriod = live.livePeriod,
                     liveUntil = if (expiresIn > 0) now + expiresIn else 0L,
                     heading = live.heading,
+                    proximityRadius = live.proximityAlertRadius,
                 )
             }
             is MessageVenue -> LocationItem(
@@ -3361,6 +3551,14 @@ class ChatRepository(
     }
 
     /** Выйти из группы или канала. */
+    /** Добавляет пользователя в чёрный список или убирает оттуда. */
+    suspend fun setUserBlocked(userId: Long, blocked: Boolean) {
+        client.setMessageSenderBlockList(
+            senderId = MessageSenderUser(userId = userId),
+            blockList = if (blocked) BlockListMain() else null,
+        ).getOrThrow()
+    }
+
     suspend fun leaveChat(chatId: Long) {
         client.leaveChat(chatId = chatId).getOrThrow()
     }
@@ -3723,13 +3921,19 @@ class ChatRepository(
         is MessagePaidMedia -> c.caption.text
         is MessageVideoNote -> ""
         is MessageCall -> formatCallMessage(c, isOutgoing)
+        is dev.g000sha256.tdl.dto.MessageProximityAlertTriggered -> proximityText(c.distance)
         is MessageLocation, is MessageVenue -> ""
         is dev.g000sha256.tdl.dto.MessageContact, is dev.g000sha256.tdl.dto.MessageDice, is dev.g000sha256.tdl.dto.MessageGame, is dev.g000sha256.tdl.dto.MessageInvoice,
-        is dev.g000sha256.tdl.dto.MessageStory, is dev.g000sha256.tdl.dto.MessageGift, is dev.g000sha256.tdl.dto.MessageChecklist -> ""
+        is dev.g000sha256.tdl.dto.MessageStory, is dev.g000sha256.tdl.dto.MessageGift, is dev.g000sha256.tdl.dto.MessageChecklist,
+        is dev.g000sha256.tdl.dto.MessageGiveaway, is dev.g000sha256.tdl.dto.MessageGiveawayWinners -> ""
         is dev.g000sha256.tdl.dto.MessageAnimatedEmoji -> c.emoji
         is dev.g000sha256.tdl.dto.MessageCustomServiceAction -> c.text
         else -> typeLabel(c)
     }
+
+    /** Текст сервисного сообщения о приближении; единственное обращение к MessageProximityAlertTriggered.distance. */
+    private fun proximityText(meters: Int): String =
+        tr("Участники рядом: {0}", if (meters >= 1000) "%.1f км".format(meters / 1000.0) else "$meters м")
 
     private fun formatCallMessage(call: MessageCall, isOutgoing: Boolean): String {
         val reason = call.discardReason
@@ -3838,6 +4042,7 @@ class ChatRepository(
                 is ReactionTypeEmoji -> ReactionItem(type.emoji, r.totalCount, r.isChosen)
                 is ReactionTypeCustomEmoji ->
                     ReactionItem("ce:${type.customEmojiId}", r.totalCount, r.isChosen, type.customEmojiId)
+                is ReactionTypePaid -> ReactionItem(PAID_REACTION, r.totalCount, r.isChosen)
                 else -> null
             }
         }
@@ -3890,9 +4095,10 @@ class ChatRepository(
         val locationItem = c.toLocationItem()
         val cardItem = c.toCard()
         if (isOutgoing && locationItem != null && locationItem.isLive && locationItem.liveUntil > System.currentTimeMillis() / 1000) {
-            LiveLocationSharer.track(chatId, id, locationItem.livePeriod, locationItem.liveUntil)
+            LiveLocationSharer.track(chatId, id, locationItem.livePeriod, locationItem.liveUntil, locationItem.proximityRadius)
         }
         return MessageItem(
+            effectId = effectId,
             id = id,
             chatId = chatId,
             text = body,
@@ -3962,6 +4168,32 @@ class ChatRepository(
         )
         is dev.g000sha256.tdl.dto.MessageStory -> MessageCard(MessageCardKind.STORY, title = tr("История"), icon = "📖")
         is dev.g000sha256.tdl.dto.MessageGift -> MessageCard(MessageCardKind.GIFT, title = tr("Подарок"), icon = "🎁")
+        is dev.g000sha256.tdl.dto.MessageGiveaway -> {
+            val prizeText = when (val pr = prize) {
+                is dev.g000sha256.tdl.dto.GiveawayPrizePremium -> tr("Premium на {0} мес.", pr.monthCount)
+                is dev.g000sha256.tdl.dto.GiveawayPrizeStars -> "${pr.starCount} ⭐"
+                else -> ""
+            }
+            val lines = listOf(
+                tr("Победителей: {0}", winnerCount),
+                prizeText,
+                parameters.prizeDescription,
+                tr("Итоги: {0}", formatGiveawayDate(parameters.winnersSelectionDate)),
+            ).filter { it.isNotBlank() }
+            MessageCard(MessageCardKind.GIVEAWAY, title = tr("Розыгрыш"), subtitle = lines.joinToString("\n"), icon = "🎁")
+        }
+        is dev.g000sha256.tdl.dto.MessageGiveawayWinners -> MessageCard(
+            MessageCardKind.GIVEAWAY, title = tr("Розыгрыш завершён"),
+            subtitle = tr("Победителей: {0}", winnerCount) +
+                if (unclaimedPrizeCount > 0) "\n" + tr("Призов не получено: {0}", unclaimedPrizeCount) else "",
+            icon = "🏆", giveawayMessageId = giveawayMessageId, winnerIds = winnerUserIds.toList(),
+        )
+        is dev.g000sha256.tdl.dto.MessageGiveawayCompleted -> MessageCard(
+            MessageCardKind.GIVEAWAY, title = tr("Розыгрыш завершён"),
+            subtitle = tr("Победителей: {0}", winnerCount) +
+                if (unclaimedPrizeCount > 0) "\n" + tr("Призов не получено: {0}", unclaimedPrizeCount) else "",
+            icon = "🏆", giveawayMessageId = giveawayMessageId,
+        )
         is dev.g000sha256.tdl.dto.MessageChecklist -> MessageCard(
             MessageCardKind.CHECKLIST, title = list.title.text,
             items = list.tasks.orEmpty().filterNotNull().map { it.text.text to (it.completionDate != 0) },
@@ -4440,7 +4672,7 @@ private val ServiceContentNames = setOf(
     "ExpiredPhoto", "ExpiredVideo", "ExpiredVideoNote", "ExpiredVoiceNote", "ChatBoost", "ChatShared", "UsersShared",
     "PaidMessagesRefunded", "PaidMessagePriceChanged", "GiftedStars", "GiftedPremium", "GiftedTon",
     "ChecklistTasksDone", "ChecklistTasksAdded", "DirectMessagePriceChanged", "ChatHasProtectedContentToggled",
-    "SuggestProfilePhoto", "ChatOwnerLeft", "ChatOwnerChanged", "ChatBackground", "Giveaway", "GiveawayCreated",
-    "GiveawayCompleted", "GiveawayWinners", "GiveawayPrizeStars", "UpgradedGift", "RefundedUpgradedGift",
+    "SuggestProfilePhoto", "ChatOwnerLeft", "ChatOwnerChanged", "ChatBackground", "GiveawayCreated",
+    "GiveawayPrizeStars", "UpgradedGift", "RefundedUpgradedGift",
     "SuggestedPostApprovalFailed", "SuggestedPostApproved", "SuggestedPostDeclined", "SuggestedPostPaid", "SuggestedPostRefunded",
 )

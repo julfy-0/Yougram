@@ -34,6 +34,7 @@ fun MessageCardView(
     card: MessageCard,
     onOpenProfile: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val muted = LocalContentColor.current.copy(alpha = 0.7f)
@@ -64,14 +65,15 @@ fun MessageCardView(
         }
 
         else -> {
-            val clickable = card.kind == MessageCardKind.CONTACT
+            val clickable = card.kind == MessageCardKind.CONTACT || onClick != null
             Row(
                 modifier
                     .widthIn(min = 200.dp, max = 280.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .then(
                         if (clickable) Modifier.clickable {
-                            if (card.userId > 0) onOpenProfile(card.userId)
+                            if (onClick != null) onClick()
+                            else if (card.userId > 0) onOpenProfile(card.userId)
                             else if (card.phone.isNotBlank()) {
                                 try {
                                     context.startActivity(

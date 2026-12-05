@@ -22,6 +22,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.EmojiEmotions
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.Block
@@ -98,6 +101,10 @@ private val searchEntries = listOf(
     SearchEntry(SettingsPage.SystemHub.title, "Данные и память, язык, энергосбережение", Icons.Filled.Settings, SettingsPage.SystemHub, "система данные язык энергосбережение"),
     SearchEntry("Создать группу", "Новая группа с участниками", Icons.Filled.Group, SettingsPage.CreateGroup, "создать группа чат участники новая"),
     SearchEntry("Создать канал", "Публичный или приватный", Icons.Filled.Campaign, SettingsPage.CreateChannel, "создать канал новый паблик подписчики"),
+    SearchEntry("Мои публичные каналы", "Каналы и группы с адресом", Icons.Filled.Campaign, SettingsPage.PublicChats, "публичные каналы мои адрес username обсуждение"),
+    SearchEntry("Эмодзи-статус", "Значок рядом с именем", Icons.Filled.EmojiEmotions, SettingsPage.EmojiStatus, "эмодзи статус premium премиум значок"),
+    SearchEntry("Паспорт", "Личные данные и документы", Icons.Filled.Badge, SettingsPage.Passport, "паспорт passport документы личные данные адрес удостоверение права"),
+    SearchEntry("Цвета профиля и имени", "Цвет имени и фон профиля", Icons.Filled.Palette, SettingsPage.AccentColors, "цвет имени профиль фон акцент оформление premium премиум"),
     SearchEntry("Архивы", "Архивные чаты", Icons.Filled.Archive, SettingsPage.Archive, "архив архивные чаты"),
     SearchEntry("Уведомления", "Звуки, сигналы, бейджи", Icons.Filled.Notifications, SettingsPage.Notifications, "звук сигнал бейдж вибрация"),
     SearchEntry("Данные и память", "Кэш, автозагрузка медиа", Icons.Filled.PieChart, SettingsPage.DataStorage, "кэш память автозагрузка медиа трафик"),

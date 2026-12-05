@@ -6,7 +6,11 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.yougram.feature.groupadmin.data.AdminLogEntry
+import app.yougram.feature.groupadmin.data.BoostDetails
+import app.yougram.feature.groupadmin.data.ChannelAppearance
 import app.yougram.feature.groupadmin.data.ChatStatsResult
+import app.yougram.feature.groupadmin.data.DiscussionChatItem
+import app.yougram.feature.groupadmin.data.DiscussionInfo
 import app.yougram.feature.groupadmin.data.GroupAdminRepository
 import app.yougram.feature.groupadmin.data.InviteLinkItem
 import app.yougram.feature.groupadmin.data.JoinRequestItem
@@ -22,6 +26,8 @@ enum class AdminTab(val title: String) {
     REQUESTS("Заявки"),
     LINKS("Ссылки"),
     STATS("Данные"),
+    BOOSTS("Бусты"),
+    LOOK("Вид"),
     SETTINGS("Режим"),
 }
 
@@ -37,9 +43,22 @@ data class GroupAdminState(
     val slowMode: Int? = null,
     val slowModeLoaded: Boolean = false,
     val autoDelete: Int = 0,
+    /** null — у этого чата нет связи с обсуждением (обычная группа). */
+    val discussion: DiscussionInfo? = null,
+    /** Группы, доступные для привязки; null — ещё не загружены. */
+    val discussionOptions: List<DiscussionChatItem>? = null,
+    val discussionBusy: Boolean = false,
     val stats: ChatStatsResult? = null,
     val statsLoaded: Boolean = false,
     val statsError: String? = null,
+    val graphs: List<app.yougram.feature.groupadmin.data.StatGraph> = emptyList(),
+    val boosts: BoostDetails? = null,
+    val boostsLoaded: Boolean = false,
+    val boostsError: String? = null,
+    val boostBusy: Boolean = false,
+    val look: ChannelAppearance? = null,
+    val lookError: String? = null,
+    val lookBusy: Boolean = false,
     val error: String? = null,
 )
 
@@ -54,7 +73,7 @@ private inline fun <T> safeCall(block: () -> T): Result<T> = try {
 
 class GroupAdminViewModel(
     private val repository: GroupAdminRepository,
-    private val chatId: Long,
+    val chatId: Long,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GroupAdminState())
@@ -74,7 +93,36 @@ class GroupAdminViewModel(
             AdminTab.REQUESTS -> loadRequests()
             AdminTab.LINKS -> loadLinks()
             AdminTab.STATS -> if (!_state.value.statsLoaded) loadStats()
+            AdminTab.BOOSTS -> if (!_state.value.boostsLoaded) loadBoosts()
+            AdminTab.LOOK -> if (_state.value.look == null) loadLook()
             AdminTab.SETTINGS -> if (!_state.value.slowModeLoaded) loadSlowMode()
+        }
+    }
+
+    // ── Вид (цвета канала) ──
+
+    val appearanceColors get() = repository.appearance.colors
+
+    private fun loadLook() {
+        viewModelScope.launch {
+            safeCall { repository.appearance.load(chatId) }
+                .onSuccess { v -> _state.update { it.copy(look = v, lookError = null) } }
+                .onFailure { e -> _state.update { it.copy(lookError = e.message ?: "Не удалось загрузить") } }
+        }
+    }
+
+    /** Применяет цвет/эмодзи имени ([forProfile] = false) или профиля; после успеха перечитывает оформление. */
+    fun applyLook(forProfile: Boolean, colorId: Int, emojiId: Long) {
+        if (_state.value.lookBusy) return
+        _state.update { it.copy(lookBusy = true) }
+        viewModelScope.launch {
+            val r = safeCall {
+                if (forProfile) repository.appearance.setProfileColor(chatId, colorId, emojiId)
+                else repository.appearance.setNameColor(chatId, colorId, emojiId)
+                repository.appearance.load(chatId)
+            }
+            r.onSuccess { v -> _state.update { it.copy(look = v, lookBusy = false) } }
+                .onFailure { e -> _state.update { it.copy(lookBusy = false, error = e.message ?: "Не удалось выполнить действие") } }
         }
     }
 
@@ -161,8 +209,11 @@ class GroupAdminViewModel(
 
     private fun loadSlowMode() = viewModelScope.launch {
         val auto = safeCall { repository.autoDeleteTime(chatId) }.getOrDefault(0)
+        val discussion = safeCall { repository.discussionInfo(chatId) }.getOrNull()
         safeCall { repository.slowModeDelay(chatId) }
-            .onSuccess { delay -> _state.update { it.copy(slowMode = delay, autoDelete = auto, slowModeLoaded = true) } }
+            .onSuccess { delay ->
+                _state.update { it.copy(slowMode = delay, autoDelete = auto, discussion = discussion, slowModeLoaded = true) }
+            }
             .onFailure { e -> _state.update { it.copy(slowModeLoaded = true, error = e.message) } }
     }
 
@@ -175,8 +226,43 @@ class GroupAdminViewModel(
 
     private fun loadStats() = viewModelScope.launch {
         safeCall { repository.stats(chatId) }
-            .onSuccess { r -> _state.update { it.copy(stats = r, statsLoaded = true, statsError = null) } }
+            .onSuccess { r ->
+                _state.update { it.copy(stats = r, statsLoaded = true, statsError = null) }
+                // Графики подгружаются отдельно: карточки с числами не ждут асинхронных токенов.
+                val g = runCatching { repository.graphs(chatId) }.getOrDefault(emptyList())
+                _state.update { it.copy(graphs = g) }
+            }
             .onFailure { e -> _state.update { it.copy(statsLoaded = true, statsError = e.message ?: "Статистика недоступна") } }
+    }
+
+    /** Подробный график для точки [x] (по часам выбранного дня); null — сервер не дал. */
+    suspend fun zoomGraph(graph: app.yougram.feature.groupadmin.data.StatGraph, x: Long): app.yougram.feature.groupadmin.data.StatGraph? =
+        repository.zoomGraph(chatId, graph, x)
+
+    fun loadBoosts() = viewModelScope.launch {
+        safeCall { repository.boostDetails(chatId) }
+            .onSuccess { r -> _state.update { it.copy(boosts = r, boostsLoaded = true, boostsError = null) } }
+            .onFailure { e -> _state.update { it.copy(boostsLoaded = true, boostsError = e.message ?: "Бусты недоступны") } }
+    }
+
+    fun boostChat() = viewModelScope.launch {
+        _state.update { it.copy(boostBusy = true) }
+        safeCall { repository.boost(chatId) }
+            .onSuccess { _state.update { s -> s.copy(boostBusy = false) }; loadBoosts() }
+            .onFailure { e -> _state.update { it.copy(boostBusy = false, error = e.message) } }
+    }
+
+    fun launchGiveaway(
+        item: app.yougram.feature.groupadmin.data.PrepaidGiveawayItem,
+        selectionDate: Int,
+        onlyNewMembers: Boolean,
+        publicWinners: Boolean,
+        prize: String,
+    ) = viewModelScope.launch {
+        _state.update { it.copy(boostBusy = true) }
+        safeCall { repository.launchGiveaway(chatId, item.id, item.winners, selectionDate, onlyNewMembers, publicWinners, prize, item.stars) }
+            .onSuccess { _state.update { s -> s.copy(boostBusy = false) }; loadBoosts() }
+            .onFailure { e -> _state.update { it.copy(boostBusy = false, error = e.message ?: "Не удалось запустить розыгрыш") } }
     }
 
     fun setAutoDelete(seconds: Int) = viewModelScope.launch {
@@ -184,6 +270,41 @@ class GroupAdminViewModel(
         _state.update { it.copy(autoDelete = seconds) }
         safeCall { repository.setAutoDeleteTime(chatId, seconds) }
             .onFailure { e -> _state.update { it.copy(autoDelete = before, error = e.message) } }
+    }
+
+    // ── Группа обсуждения ──
+
+    /** Подгрузить список групп для выбора (показывается в диалоге). */
+    fun loadDiscussionOptions() = viewModelScope.launch {
+        _state.update { it.copy(discussionOptions = null) }
+        safeCall { repository.suitableDiscussionChats() }
+            .onSuccess { list -> _state.update { it.copy(discussionOptions = list) } }
+            .onFailure { e -> _state.update { it.copy(discussionOptions = emptyList(), error = e.message) } }
+    }
+
+    fun clearDiscussionOptions() = _state.update { it.copy(discussionOptions = null) }
+
+    /** Привязать выбранную группу к каналу (только для канала). */
+    fun linkDiscussion(groupId: Long) = viewModelScope.launch {
+        _state.update { it.copy(discussionBusy = true) }
+        safeCall { repository.setDiscussionGroup(chatId, groupId) }
+            .onSuccess { reloadDiscussion() }
+            .onFailure { e -> _state.update { it.copy(discussionBusy = false, error = e.message) } }
+    }
+
+    /** Отвязать: из канала — его группу, из группы — её канал (команда идёт на канал). */
+    fun unlinkDiscussion() = viewModelScope.launch {
+        val info = _state.value.discussion ?: return@launch
+        val channelId = if (info.isChannel) chatId else info.linked?.chatId ?: return@launch
+        _state.update { it.copy(discussionBusy = true) }
+        safeCall { repository.setDiscussionGroup(channelId, 0L) }
+            .onSuccess { reloadDiscussion() }
+            .onFailure { e -> _state.update { it.copy(discussionBusy = false, error = e.message) } }
+    }
+
+    private suspend fun reloadDiscussion() {
+        val info = safeCall { repository.discussionInfo(chatId) }.getOrNull()
+        _state.update { it.copy(discussion = info, discussionBusy = false, discussionOptions = null) }
     }
 
     companion object {

@@ -76,7 +76,7 @@ fun isWebUrl(url: String): Boolean =
 
 /** Ссылки Telegram лучше отдавать системе: их откроет само приложение Telegram. */
 fun isTelegramUrl(url: String): Boolean {
-    if (url.startsWith("tg:", ignoreCase = true)) return true
+    if (url.startsWith("tg:", ignoreCase = true) || url.startsWith("telegrampassport:", ignoreCase = true)) return true
     val host = runCatching { Uri.parse(url).host }.getOrNull()?.lowercase() ?: return false
     return host == "t.me" || host.endsWith(".t.me") || host == "telegram.me" || host == "telegram.dog"
 }

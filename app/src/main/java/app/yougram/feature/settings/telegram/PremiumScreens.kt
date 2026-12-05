@@ -9,6 +9,9 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -255,6 +259,7 @@ fun GiftSheet(repository: ChatRepository, onOpenChat: (Long) -> Unit, onDismiss:
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = scheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(Modifier.navigationBarsPadding()) {
             Row(
@@ -270,31 +275,60 @@ fun GiftSheet(repository: ChatRepository, onOpenChat: (Long) -> Unit, onDismiss:
                     size = 56.dp,
                     iconSize = 26.dp,
                 )
-                Text("Отправить подарок", style = MaterialTheme.typography.titleLargeEmphasized)
+                Column(Modifier.weight(1f)) {
+                    Text("Отправить подарок", style = MaterialTheme.typography.titleLargeEmphasized)
+                    Text("Выберите, кому", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                }
             }
-            OutlinedTextField(
+            // Поиск: заливка вместо контура, полностью скруглённая «таблетка», кнопка очистки.
+            androidx.compose.material3.TextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                placeholder = { Text("Поиск людей для отправки подарка…") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+                placeholder = { Text("Поиск людей") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        androidx.compose.material3.IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = tr("Очистить"))
+                        }
+                    }
+                },
                 singleLine = true,
-                shape = RoundedCornerShape(28.dp),
+                shape = androidx.compose.foundation.shape.CircleShape,
+                colors = androidx.compose.material3.TextFieldDefaults.colors(
+                    focusedContainerColor = scheme.surfaceContainerHigh,
+                    unfocusedContainerColor = scheme.surfaceContainerHigh,
+                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                ),
             )
             LazyColumn(
                 Modifier.heightIn(max = 480.dp).motionBlurVertical(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 val profile = me
                 if (profile != null && query.isBlank()) {
                     item { GiftSection("Это вы") }
                     item {
-                        GiftPerson(profile.name, "приобретите себе подарок", profile.avatarFileId, repository) { open(profile.id) }
+                        GiftPerson(profile.name, "приобретите себе подарок", profile.avatarFileId, repository, 0, 1, highlighted = true) { open(profile.id) }
                     }
                 }
                 if (shown.isNotEmpty()) item { GiftSection("Контакты") }
-                items(shown, key = { it.id }) { c ->
-                    GiftPerson(c.name, c.statusText, c.avatarFileId, repository) { open(c.id) }
+                itemsIndexed(shown, key = { _, c -> c.id }) { index, c ->
+                    GiftPerson(c.name, c.statusText, c.avatarFileId, repository, index, shown.size) { open(c.id) }
+                }
+                if (shown.isEmpty() && query.isNotBlank()) {
+                    item {
+                        Text(
+                            "Никого не найдено",
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -305,28 +339,55 @@ fun GiftSheet(repository: ChatRepository, onOpenChat: (Long) -> Unit, onDismiss:
 private fun GiftSection(text: String) {
     Text(
         text,
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
         style = MaterialTheme.typography.labelLargeEmphasized,
         color = MaterialTheme.colorScheme.primary,
     )
 }
 
+/** Плитка человека в сегментированном списке M3E: крупные внешние углы, узкие внутренние, при нажатии плитка «морфится» в крупные углы. */
 @Composable
-private fun GiftPerson(name: String, subtitle: String, avatarFileId: Int?, repository: ChatRepository, onClick: () -> Unit) {
+private fun GiftPerson(
+    name: String,
+    subtitle: String,
+    avatarFileId: Int?,
+    repository: ChatRepository,
+    index: Int,
+    count: Int,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val outer = 28.dp
+    val inner = 8.dp
+    val baseTop = if (index == 0) outer else inner
+    val baseBottom = if (index == count - 1) outer else inner
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.Dp>()
+    val big = 28.dp
+    val topStart by androidx.compose.animation.core.animateDpAsState(if (pressed) big else baseTop, spec, label = "ts")
+    val topEnd by androidx.compose.animation.core.animateDpAsState(if (pressed) big else baseTop, spec, label = "te")
+    val bottomStart by androidx.compose.animation.core.animateDpAsState(if (pressed) big else baseBottom, spec, label = "bs")
+    val bottomEnd by androidx.compose.animation.core.animateDpAsState(if (pressed) big else baseBottom, spec, label = "be")
+    val shape = RoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart)
     Row(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .heightIn(min = 72.dp)
+            .clip(shape)
+            .background(if (highlighted) scheme.primaryContainer else scheme.surfaceContainerHigh)
+            .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FileAvatar(title = name, fileId = avatarFileId, fileState = repository::fileState)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                color = if (highlighted) scheme.onPrimaryContainer else scheme.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                color = if (highlighted) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant)
         }
     }
 }

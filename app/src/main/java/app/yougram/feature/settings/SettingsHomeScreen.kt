@@ -117,6 +117,7 @@ enum class SettingsPage(val title: String) {
     PowerSaving("Энергосбережение"),
     CreateGroup("Создать группу"),
     CreateChannel("Создать канал"),
+    PublicChats("Мои публичные каналы"),
     Language("Язык"),
     About("О приложении"),
     Blocked("Чёрный список"),
@@ -133,6 +134,9 @@ enum class SettingsPage(val title: String) {
     Premium("Telegram Premium"),
     Stars("Звёзды Telegram"),
     Business("Telegram для бизнеса"),
+    EmojiStatus("Эмодзи-статус"),
+    AccentColors("Цвета профиля и имени"),
+    Passport("Паспорт"),
     TelegramHub("Telegram"),
     CreateHub("Создать / Добавить"),
     SystemHub("Система"),
@@ -149,10 +153,10 @@ enum class SettingsPage(val title: String) {
             Blocked, Websites -> Privacy
             NotificationExceptions -> Notifications
             DataStorage, NetworkUsage, Stickers, Language, PowerSaving -> SystemHub
-            CreateGroup, CreateChannel -> CreateHub
+            CreateGroup, CreateChannel, PublicChats -> CreateHub
             Ghost, Spy, MessageFilters, HiddenChats, MessageNotes, AutoReply -> Extras
             SharedFilters, ShadowBan -> MessageFilters
-            Premium, Stars, Business -> TelegramHub
+            Premium, Stars, Business, EmojiStatus, AccentColors, Passport -> TelegramHub
             Update -> Home
             else -> Home
         }

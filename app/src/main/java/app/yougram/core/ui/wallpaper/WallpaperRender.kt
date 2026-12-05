@@ -109,6 +109,7 @@ fun WallpaperBackground(config: WallpaperConfig, modifier: Modifier = Modifier, 
         WallpaperKind.Preset -> GradientCanvas(config.resolvePreset(), config, null, 0f, modifier, patternScale)
         WallpaperKind.Pattern -> GradientCanvas(config.resolvePreset(), config, config.pattern, config.patternIntensity, modifier, patternScale)
         WallpaperKind.Photo -> PhotoWallpaper(config, modifier)
+        WallpaperKind.Topo -> TopoWallpaper(modifier)
     }
 }
 
@@ -137,6 +138,37 @@ private fun GradientCanvas(
         if (pattern != null) {
             drawPattern(pattern, shapes, ink.copy(alpha = intensity.coerceIn(0.03f, 0.5f)), 34.dp.toPx() * scale)
         }
+    }
+}
+
+/**
+ * Цвета обоев по умолчанию из текущей схемы: чёрный фон картинки — тёмный акцент, линии — светлый акцент.
+ * Из пары primary/primaryContainer берутся тёмный и светлый тон (в тёмной теме primary светлее, в светлой — наоборот).
+ */
+@Composable
+fun topoColors(): Pair<Color, Color> {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    return remember(scheme.primary, scheme.primaryContainer) {
+        val a = scheme.primary
+        val b = scheme.primaryContainer
+        val light = if (a.luminance() >= b.luminance()) a else b
+        val dark = if (a.luminance() >= b.luminance()) b else a
+        androidx.compose.ui.graphics.lerp(dark, Color.Black, 0.4f) to light
+    }
+}
+
+/** Обои по умолчанию: картинка-маска (белые линии на прозрачном) красится в светлый акцент поверх тёмного акцента. */
+@Composable
+fun TopoWallpaper(modifier: Modifier = Modifier) {
+    val (dark, light) = topoColors()
+    Box(modifier.clipToBounds().background(dark)) {
+        Image(
+            painter = androidx.compose.ui.res.painterResource(app.yougram.R.drawable.topo_wallpaper),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(light),
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 

@@ -65,14 +65,14 @@ import kotlinx.coroutines.flow.flowOf
 
 /** Миниатюра стикера: без подложки и фона, только сам стикер; пружинное нажатие. */
 @Composable
-fun StickerThumb(sticker: StickerItem, viewModel: ChatViewModel, size: Dp, onClick: () -> Unit) {
+fun StickerThumb(sticker: StickerItem, viewModel: ChatViewModel, size: Dp, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val fileId = sticker.thumbFileId ?: sticker.fileId
     val state by viewModel.fileState(fileId).collectAsState(FileState())
     LaunchedEffect(fileId) { viewModel.download(fileId, 8) }
     val bitmap = rememberFileBitmap(state.path, 256)
     val needsFull = sticker.thumbFileId == null && sticker.format != StickerFmt.STATIC
     Box(
-        Modifier.size(size).pickerPressable(RoundedCornerShape(20.dp), onClick),
+        Modifier.size(size).pickerPressable(RoundedCornerShape(20.dp), onLongClick = onLongClick, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -98,7 +98,7 @@ private fun SetChip(selected: Boolean, onClick: () -> Unit, content: @Composable
     )
     val shape = RoundedCornerShape(corner)
     Surface(
-        modifier = Modifier.size(44.dp).pickerPressable(shape, onClick),
+        modifier = Modifier.size(44.dp).pickerPressable(shape, onClick = onClick),
         shape = shape,
         color = container,
     ) {
@@ -144,6 +144,8 @@ fun StickerTab(
     onQueryChange: (String) -> Unit,
     onPickFile: () -> Unit,
     onSent: () -> Unit,
+    /** Долгое нажатие на стикер (выбор эффекта); null — в этом чате эффектов нет. */
+    onStickerLongPress: ((StickerItem) -> Unit)? = null,
 ) {
     val stickers by viewModel.stickers.collectAsState()
     val sets by viewModel.stickerSets.collectAsState()
@@ -233,7 +235,7 @@ fun StickerTab(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 items(stickers, key = { it.fileId }) { sticker ->
-                    StickerThumb(sticker, viewModel, 76.dp) {
+                    StickerThumb(sticker, viewModel, 76.dp, onLongClick = onStickerLongPress?.let { f -> { f(sticker) } }) {
                         viewModel.sendSticker(sticker)
                         onSent()
                     }
@@ -244,14 +246,14 @@ fun StickerTab(
 }
 
 @Composable
-private fun GifThumb(gif: GifItem, viewModel: ChatViewModel, onClick: () -> Unit) {
+private fun GifThumb(gif: GifItem, viewModel: ChatViewModel, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val fileId = gif.thumbFileId
     val state by (fileId?.let(viewModel::fileState) ?: flowOf(FileState()))
         .collectAsState(FileState())
     LaunchedEffect(fileId) { fileId?.let { viewModel.download(it, 8) } }
     val bitmap = rememberFileBitmap(state.path, 384)
     Surface(
-        modifier = Modifier.size(110.dp).pickerPressable(RoundedCornerShape(24.dp), onClick),
+        modifier = Modifier.size(110.dp).pickerPressable(RoundedCornerShape(24.dp), onLongClick = onLongClick, onClick = onClick),
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
@@ -271,7 +273,13 @@ private fun GifThumb(gif: GifItem, viewModel: ChatViewModel, onClick: () -> Unit
 }
 
 @Composable
-fun GifTab(viewModel: ChatViewModel, onPickFile: () -> Unit, onSent: () -> Unit) {
+fun GifTab(
+    viewModel: ChatViewModel,
+    onPickFile: () -> Unit,
+    onSent: () -> Unit,
+    /** Долгое нажатие на GIF (выбор эффекта); null — в этом чате эффектов нет. */
+    onGifLongPress: ((GifItem) -> Unit)? = null,
+) {
     val gifs by viewModel.gifs.collectAsState()
     LaunchedEffect(Unit) { viewModel.loadGifs() }
     Column(Modifier.fillMaxWidth()) {
@@ -280,7 +288,7 @@ fun GifTab(viewModel: ChatViewModel, onPickFile: () -> Unit, onSent: () -> Unit)
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                modifier = Modifier.height(44.dp).pickerPressable(CircleShape, onPickFile),
+                modifier = Modifier.height(44.dp).pickerPressable(CircleShape, onClick = onPickFile),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -313,7 +321,7 @@ fun GifTab(viewModel: ChatViewModel, onPickFile: () -> Unit, onSent: () -> Unit)
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 items(gifs, key = { it.fileId }) { gif ->
-                    GifThumb(gif, viewModel) {
+                    GifThumb(gif, viewModel, onLongClick = onGifLongPress?.let { f -> { f(gif) } }) {
                         viewModel.sendGif(gif)
                         onSent()
                     }

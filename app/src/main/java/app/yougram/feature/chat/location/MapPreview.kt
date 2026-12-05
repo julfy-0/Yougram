@@ -37,11 +37,11 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.tan
 
-private val tileCache = LruCache<String, Bitmap>(48)
+internal val tileCache = LruCache<String, Bitmap>(48)
 
-private fun tileKey(z: Int, x: Int, y: Int) = "$z/$x/$y"
+internal fun tileKey(z: Int, x: Int, y: Int) = "$z/$x/$y"
 
-private suspend fun loadTile(z: Int, x: Int, y: Int): Bitmap? = withContext(Dispatchers.IO) {
+internal suspend fun loadTile(z: Int, x: Int, y: Int): Bitmap? = withContext(Dispatchers.IO) {
     val n = 1 shl z
     if (y < 0 || y >= n) return@withContext null
     val wx = ((x % n) + n) % n

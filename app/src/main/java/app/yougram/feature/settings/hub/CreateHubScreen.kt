@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.Composable
@@ -51,6 +52,13 @@ fun CreateHubScreen(
                         icon = Icons.Filled.Campaign,
                         polygon = MaterialShapes.Clover4Leaf,
                         onClick = { onNavigate(SettingsPage.CreateChannel) },
+                    ),
+                    HubTile(
+                        title = "Мои публичные каналы",
+                        subtitle = "Каналы и группы с публичным адресом",
+                        icon = Icons.Filled.Public,
+                        polygon = MaterialShapes.Flower,
+                        onClick = { onNavigate(SettingsPage.PublicChats) },
                     ),
                 ),
             )
