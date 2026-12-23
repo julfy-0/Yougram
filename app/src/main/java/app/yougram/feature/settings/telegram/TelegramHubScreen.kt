@@ -9,7 +9,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Badge
@@ -117,13 +117,6 @@ fun TelegramHubScreen(
                         onClick = { onNavigate(SettingsPage.AccentColors) },
                     ),
                     HubTile(
-                        title = "Паспорт",
-                        subtitle = "Личные данные и документы",
-                        icon = Icons.Filled.Badge,
-                        polygon = MaterialShapes.Clover4Leaf,
-                        onClick = { onNavigate(SettingsPage.Passport) },
-                    ),
-                    HubTile(
                         title = "Отправить подарок",
                         subtitle = "Выберите друга из контактов",
                         icon = Icons.Filled.CardGiftcard,
@@ -135,7 +128,7 @@ fun TelegramHubScreen(
 
             ExpressiveSectionHeader("Помощь")
             SettingGroup {
-                item { SettingRow("Задать вопрос", icon = Icons.Filled.ChatBubble, onClick = { askDialog = true }) }
+                item { SettingRow("Задать вопрос", icon = Icons.Filled.Forum, onClick = { askDialog = true }) }
                 item { SettingRow("Вопросы о Telegram", icon = Icons.Filled.QuestionMark, onClick = { openUrl("https://telegram.org/faq") }) }
                 item { SettingRow("Возможности Telegram", icon = Icons.Filled.Lightbulb, onClick = { openUrl("https://telegram.org/tour") }) }
                 item { SettingRow("Политика конфиденциальности", icon = Icons.Filled.VerifiedUser, onClick = { openUrl("https://telegram.org/privacy") }) }
@@ -151,7 +144,7 @@ fun TelegramHubScreen(
                 icon = {
                     ToneBadge(
                         polygon = MaterialShapes.Cookie6Sided,
-                        icon = Icons.Filled.ChatBubble,
+                        icon = Icons.Filled.Forum,
                         container = scheme.primaryContainer,
                         content = scheme.onPrimaryContainer,
                         size = 64.dp,

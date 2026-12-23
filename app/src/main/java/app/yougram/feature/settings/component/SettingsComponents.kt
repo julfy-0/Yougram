@@ -2,6 +2,8 @@
 
 package app.yougram.feature.settings.component
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
 import app.yougram.core.i18n.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -337,10 +339,27 @@ fun SettingRow(
 
 /** Переключатель с галочкой на бегунке. [onCheckedChange] = null — переключает строка целиком (см. SwitchRow). */
 @Composable
-fun CheckSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?) {
+fun CheckSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?) =
+    CheckSwitch(checked, onCheckedChange, enabled = true)
+
+@Composable
+fun CheckSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean) {
+    val scheme = MaterialTheme.colorScheme
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        colors = androidx.compose.material3.SwitchDefaults.colors(
+            // Включённый: яркая дорожка primary и светлый бегунок (раньше был почти цвета фона).
+            checkedTrackColor = scheme.primary,
+            checkedBorderColor = scheme.primary,
+            checkedThumbColor = scheme.onPrimary,
+            checkedIconColor = scheme.primary,
+            uncheckedTrackColor = scheme.surfaceContainerHighest,
+            uncheckedBorderColor = scheme.outline,
+            uncheckedThumbColor = scheme.outline,
+            uncheckedIconColor = scheme.surfaceContainerHighest,
+        ),
         thumbContent = {
             Icon(
                 if (checked) Icons.Filled.Check else Icons.Filled.Close,
@@ -363,6 +382,13 @@ fun <T> ConnectedChoiceGroup(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val choices = androidx.compose.material3.ToggleButtonDefaults.colors(
+        containerColor = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurfaceVariant,
+        checkedContainerColor = scheme.selectionFill,
+        checkedContentColor = scheme.selectionInk,
+    )
     val sticky = app.yougram.core.ui.adaptive.rememberIsTwoPane()
     val rows = if (LocalDensity.current.fontScale > 1.3f) options.chunked(2) else listOf(options)
     Column(
@@ -387,6 +413,7 @@ fun <T> ConnectedChoiceGroup(
                     // его нет в некоторых версиях material3).
                     when {
                         row.size == 1 -> ToggleButton(
+                            colors = choices,
                             checked = option == selected,
                             onCheckedChange = { checked -> if (checked) onSelect(option) },
                             modifier = Modifier.weight(1f),
@@ -394,6 +421,7 @@ fun <T> ConnectedChoiceGroup(
                             content = buttonContent,
                         )
                         else -> ToggleButton(
+                            colors = choices,
                             checked = option == selected,
                             onCheckedChange = { checked -> if (checked) onSelect(option) },
                             modifier = Modifier.weight(1f),

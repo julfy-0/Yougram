@@ -110,6 +110,7 @@ fun WallpaperBackground(config: WallpaperConfig, modifier: Modifier = Modifier, 
         WallpaperKind.Pattern -> GradientCanvas(config.resolvePreset(), config, config.pattern, config.patternIntensity, modifier, patternScale)
         WallpaperKind.Photo -> PhotoWallpaper(config, modifier)
         WallpaperKind.Topo -> TopoWallpaper(modifier)
+        WallpaperKind.Doodles -> DoodleWallpaper(config.doodleDesign, config.patternIntensity, modifier, config.doodleScale)
     }
 }
 
@@ -148,25 +149,28 @@ private fun GradientCanvas(
 @Composable
 fun topoColors(): Pair<Color, Color> {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
-    return remember(scheme.primary, scheme.primaryContainer) {
+    return remember(scheme.primary, scheme.primaryContainer, scheme.surface) {
         val a = scheme.primary
         val b = scheme.primaryContainer
         val light = if (a.luminance() >= b.luminance()) a else b
         val dark = if (a.luminance() >= b.luminance()) b else a
-        androidx.compose.ui.graphics.lerp(dark, Color.Black, 0.4f) to light
+        if (scheme.surface.luminance() > 0.5f) {
+            val paper = androidx.compose.ui.graphics.lerp(light, scheme.surface, 0.42f)
+            paper to androidx.compose.ui.graphics.lerp(paper, dark, 0.27f)
+        } else androidx.compose.ui.graphics.lerp(dark, Color.Black, 0.4f) to light
     }
 }
 
-/** Обои по умолчанию: картинка-маска (белые линии на прозрачном) красится в светлый акцент поверх тёмного акцента. */
+/** Обои по умолчанию: картинка-маска (белые линии на прозрачном) окрашивается по яркости темы. */
 @Composable
 fun TopoWallpaper(modifier: Modifier = Modifier) {
-    val (dark, light) = topoColors()
-    Box(modifier.clipToBounds().background(dark)) {
+    val (paper, lines) = topoColors()
+    Box(modifier.clipToBounds().background(paper)) {
         Image(
             painter = androidx.compose.ui.res.painterResource(app.yougram.R.drawable.topo_wallpaper),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(light),
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(lines),
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -175,8 +179,8 @@ fun TopoWallpaper(modifier: Modifier = Modifier) {
 @Composable
 private fun PhotoWallpaper(config: WallpaperConfig, modifier: Modifier) {
     val context = LocalContext.current
-    val store = remember { WallpaperStore.get(context) }
-    val bitmap by produceState<ImageBitmap?>(null, config.photoStamp) {
+    val store = app.yougram.core.ui.wallpaper.LocalWallpaperStore.current ?: remember { WallpaperStore.get(context) }
+    val bitmap by produceState<ImageBitmap?>(null, store, config.photoStamp) {
         value = withContext(Dispatchers.IO) {
             runCatching { android.graphics.BitmapFactory.decodeFile(store.photoFile.path)?.asImageBitmap() }.getOrNull()
         }

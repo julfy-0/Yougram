@@ -21,7 +21,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
@@ -78,7 +78,7 @@ import kotlinx.coroutines.withContext
 
 private val CallsSavingOptions = listOf("Никогда", "Только в роуминге", "Всегда")
 
-private enum class DataDialog { ClearCache, ResetAutoDownload, CallsSaving, Proxy, Drafts, StorageWarn, StorageCap, CacheTtl, Breakdown }
+private enum class DataDialog { ClearCache, LightDatabase, ResetAutoDownload, CallsSaving, Proxy, Drafts, StorageWarn, StorageCap, CacheLimit, CacheTtl, Breakdown }
 
 private const val GB = 1L shl 30
 
@@ -112,6 +112,12 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
         traffic = appTrafficBytes()
     }
     var dialog by remember { mutableStateOf<DataDialog?>(null) }
+    fun showCache() {
+        if (!state.clearingCache) {
+            viewModel.loadCacheSizes()
+            dialog = DataDialog.ClearCache
+        }
+    }
     val storage = state.storage
     fun size(bytes: Long) = Formatter.formatFileSize(context, bytes)
 
@@ -119,7 +125,7 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
         SettingsPageColumn(contentPadding) {
             HubSummaryCard(
                 title = storage?.let { size(it.filesBytes + it.databaseBytes) } ?: "…",
-                subtitle = "Занято приложением на устройстве",
+                subtitle = "Файлы и база текущего аккаунта",
                 icon = Icons.Filled.PieChart,
                 polygon = MaterialShapes.Cookie9Sided,
                 chips = if (storage != null) {
@@ -136,18 +142,19 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
                 item { SettingRow("Использование трафика", icon = Icons.Filled.BarChart, value = size(traffic)) }
                 item {
                     SettingRow(
-                        "Сжать базу данных",
-                        subtitle = "Освобождает место, которое база Telegram заняла и не вернула. Выполнится при следующем запуске приложения",
-                        icon = Icons.Filled.Compress,
-                        onClick = {
-                            app.yougram.core.telegram.requestDbCompact(context)
-                            Toast.makeText(context, tr("Перезапустите приложение — база сожмётся при запуске"), Toast.LENGTH_LONG).show()
-                        },
+                        "База Telegram",
+                        subtitle = "Зашифрована на этом устройстве. Загруженные медиафайлы хранятся отдельно.",
+                        icon = Icons.Filled.Lock,
                     )
                 }
             }
-            DangerButton("Очистить память", Icons.Filled.Delete, onClick = { viewModel.loadCacheSizes(); dialog = DataDialog.ClearCache })
-            SettingsFootnote("Медиа, файлы и переписки на устройстве — всё можно загрузить заново.")
+            if (state.clearingCache) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                SettingsFootnote("Очищаем кэш…")
+            } else {
+                DangerButton("Очистить кэш", Icons.Filled.Delete, onClick = ::showCache)
+                SettingsFootnote("Можно выбрать категории файлов. Переписки и вход в аккаунт сохранятся.")
+            }
 
             ExpressiveSectionHeader("Лимиты памяти")
             SettingGroup {
@@ -155,14 +162,26 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
                     SwitchRow(
                         "Лёгкая база",
                         prefs.lightDatabase,
-                        { v -> settings.updateDataPrefs { it.copy(lightDatabase = v) } },
-                        subtitle = "Не хранить сообщения на устройстве: база почти не растёт, история грузится с сервера. Нужен перезапуск",
+                        { enable ->
+                            if (enable) dialog = DataDialog.LightDatabase
+                            else settings.updateDataPrefs { it.copy(lightDatabase = false) }
+                        },
+                        subtitle = "Загружать историю с сервера после перезапуска. Секретные чаты могут потерять историю.",
+                    )
+                }
+                item {
+                    SettingRow(
+                        "Размер кэша",
+                        subtitle = "При заполнении удалять старые копии медиа этого аккаунта",
+                        icon = Icons.Filled.Storage,
+                        value = gbLabel(prefs.cacheLimitBytes, "Без лимита"),
+                        onClick = { dialog = DataDialog.CacheLimit },
                     )
                 }
                 item {
                     SettingRow(
                         "Автоочистка кэша",
-                        subtitle = "Удалять файлы, которые давно не открывали. Срабатывает при запуске приложения",
+                        subtitle = "Удалять файлы, которые давно не открывали. Проверяется и при работе приложения",
                         icon = Icons.Filled.Timer,
                         value = if (prefs.cacheTtlDays <= 0) "Выкл." else tr("{0} дн.", prefs.cacheTtlDays),
                         onClick = { dialog = DataDialog.CacheTtl },
@@ -187,13 +206,13 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
                     )
                 }
             }
-            SettingsFootnote("Считается вся память приложения: скачанные файлы и база. Фото, видео и файлы выше лимита по-прежнему можно скачать вручную — нажатием на сообщение. Превью, стикеры и аватарки загружаются всегда, они маленькие.")
+            SettingsFootnote("Размер кэша относится к медиа, которые можно скачать снова. Базы и сохранённые копии учитываются отдельно. Ручная загрузка доступна всегда. Новые файлы защищены от автоочистки 10 минут, поэтому размер может временно превысить лимит.")
 
             ExpressiveSectionHeader("Автозагрузка медиа")
             SettingGroup {
-                item { SwitchRow("Через мобильную сеть", prefs.autoMobile, { v -> settings.updateDataPrefs { it.copy(autoMobile = v) } }, subtitle = "Фото, Видео (10 MB), Файлы (1 MB)") }
-                item { SwitchRow("Через сети Wi-Fi", prefs.autoWifi, { v -> settings.updateDataPrefs { it.copy(autoWifi = v) } }, subtitle = "Фото, Видео (15 MB), Файлы (3 MB)") }
-                item { SwitchRow("В роуминге", prefs.autoRoaming, { v -> settings.updateDataPrefs { it.copy(autoRoaming = v) } }, subtitle = "Фото") }
+                item { SwitchRow("Через мобильную сеть", prefs.autoMobile, { v -> settings.updateDataPrefs { it.copy(autoMobile = v) } }, subtitle = "Медиа до 15 МБ") }
+                item { SwitchRow("Через сети Wi-Fi", prefs.autoWifi, { v -> settings.updateDataPrefs { it.copy(autoWifi = v) } }, subtitle = "Медиа до 15 МБ") }
+                item { SwitchRow("В роуминге", prefs.autoRoaming, { v -> settings.updateDataPrefs { it.copy(autoRoaming = v) } }, subtitle = "Медиа до 15 МБ") }
                 item { SettingRow("Сбросить настройки", subtitle = "Вернуть значения по умолчанию", icon = Icons.Filled.Restore, onClick = { dialog = DataDialog.ResetAutoDownload }) }
             }
 
@@ -246,9 +265,8 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
             DataDialog.ClearCache -> ClearCacheDialog(
                 sizes = state.cacheSizes,
                 formatSize = { size(it) },
-                chatsBytes = storage?.databaseBytes,
-                onConfirm = { categories, chats ->
-                    viewModel.clearCache(categories, andChats = chats)
+                onConfirm = { categories ->
+                    viewModel.clearCache(categories)
                     dialog = null
                 },
                 onDismiss = { dialog = null },
@@ -265,7 +283,7 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
                 },
                 onDismiss = { dialog = null },
             )
-            DataDialog.Breakdown -> StorageBreakdownDialog(::size) { dialog = null }
+            DataDialog.Breakdown -> StorageBreakdownDialog(::size, ::showCache) { dialog = null }
             DataDialog.CacheTtl -> ExpressiveChoiceSheet(
                 icon = Icons.Filled.Timer,
                 title = "Автоочистка кэша",
@@ -274,6 +292,18 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
                 label = { if (it <= 0) "Выключена" else tr("Старше {0} дн.", it) },
                 onSelect = { v ->
                     settings.updateDataPrefs { it.copy(cacheTtlDays = v) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            DataDialog.CacheLimit -> ExpressiveChoiceSheet(
+                icon = Icons.Filled.Storage,
+                title = "Размер кэша",
+                options = listOf(1 * GB, 2 * GB, 5 * GB, 10 * GB, 20 * GB, 0L),
+                selected = prefs.cacheLimitBytes,
+                label = { gbLabel(it, "Без лимита") },
+                onSelect = { v ->
+                    settings.updateDataPrefs { it.copy(cacheLimitBytes = v) }
                     dialog = null
                 },
                 onDismiss = { dialog = null },
@@ -298,6 +328,18 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
                 label = { CallsSavingOptions[it] },
                 onSelect = { v ->
                     settings.updateDataPrefs { it.copy(callsDataSaving = v) }
+                    dialog = null
+                },
+                onDismiss = { dialog = null },
+            )
+            DataDialog.LightDatabase -> ExpressiveConfirmDialog(
+                icon = Icons.Filled.Storage,
+                title = "Включить лёгкую базу?",
+                text = "После перезапуска приложение перестанет хранить историю сообщений на устройстве. Историю секретных чатов нельзя восстановить с сервера. Если она нужна, оставьте этот режим выключенным.",
+                confirmLabel = "Включить",
+                destructive = true,
+                onConfirm = {
+                    settings.updateDataPrefs { it.copy(lightDatabase = true) }
                     dialog = null
                 },
                 onDismiss = { dialog = null },
@@ -340,7 +382,7 @@ fun DataStorageScreen(viewModel: SettingsDetailsViewModel, settings: SettingsRep
 
 /** Разбивка памяти приложения по папкам: помогает понять, что именно занимает место. */
 @Composable
-private fun StorageBreakdownDialog(formatSize: (Long) -> String, onDismiss: () -> Unit) {
+private fun StorageBreakdownDialog(formatSize: (Long) -> String, onClear: () -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val rows by produceState<List<Pair<String, Long>>?>(null) {
@@ -358,12 +400,14 @@ private fun StorageBreakdownDialog(formatSize: (Long) -> String, onDismiss: () -
                 if (kids.isEmpty()) add("Внутренняя: ${f.name}", f)
                 else kids.forEach { add("Внутренняя: ${f.name}/${it.name}", it) }
             }
+            add("Базы приложения", context.getDatabasePath("db").parentFile)
+            add("Внешний кэш", context.externalCacheDir)
             add("Кэш приложения", context.cacheDir)
             add("Кэш кода", context.codeCacheDir)
             // Файлы на «внешней» части памяти приложения; папки аккаунтов раскладываем по типам.
             context.getExternalFilesDir(null)?.listFiles().orEmpty().forEach { dir ->
                 if (dir.isDirectory && dir.name.endsWith("_files")) {
-                    dir.listFiles().orEmpty().forEach { add("Файлы: ${it.name}", it) }
+                    dir.listFiles().orEmpty().forEach { add("${dir.name}/${it.name}", it) }
                 } else add("Файлы: ${dir.name}", dir)
             }
             out.filter { it.second > 0 }.sortedByDescending { it.second }.take(14)
@@ -428,6 +472,7 @@ private fun StorageBreakdownDialog(formatSize: (Long) -> String, onDismiss: () -
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+        confirmButton = { TextButton(onClick = onClear) { Text("Очистить кэш") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
     )
 }

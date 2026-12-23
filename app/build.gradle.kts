@@ -15,6 +15,33 @@ val localProps = Properties().apply {
     }
 }
 
+// Файлы релиза остаются вне проекта. В debug идут только обычные TG_API_* из local.properties.
+fun releaseProperties(name: String): Properties? = localProps.getProperty(name)
+    ?.takeIf { it.isNotBlank() }
+    ?.let { path -> Properties().apply { rootProject.file(path).inputStream().use { load(it) } } }
+
+val telegramRelease = releaseProperties("RELEASE_TG_PROPERTIES")
+val signingRelease = releaseProperties("RELEASE_SIGNING_PROPERTIES")
+val slimChatDistribution = localProps.getProperty("SLIMCHAT_DISTRIBUTION").toBoolean()
+val releaseTelegramId = (telegramRelease ?: localProps).getProperty("TG_API_ID")?.toIntOrNull() ?: 0
+val releaseTelegramHash = (telegramRelease ?: localProps).getProperty("TG_API_HASH").orEmpty()
+val telegramConfigured = releaseTelegramId > 0 && releaseTelegramHash.matches(Regex("[a-fA-F0-9]{32}"))
+
+// Пока ключей Telegram нет, можно проверять манифест и подпись, а также собирать debug.
+if (slimChatDistribution || signingRelease != null || telegramRelease != null) {
+    val verifyReleaseKeys by tasks.registering {
+        val hasTelegramKeys = telegramConfigured
+        val hasSigningKey = !slimChatDistribution || signingRelease != null
+        doLast {
+            check(hasSigningKey) { "Не указана подпись для сборки Yougram" }
+            check(hasTelegramKeys) { "Для релизной сборки нужны корректные TG_API_ID и TG_API_HASH" }
+        }
+    }
+    tasks.matching { it.name == "generateReleaseBuildConfig" }.configureEach {
+        dependsOn(verifyReleaseKeys)
+    }
+}
+
 androidComponents {
     onVariants { variant ->
         // Правим байткод tdl-coroutines (см. buildSrc/TdJsonPatchFactory.kt и TdJsonFix.kt).
@@ -33,8 +60,8 @@ android {
         targetSdk = 36
 
         // Версия без суффиксов: обновления сравниваются по versionCode (см. update.json в релизе).
-        val appVersion = "1.5.2"
-        versionCode = 49
+        val appVersion = "1.6.0"
+        versionCode = 50
         versionName = appVersion
 
         buildConfigField(
@@ -78,22 +105,29 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val pass = localProps.getProperty("KS_PASS")
-            val keystore = rootProject.file("yougram.jks")
+        signingRelease?.let { props ->
+            create("release") {
+                val keystore = rootProject.file(props.getProperty("KS_FILE")).canonicalFile
+                require(keystore.isFile) { "Не найден файл ключа, указанный в KS_FILE" }
 
-            if (pass != null && keystore.exists()) {
                 storeFile = keystore
-                storePassword = pass
-                keyAlias = "yougram"
-                keyPassword = pass
+                storePassword = props.getProperty("KS_PASS")
+                keyAlias = props.getProperty("KS_ALIAS", "yougram")
+                keyPassword = props.getProperty("KEY_PASS", storePassword)
             }
         }
     }
 
     buildTypes {
+        debug {
+            if (slimChatDistribution) applicationIdSuffix = ".debug"
+        }
         release {
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            if (telegramRelease != null && telegramConfigured) {
+                buildConfigField("int", "TG_API_ID", releaseTelegramId.toString())
+                buildConfigField("String", "TG_API_HASH", "\"$releaseTelegramHash\"")
+            }
 
             isMinifyEnabled = true
             isShrinkResources = true
@@ -126,6 +160,8 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+
     // Нативный код (плагины, tgcalls/libyougram_voip) вынесен в модуль :cpp
     implementation(project(":plugin-host"))
     implementation(project(":voip"))

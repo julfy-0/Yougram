@@ -53,13 +53,9 @@ import app.yougram.core.i18n.Text
 import app.yougram.core.i18n.tr
 import app.yougram.core.telegram.getOrThrow
 import app.yougram.feature.settings.component.SectionLabel
-import app.yougram.feature.settings.component.SettingGroup
-import app.yougram.feature.settings.component.SettingRow
-import app.yougram.feature.settings.component.SettingsFootnote
 import app.yougram.feature.settings.component.SettingsStatusText
 import app.yougram.feature.settings.component.SettingsPageColumn
 import dev.g000sha256.tdl.TdlClient
-import dev.g000sha256.tdl.dto.ReactionTypeEmoji
 import dev.g000sha256.tdl.dto.StickerSetInfo
 import dev.g000sha256.tdl.dto.StickerTypeRegular
 import kotlinx.coroutines.launch
@@ -70,8 +66,6 @@ private fun StickerSetInfo.row() = SetRow(id = id, title = title, count = size, 
 
 private enum class StickerTab(val title: String) { Mine("Мои"), Archived("Архив"), Trending("Популярные") }
 
-private val QuickReactions = listOf("👍", "❤️", "🔥", "🥰", "👏", "😁", "🎉", "🤩", "😢", "🙏")
-
 /** Управление наборами стикеров и быстрой реакцией (аналог StickersActivity из Telegram). */
 @Composable
 fun StickersScreen(client: TdlClient, contentPadding: PaddingValues) {
@@ -79,7 +73,6 @@ fun StickersScreen(client: TdlClient, contentPadding: PaddingValues) {
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var rows by remember { mutableStateOf<List<SetRow>?>(null) }
-    var reaction by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     val current = StickerTab.entries[tab]
 
@@ -125,34 +118,8 @@ fun StickersScreen(client: TdlClient, contentPadding: PaddingValues) {
     }
 
     SettingsPageColumn(contentPadding) {
-        SectionLabel("Быстрая реакция")
-        SettingGroup {
-            item {
-                SettingRow(
-                    "Реакция по двойному нажатию",
-                    subtitle = "Ставится на сообщение быстрым действием",
-                    belowFullWidth = true,
-                    below = {
-                        Row(Modifier.fillMaxWidth().motionBlurHorizontal().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QuickReactions.forEach { e ->
-                                CategoryChip(
-                                    title = e,
-                                    selected = reaction == e,
-                                    onClick = {
-                                        reaction = e
-                                        scope.launch {
-                                            runCatching { client.setDefaultReactionType(reactionType = ReactionTypeEmoji(emoji = e)).getOrThrow() }
-                                                .onFailure(::fail)
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    },
-                )
-            }
-        }
-
+        val container = (context.applicationContext as app.yougram.YougramApp).container
+        QuickReactionSettings(container.settings, container.chatRepository)
         SectionLabel("Наборы стикеров")
         Row(Modifier.fillMaxWidth().motionBlurHorizontal().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             StickerTab.entries.forEachIndexed { i, t ->

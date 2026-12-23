@@ -1,26 +1,18 @@
 package app.yougram.feature.auth.data
 
-import android.telephony.PhoneNumberUtils
-import android.util.Log
+import app.yougram.feature.account.data.AccountEntry
 import app.yougram.core.telegram.TelegramClient
-import app.yougram.core.telegram.TelegramException
 import app.yougram.core.telegram.getOrThrow
 import app.yougram.feature.account.data.AccountManager
-import dev.g000sha256.tdl.dto.AuthorizationState
-import dev.g000sha256.tdl.dto.AuthorizationStateReady
-import dev.g000sha256.tdl.dto.AuthorizationStateWaitCode
-import dev.g000sha256.tdl.dto.AuthorizationStateWaitOtherDeviceConfirmation
-import dev.g000sha256.tdl.dto.AuthorizationStateWaitPassword
-import dev.g000sha256.tdl.dto.AuthorizationStateWaitPhoneNumber
-import dev.g000sha256.tdl.dto.AuthorizationStateWaitTdlibParameters
-import dev.g000sha256.tdl.TdlResult
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import dev.g000sha256.tdl.dto.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Упрощённые шаги авторизации для UI. */
 sealed interface AuthStep {
@@ -28,7 +20,9 @@ sealed interface AuthStep {
     data object MissingCredentials : AuthStep
     data object EnterPhone : AuthStep
     /** Вход по QR: [link] (tg://login?token=…) TDLib сам обновляет, пока QR не отсканирован. */
-    data class QrLogin(val link: String) : AuthStep
+    data class QrLogin(val link: String) : AuthStep {
+        override fun toString(): String = "[redacted]"
+    }
     /**
      * [via] — куда Telegram отправил код (по имени типа из codeInfo), [timeoutSec] — через сколько секунд
      * можно запросить код повторно другим способом, [canResend] — есть ли следующий способ доставки,
@@ -40,10 +34,22 @@ sealed interface AuthStep {
         val timeoutSec: Int = 0,
         val canResend: Boolean = false,
         val nextVia: CodeVia? = null,
-    ) : AuthStep
-    data class EnterPassword(val hint: String) : AuthStep
+        val textCode: Boolean = false,
+    ) : AuthStep {
+        override fun toString(): String = "[redacted]"
+    }
+    data class EnterPassword(val hint: String) : AuthStep {
+        override fun toString(): String = "[redacted]"
+    }
     data object Ready : AuthStep
-    data class Unsupported(val description: String) : AuthStep
+    data object StartupFailed : AuthStep
+    data object EnterEmail : AuthStep
+    data class EnterEmailCode(val pattern: String) : AuthStep {
+        override fun toString(): String = "[redacted]"
+    }
+    data class Register(val terms: String, val minAge: Int) : AuthStep
+    data object PremiumRequired : AuthStep
+    data object Unsupported : AuthStep
 }
 
 enum class CodeVia { Telegram, Sms, Call, MissedCall, Firebase, Fragment, Unknown }
@@ -55,163 +61,105 @@ class AccountAlreadyAddedException(val accountId: String) : Exception(MESSAGE) {
     }
 }
 
+internal fun phoneDigits(raw: String): String = buildString {
+    for (c in raw) c.digitToIntOrNull()?.let { append(it) }
+}
+
+// A remembered account can have an expired session. Never block its own reauthorization.
+internal fun duplicateAccountId(entries: List<AccountEntry>, active: String, digits: String): String? {
+    if (digits.isBlank()) return null
+    val matches = entries.filter { !it.isBlank && phoneDigits(it.phone) == digits }
+    if (matches.any { it.id == active }) return null
+    return matches.firstOrNull()?.id
+}
+
 class AuthRepository(
     private val telegram: TelegramClient,
     private val codeSettings: PhoneAuthSettingsFactory,
     private val accounts: AccountManager,
 ) {
 
-    private val lastPhone = MutableStateFlow("")
-
-    /** Fallback с Firebase уже пробовали для текущего номера (защита от цикла повторных запросов). */
+    private val requests = Mutex()
     private var firebaseFallbackUsed = false
 
-    val step: Flow<AuthStep> = combine(telegram.authState, telegram.credentialsMissing, lastPhone) { state, missing, phone ->
-        if (missing) AuthStep.MissingCredentials else state.toStep(phone)
+    val step: Flow<AuthStep> = combine(
+        telegram.authState, telegram.credentialsMissing, telegram.initializationFailed,
+    ) { state, missing, failed ->
+        when {
+            missing -> AuthStep.MissingCredentials
+            failed -> AuthStep.StartupFailed
+            else -> state.toStep()
+        }
     }
 
-    /** Работает и из шага «код» (смена номера), и из шага QR (переход на вход по номеру). */
+    private suspend fun request(action: AuthAction, send: suspend (AuthorizationState) -> Unit) =
+        requests.withLock { performAuthAction(action, telegram::refreshAuthState, send) }
+
+    suspend fun retryInitialization() = telegram.retryInitialization()
+
     suspend fun sendPhone(phone: String) {
-        val p = phone.trim()
-        val digits = p.filter { it.isDigit() }
-
-        // Как в LoginActivity: номер, который уже залогинен в другом аккаунте, второй раз не добавляем.
-        val duplicate = accounts.accounts.value.firstOrNull {
-            !it.isBlank && it.phone.isNotEmpty() && PhoneNumberUtils.compare(digits, it.phone)
-        }
-        if (duplicate != null) throw AccountAlreadyAddedException(duplicate.id)
-
-        firebaseFallbackUsed = false
-
-        // TDLib принимает номер только в «спокойном» состоянии: пока клиент поднимается (после смены прокси,
-        // аккаунта или перезапуска) ждём, иначе приходит «Call to setAuthenticationPhoneNumber unexpected».
-        withTimeoutOrNull(WAIT_STATE_MS) {
-            telegram.authState.filterNotNull().first { it !is AuthorizationStateWaitTdlibParameters }
-        }
-        // Номер уже принят (двойное нажатие, медленный ответ) — повторно не шлём.
-        val current = telegram.authState.value
-        if (current is AuthorizationStateWaitCode || current is AuthorizationStateWaitPassword || current is AuthorizationStateReady) {
-            if (current is AuthorizationStateWaitCode && lastPhone.value.filter { it.isDigit() } != digits) {
-                // Другой номер: ниже отправим его как смену номера.
-            } else {
-                lastPhone.value = p
-                return
-            }
+        val digits = phoneDigits(phone)
+        if (digits.isBlank()) throw IllegalArgumentException("PHONE_NUMBER_INVALID")
+        duplicateAccountId(accounts.accounts.value, accounts.activeAccountId.value, digits)?.let {
+            throw AccountAlreadyAddedException(it)
         }
 
-        var attempt = 0
-        while (true) {
-            try {
-                telegram.client.setAuthenticationPhoneNumber(
-                    phoneNumber = p,
-                    settings = codeSettings.create(digits),
-                ).getOrThrow()
-                break
-            } catch (e: TelegramException) {
-                if (!e.message.contains("unexpected", ignoreCase = true)) throw e
-                // Запрос пришёл не вовремя: смотрим, где TDLib на самом деле, и либо считаем номер принятым, либо повторяем.
-                val real = (telegram.client.getAuthorizationState() as? TdlResult.Success)?.result
-                when (real) {
-                    is AuthorizationStateWaitCode, is AuthorizationStateWaitPassword, is AuthorizationStateReady -> break
-                    else -> {
-                        if (++attempt >= MAX_ATTEMPTS) throw e
-                        delay(RETRY_DELAY_MS)
-                    }
-                }
-            }
+        request(AuthAction.Phone) { state ->
+            if (state is AuthorizationStateWaitCode && state.matchesPhone(digits)) return@request
+            firebaseFallbackUsed = false
+            telegram.client.setAuthenticationPhoneNumber(
+                phoneNumber = "+$digits", settings = withContext(Dispatchers.IO) { codeSettings.create(digits) },
+            ).getOrThrow()
         }
-        lastPhone.value = p
     }
 
-    /** Запрос QR-входа: дальше TDLib сам присылает AuthorizationStateWaitOtherDeviceConfirmation со ссылкой. */
-    suspend fun requestQr() {
+    suspend fun requestQr() = request(AuthAction.Qr) {
         telegram.client.requestQrCodeAuthentication(otherUserIds = longArrayOf()).getOrThrow()
     }
 
-    /** Повторный запрос кода следующим способом (SMS / звонок), когда в Telegram код не пришёл. */
-    suspend fun resendCode() {
+    /** TDLib persists pending QR authorization across close(). Cancel only the unfinished sign-in. */
+    suspend fun cancelQr() = request(AuthAction.CancelQr) {
+        val id = telegram.accountDirName
+        if (accounts.activeAccountId.value != id ||
+            accounts.accounts.value.none { it.id == id && it.isBlank } ||
+            telegram.authState.value !is AuthorizationStateWaitOtherDeviceConfirmation
+        ) throw AuthRequestPending()
+        telegram.client.logOut().getOrThrow()
+        withTimeoutOrNull(10_000) { telegram.authState.first { it is AuthorizationStateClosed } }
+        if (accounts.activeAccountId.value == id) accounts.reloadCurrent()
+    }
+
+    suspend fun resendCode() = request(AuthAction.Resend) {
         telegram.client.resendAuthenticationCode().getOrThrow()
     }
 
-    /**
-     * Порт `resendCodeFromSafetyNet`: сервер выбрал доставку кода через Firebase, а получить его можно только
-     * с токеном Play Integrity для проекта Telegram, который у стороннего клиента недоступен. Официальный клиент
-     * в таком случае сразу просит сервер выслать код другим способом — делаем то же, один раз на номер.
-     * Ошибки глушим: если TDLib ещё не разрешает повтор (не истёк таймаут), пользователь увидит подсказку
-     * на экране кода и сможет запросить SMS вручную.
-     */
-    suspend fun fallbackFromFirebase() {
-        if (firebaseFallbackUsed) return
+    /** Only after the server timeout, and only for the same pending Firebase challenge. */
+    suspend fun fallbackFromFirebase(expected: AuthStep.EnterCode) = request(AuthAction.Resend) { state ->
+        if (firebaseFallbackUsed || expected.via != CodeVia.Firebase || !expected.canResend ||
+            state !is AuthorizationStateWaitCode || !state.matchesPhone(expected.phoneHint.filter(Char::isDigit)) ||
+            state.codeInfo.type.via() != CodeVia.Firebase
+        ) return@request
         firebaseFallbackUsed = true
-        try {
-            telegram.client.resendAuthenticationCode().getOrThrow()
-        } catch (e: Exception) {
-            Log.w("YougramAuth", "firebase fallback failed: ${e.message}")
-        }
+        telegram.client.resendAuthenticationCode().getOrThrow()
     }
 
-    suspend fun sendCode(code: String) {
+    suspend fun sendCode(code: String) = request(AuthAction.Code) {
         telegram.client.checkAuthenticationCode(code = code.trim()).getOrThrow()
     }
 
-    suspend fun sendPassword(password: String) {
+    suspend fun sendPassword(password: String) = request(AuthAction.Password) {
         telegram.client.checkAuthenticationPassword(password = password).getOrThrow()
     }
 
-    private fun Any?.toVia(): CodeVia {
-        val n = this?.let { it::class.simpleName }.orEmpty()
-        return when {
-            n.contains("TelegramMessage") -> CodeVia.Telegram
-            n.contains("Firebase") -> CodeVia.Firebase
-            n.contains("Fragment") -> CodeVia.Fragment
-            n.contains("MissedCall") -> CodeVia.MissedCall
-            n.contains("FlashCall") -> CodeVia.Call
-            n.contains("Sms") -> CodeVia.Sms
-            n.contains("Call") -> CodeVia.Call
-            else -> CodeVia.Unknown
-        }
+    suspend fun sendEmail(email: String) = request(AuthAction.Email) {
+        telegram.client.setAuthenticationEmailAddress(email.trim()).getOrThrow()
     }
 
-    private fun AuthorizationState?.toStep(phone: String): AuthStep = when (this) {
-        null -> AuthStep.Loading
-        is AuthorizationStateWaitPhoneNumber -> AuthStep.EnterPhone
-        is AuthorizationStateWaitOtherDeviceConfirmation -> AuthStep.QrLogin(link)
-        is AuthorizationStateWaitCode -> {
-            // Диагностика «код не приходит»: каким способом Telegram решил его доставить.
-            android.util.Log.i(
-                "YougramAuth",
-                "WaitCode: type=${codeInfo.type::class.simpleName} next=${codeInfo.nextType?.let { it::class.simpleName }} timeout=${codeInfo.timeout}",
-            )
-            val via = codeInfo.type.toVia()
-            // Как в LoginActivity.fillNextCodeParams: для кода «в приложении» таймера нет, а для остальных способов
-            // сервер иногда присылает 0 — тогда ждём стандартные 60 с, иначе «отправить ещё раз» нажмут сразу.
-            val timeout = if (via == CodeVia.Telegram) codeInfo.timeout else codeInfo.timeout.takeIf { it > 0 } ?: DEFAULT_RESEND_TIMEOUT_SEC
-            AuthStep.EnterCode(
-                phoneHint = phone,
-                via = via,
-                timeoutSec = timeout,
-                canResend = codeInfo.nextType != null,
-                nextVia = codeInfo.nextType?.toVia(),
-            )
-        }
-        is AuthorizationStateWaitPassword -> AuthStep.EnterPassword(hint = passwordHint)
-        is AuthorizationStateReady -> AuthStep.Ready
-        else -> {
-            // WaitTdlibParameters, Closing и т.п. — переходные состояния;
-            // регистрация нового аккаунта и e-mail вход пока не поддерживаются.
-            val name = this::class.simpleName.orEmpty()
-            if (name.contains("WaitTdlibParameters") || name.contains("Closing") || name.contains("Closed")) {
-                AuthStep.Loading
-            } else {
-                AuthStep.Unsupported(name)
-            }
-        }
+    suspend fun sendEmailCode(code: String) = request(AuthAction.EmailCode) {
+        telegram.client.checkAuthenticationEmailCode(EmailAddressAuthenticationCode(code.trim())).getOrThrow()
     }
 
-    private companion object {
-        const val DEFAULT_RESEND_TIMEOUT_SEC = 60
-        const val WAIT_STATE_MS = 10_000L
-        const val RETRY_DELAY_MS = 700L
-        const val MAX_ATTEMPTS = 4
+    suspend fun register(firstName: String, lastName: String) = request(AuthAction.Register) {
+        telegram.client.registerUser(firstName.trim(), lastName.trim(), true).getOrThrow()
     }
 }

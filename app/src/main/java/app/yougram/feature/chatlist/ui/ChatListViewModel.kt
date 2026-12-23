@@ -16,7 +16,9 @@ import kotlinx.coroutines.launch
 
 class ChatListViewModel(private val repository: ChatRepository) : ViewModel() {
 
-    val chats: StateFlow<List<ChatItem>> = repository.chats
+    val chats: StateFlow<List<ChatItem>> = repository.listChats
+    val hiddenIds = repository.hiddenIds
+    val archivedChats = repository.archivedChats
     val folders: StateFlow<List<ChatFolderItem>> = repository.folders
 
     private val _selected = MutableStateFlow<Set<Long>>(emptySet())
@@ -27,7 +29,7 @@ class ChatListViewModel(private val repository: ChatRepository) : ViewModel() {
 
     fun clearSelection() { _selected.value = emptySet() }
 
-    private fun selectedChats() = chats.value.filter { it.id in _selected.value }
+    private fun selectedChats() = chats.value.filter { it.id in _selected.value && it.id !in hiddenIds.value }
 
     private fun forSelected(action: suspend (ChatItem) -> Unit) {
         val items = selectedChats()
@@ -87,18 +89,15 @@ class ChatListViewModel(private val repository: ChatRepository) : ViewModel() {
     }
 
     /** Прочитать все непрочитанные чаты текущей вкладки («Все» или выбранной папки). */
-    fun markAllRead() {
-        val key = _selectedFolder.value?.takeIf { id -> folders.value.any { it.id == id } }
-        val ids = chats.value
-            .filter { c ->
-                c.unreadCount > 0 &&
-                        if (key == null) c.archiveOrder == 0L else (c.folderOrders[key] ?: 0L) != 0L
-            }
-            .map { it.id }
+    fun markAllRead(folder: Int?) {
+        if (folder != _selectedFolder.value || (folder != null && folders.value.none { it.id == folder })) return
+        val ids = chats.value.visibleUnread(folder, hiddenIds.value)
         if (ids.isEmpty()) return
         viewModelScope.launch {
             try {
                 repository.markChatsRead(ids)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _error.value = e.message
             }
@@ -110,17 +109,29 @@ class ChatListViewModel(private val repository: ChatRepository) : ViewModel() {
     val selectedFolder: StateFlow<Int?> = _selectedFolder.asStateFlow()
 
     private val _error = MutableStateFlow<String?>(null)
+    fun dismissError(message: String) { _error.compareAndSet(message, null) }
     val error: StateFlow<String?> = _error.asStateFlow()
 
-    // Состояние подгрузки ведётся отдельно для главного списка (ключ null) и для каждой папки.
-    private val loading = HashSet<Int?>()
-    private val allLoaded = HashSet<Int?>()
-    /** Подряд неудачных загрузок: после сбоя (нет сети, TDLib ещё не готов) список перезапрашивается сам. */
-    private var failures = 0
+    private val loader = ChatListLoader(
+        scope = viewModelScope,
+        loadPage = { repository.loadChats(folderId = it) },
+        hasRows = { folder -> chats.value.any { it.inFolder(folder) && it.id !in hiddenIds.value } },
+    )
+    internal val listStatus = loader.status
 
     init {
+        viewModelScope.launch {
+            repository.connectionReady.collect {
+                loader.request(null, refresh = true)
+                _selectedFolder.value?.let { loader.request(it, refresh = true) }
+            }
+        }
         loadMore()
     }
+
+    internal fun onResume(folder: Int?) = loader.refreshIfEmpty(folder)
+
+    internal fun retry(folder: Int?) = loader.request(folder, refresh = true)
 
     fun selectFolder(id: Int?) {
         clearSelection()
@@ -139,38 +150,17 @@ class ChatListViewModel(private val repository: ChatRepository) : ViewModel() {
     }
 
     /** Чат показан в списке: добирает его последнее сообщение, если оно ещё не пришло. */
+    suspend fun previewName(key: Long) = repository.previewName(key)
+
     fun chatShown(chatId: Long) = repository.chatShown(chatId)
 
     /** Подгружает следующую порцию текущего списка чатов; безопасно вызывать часто. */
     fun loadMore(folder: Int? = _selectedFolder.value) {
         val key = folder?.takeIf { id -> folders.value.any { it.id == id } }
-        if (key in loading || key in allLoaded) return
-        loading += key
-        viewModelScope.launch {
-            try {
-                if (!repository.loadChats(folderId = key)) allLoaded += key
-                failures = 0
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _error.value = e.message
-                // Раньше после ошибки список оставался пустым до ручной прокрутки: пробуем снова с растущей паузой.
-                if (++failures <= MAX_RETRIES) {
-                    val wait = 2_000L * failures
-                    viewModelScope.launch {
-                        kotlinx.coroutines.delay(wait)
-                        loadMore(key)
-                    }
-                }
-            } finally {
-                loading -= key
-            }
-        }
+        loader.request(key)
     }
 
     companion object {
-        private const val MAX_RETRIES = 6
-
         fun factory(repository: ChatRepository): ViewModelProvider.Factory = viewModelFactory {
             initializer { ChatListViewModel(repository) }
         }

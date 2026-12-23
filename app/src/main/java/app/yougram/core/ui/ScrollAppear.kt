@@ -54,12 +54,14 @@ fun Modifier.lazyItemAppear(
     key: Any,
     reverseLayout: Boolean = false,
     originX: Float = 0.5f,
+    skip: () -> Boolean = { false },
 ): Modifier {
-    val enabled = rememberAppearEnabled()
-    val progress = remember(key) {
-        val scrolling = Snapshot.withoutReadObservation { listState.isScrollInProgress }
-        Animatable(if (enabled && scrolling) 0f else 1f)
+    if (!rememberAppearEnabled()) return this
+    val animate = remember(key, listState) {
+        Snapshot.withoutReadObservation { listState.isScrollInProgress && !skip() }
     }
+    if (!animate) return this
+    val progress = remember(key) { Animatable(0f) }
     val direction = remember(key) {
         val forward = Snapshot.withoutReadObservation { listState.lastScrolledForward }
         (if (forward) 1f else -1f) * (if (reverseLayout) -1f else 1f)

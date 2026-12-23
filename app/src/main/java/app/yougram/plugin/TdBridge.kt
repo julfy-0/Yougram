@@ -16,10 +16,7 @@ import kotlin.reflect.full.memberFunctions
 import kotlin.reflect.full.primaryConstructor
 
 /**
- * Универсальный мост плагинов к TDLib: любой метод `TdlClient` (все ~700) вызывается по имени с JSON-параметрами,
- * без ручных обёрток. Параметры и DTO собираются рефлексией по сигнатурам tdl-coroutines, поэтому новые методы
- * TDLib появляются у плагинов сами при обновлении библиотеки.
- *
+ * Мост к разрешённым методам TDLib. Новые методы требуют проверки перед открытием плагинам.
  * Плагин: call("td_call", {"method":"getChat","params":{"chat_id":1}}). Имена методов и параметров — camelCase
  * или snake_case. Полиморфные DTO задаются полем "_type" (или "@type"): {"_type":"InputMessageText","text":{...}}.
  */
@@ -37,28 +34,18 @@ object TdBridge {
             .associateBy { norm(it.name) }
     }
 
-    /** Подстроки (в нижнем регистре), делающие метод недоступным плагинам: вход, аккаунт, пароли, платежи, подарки, отладка. */
-    private val BLOCKED_CONTAINS = listOf(
-        "authentication", "tdlibparameters", "password", "phonenumber", "deleteaccount", "logout", "destroy",
-        "terminate", "payment", "transfer", "withdraw", "purchase", "refund", "sendgift", "buygift", "upgradegift",
-        "sellgift", "setoption", "customrequest", "customquery", "sessionwebauth", "recoveryemail", "setlog", "addlog",
+    // Aggregate, file and nested requests cannot be scoped to a verified ordinary chat.
+    private val readable = setOf(
+        "getme", "getuser", "getuserfullinfo", "getuserprofilephotos", "getchat", "getchatmember",
+        "getmessage", "getmessages", "getmessageproperties", "getchathistory", "searchchatmessages",
+        "getsupergroup", "getbasicgroup", "parsemarkdown", "parsetextentities", "gettextentities",
+        "getmarkdowntext", "getemojicategories",
     )
-    private val BLOCKED_PREFIX = listOf("test")
-    private val READ_PREFIX = listOf(
-        "get", "search", "load", "preload", "check", "is", "can", "fetch", "view", "open", "close", "download",
-        "translate", "recognize", "parse", "validate", "estimate",
-    )
-    private val SEND_PREFIX = listOf("send", "forward", "resend", "share", "poststory")
 
     fun kindOf(name: String): Kind {
         val n = norm(name)
         require(methods.containsKey(n)) { tr("Неизвестный метод TDLib: {0}", name) }
-        if (n == "close" || BLOCKED_PREFIX.any(n::startsWith) || BLOCKED_CONTAINS.any(n::contains)) return Kind.BLOCKED
-        return when {
-            SEND_PREFIX.any(n::startsWith) -> Kind.SEND
-            READ_PREFIX.any(n::startsWith) -> Kind.READ
-            else -> Kind.WRITE
-        }
+        return if (n in readable) Kind.READ else Kind.BLOCKED
     }
 
     fun permission(kind: Kind): String = when (kind) {
@@ -76,6 +63,7 @@ object TdBridge {
         .map { mapOf("name" to it.first, "kind" to it.second.name.lowercase()) }
 
     fun describe(name: String): Map<String, Any?> {
+        require(kindOf(name) != Kind.BLOCKED)
         val f = methods[norm(name)] ?: error(tr("Неизвестный метод TDLib: {0}", name))
         val kind = kindOf(f.name)
         return mapOf(
@@ -89,6 +77,7 @@ object TdBridge {
     }
 
     suspend fun call(client: TdlClient, name: String, args: JSONObject): Any? {
+        require(kindOf(name) != Kind.BLOCKED)
         val f = methods[norm(name)] ?: error(tr("Неизвестный метод TDLib: {0}", name))
         val map = HashMap<KParameter, Any?>()
         for (p in f.parameters) {
@@ -134,7 +123,7 @@ object TdBridge {
                 val et = t.arguments.first().type ?: throw IllegalArgumentException("$path: тип элемента")
                 List(arr.length()) { conv(arr.get(it), et, "$path[$it]") }
             }
-            k.java.isEnum -> k.java.enumConstants.first { (it as Enum<*>).name.equals(v.toString(), true) }
+            k.java.isEnum -> k.java.enumConstants.orEmpty().first { (it as Enum<*>).name.equals(v.toString(), true) }
             else -> obj(v as? JSONObject ?: throw IllegalArgumentException("$path: ожидается объект"), k, path)
         }
     }

@@ -29,24 +29,29 @@ import androidx.compose.ui.unit.dp
 import app.yougram.core.i18n.Text
 import app.yougram.core.ui.component.Avatar
 
-/**
- * Выбор чата для пересылки сообщения [messageId]: список чатов (без архива) с поиском.
- * Тап по чату пересылает сообщение и закрывает панель.
- */
+/** Выбор чата для пересылки или ответа. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ForwardSheet(messageId: Long, viewModel: ChatViewModel, onDismiss: () -> Unit) {
+fun ForwardSheet(
+    viewModel: ChatViewModel,
+    onDismiss: () -> Unit,
+    onPick: (Long, String) -> Unit,
+    replying: Boolean = false,
+) {
     val all by viewModel.chats.collectAsState()
     var query by remember { mutableStateOf("") }
-    val shown = remember(all, query) {
-        all.filter { it.archiveOrder == 0L && it.title.contains(query.trim(), ignoreCase = true) }
+    val shown = remember(all, query, replying) {
+        all.filter {
+            it.archiveOrder == 0L && (!replying || it.id != viewModel.chatId) &&
+                it.title.contains(query.trim(), ignoreCase = true)
+        }
             .sortedByDescending { it.order }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
             Text(
-                "Переслать",
+                if (replying) "Ответить в другом чате" else "Переслать",
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
@@ -69,7 +74,7 @@ fun ForwardSheet(messageId: Long, viewModel: ChatViewModel, onDismiss: () -> Uni
                             Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    viewModel.forward(messageId, chat.id)
+                                    onPick(chat.id, chat.title)
                                     onDismiss()
                                 }
                                 .padding(vertical = 8.dp),

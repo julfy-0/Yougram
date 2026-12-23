@@ -20,12 +20,6 @@ enum class AppIcon(
     Default("app.yougram.LauncherDefault", "По умолчанию", "Сине-фиолетовая стрелка", R.mipmap.ic_launcher_default, true),
     Gemini("app.yougram.LauncherGemini", "Gemini", "Разноцветный градиент в стиле Gemini", R.mipmap.ic_launcher_gemini, false),
     Classic("app.yougram.LauncherClassic", "Классическая", "Серая с белой стрелкой, поддерживает тематическую иконку", R.mipmap.ic_launcher, false),
-    Fun("app.yougram.LauncherFun", "Фановая", "Волнистый значок с градиентом и светлой стрелкой", R.mipmap.ic_launcher_fun, false),
-    Neon("app.yougram.LauncherNeon", "Неон", "Светящийся неоновый контур на тёмном фоне", R.mipmap.ic_launcher_neon, false),
-    Aero("app.yougram.LauncherAero", "Аеро", "Стеклянная стрелка на фоне неба и пузырей в стиле Frutiger Aero", R.mipmap.ic_launcher_aero, false),
-    Fluent("app.yougram.LauncherFluent", "Fluent", "Матовая плитка с мягким градиентом", R.mipmap.ic_launcher_fluent, false),
-    Minecraft("app.yougram.LauncherMinecraft", "Minecraft", "Пиксельная стрелка над травяным блоком", R.mipmap.ic_launcher_minecraft, false),
-    Roblox("app.yougram.LauncherRoblox", "Roblox", "Конструкторская стрелка с кнопками", R.mipmap.ic_launcher_roblox, false),
 }
 
 object AppIconManager {

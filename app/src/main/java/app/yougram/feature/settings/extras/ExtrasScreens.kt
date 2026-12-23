@@ -66,7 +66,7 @@ fun ExtrasScreen(settings: SettingsRepository, contentPadding: PaddingValues, on
     val spy by settings.spyPrefs.collectAsState()
     val inAppBrowser by settings.inAppBrowser.collectAsState()
     val localPremium by settings.localPremium.collectAsState()
-    val spyOn = spy.saveDeleted || spy.saveEdits || spy.saveInBots || spy.saveReadDate ||
+    val spyOn = spy.saveDeleted || spy.saveEdits || spy.saveReadDate ||
             spy.saveLastOnline || spy.saveAttachments
     val activeCount = listOf(ghost.enabled, spyOn, filters.enabled).count { it }
     SettingsPageColumn(contentPadding) {
@@ -249,7 +249,7 @@ fun SpyModeScreen(settings: SettingsRepository, spy: SpyStore, contentPadding: P
         }
         SettingsFootnote(
             tr("Если папка превысит лимит, самые старые вложения будут удалены с устройства. ") +
-                    tr("Файлы лежат в Android/data/app.yougram/files/{0}.", p.folderName)
+                    tr("Копии хранятся отдельно для каждого аккаунта в папке «{0}».", p.folderName)
         )
         SettingGroup {
             item { SettingRow("Экспорт базы данных", icon = Icons.Filled.Upload, onClick = { exportLauncher.launch("yougram-spy.db") }) }
@@ -266,7 +266,7 @@ fun SpyModeScreen(settings: SettingsRepository, spy: SpyStore, contentPadding: P
             labels = listOf("Название папки"),
             initial = listOf(p.folderName),
             onConfirm = { values ->
-                settings.updateSpy { s -> s.copy(folderName = values[0].trim().ifEmpty { SpyPrefs.DEFAULT_FOLDER }) }
+                settings.updateSpy { s -> s.copy(folderName = values[0].trim().takeUnless { it.isBlank() || it == "." || it == ".." } ?: SpyPrefs.DEFAULT_FOLDER) }
                 editFolder = false
             },
             onDismiss = { editFolder = false },

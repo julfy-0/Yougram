@@ -33,7 +33,9 @@ data class LockSettings(
     val autoLockSeconds: Int = 0,
     /** Скрывать содержимое в «Недавних» и запрещать скриншоты (FLAG_SECURE). */
     val secureScreen: Boolean = false,
-)
+) {
+    override fun toString(): String = "[redacted]"
+}
 
 /** Уровень биометрии устройства: отпечаток/сильное лицо, слабое лицо (большинство телефонов) или ничего. */
 enum class BiometricLevel { None, Weak, Strong }

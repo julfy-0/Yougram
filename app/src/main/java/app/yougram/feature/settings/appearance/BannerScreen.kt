@@ -1,5 +1,6 @@
 package app.yougram.feature.settings.appearance
 
+import app.yougram.core.ui.theme.selectionChipColors
 import app.yougram.core.i18n.tr
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -60,6 +61,8 @@ import app.yougram.core.ui.component.CustomBannerImage
 import app.yougram.core.ui.component.ProfileBanner
 import app.yougram.core.ui.component.deleteCustomBanner
 import app.yougram.feature.badge.data.YougramBanner
+import app.yougram.feature.chat.data.BadgeSync
+import kotlinx.coroutines.sync.withLock
 import app.yougram.feature.settings.component.SectionLabel
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SwitchRow
@@ -97,16 +100,46 @@ private fun Plate(content: @Composable () -> Unit) {
 @Composable
 fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
     val saved by settings.banner.collectAsState()
-    val badge by settings.badge.collectAsState()
     val customVersion by settings.customBanner.collectAsState()
     val context = LocalContext.current
     var draft by remember { mutableStateOf(saved ?: YougramBanner()) }
+    androidx.compose.runtime.LaunchedEffect(saved) { saved?.let { draft = it } }
     val badgeStyle by settings.badgeStyle.collectAsState()
     val spatial = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
     val photoRepo = LocalPhotoBannerRepository.current
     val ownId = photoRepo?.ownUserId?.collectAsState()?.value ?: 0L
     val ownPhoto = LocalPhotoBanners.current[ownId]
     val scope = rememberCoroutineScope()
+    val badge = ownId in app.yougram.feature.badge.ui.LocalYougramUsers.current
+    val checkBadge = app.yougram.feature.badge.ui.LocalBadgeChecker.current
+    val writeBadge = app.yougram.feature.badge.ui.LocalBadgeWriter.current
+    val writes = remember(ownId) { kotlinx.coroutines.sync.Mutex() }
+    androidx.compose.runtime.LaunchedEffect(ownId) { checkBadge(ownId) }
+    fun publish(value: Boolean) {
+        scope.launch {
+            val result = try {
+                writes.withLock { writeBadge(ownId, value) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                BadgeSync.Failed
+            }
+            val message = when (result) {
+                BadgeSync.Ok -> return@launch
+                BadgeSync.TooLong -> tr("Недостаточно места в «О себе»")
+                BadgeSync.Failed -> tr("Не удалось обновить значок. Попробуйте ещё раз")
+            }
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+    fun saveBanner(value: YougramBanner?) {
+        settings.setBanner(value)
+        if (badge) publish(true)
+    }
+    var confirmPhoto by remember(photoRepo) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(photoRepo, ownId, draft.isPhoto) {
+        if (draft.isPhoto) photoRepo?.request(ownId)
+    }
     var uploading by remember { mutableStateOf(false) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null || photoRepo == null) return@rememberLauncherForActivityResult
@@ -114,13 +147,28 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
         scope.launch {
             if (photoRepo.upload(uri)) {
                 draft = draft.copy(pattern = YougramBanner.PATTERN_PHOTO)
-                settings.setBanner(draft)
+                saveBanner(draft)
                 Toast.makeText(context, tr("Фото-баннер сохранён"), Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(context, tr("Не удалось загрузить фото"), Toast.LENGTH_SHORT).show()
             }
             uploading = false
         }
+    }
+
+    if (confirmPhoto) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmPhoto = false },
+            title = { Text("Фотобаннер в Yougram Cloud") },
+            text = { Text("Выбранное фото и ваш Telegram ID будут отправлены на сервер Yougram Cloud. Баннер будет доступен другим пользователям по ID.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirmPhoto = false
+                    pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }) { Text("Выбрать фото") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmPhoto = false }) { Text("Отмена") } },
+        )
     }
 
     SettingsPageColumn(contentPadding) {
@@ -147,7 +195,7 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
         }
         if (photoRepo != null && customVersion == 0L) {
             Button(
-                onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onClick = { confirmPhoto = true },
                 enabled = !uploading,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (uploading) "Загрузка…" else if (draft.isPhoto) "Заменить фото" else "Своё фото") }
@@ -155,9 +203,17 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
                 OutlinedButton(
                     onClick = {
                         scope.launch {
-                            photoRepo.remove()
-                            draft = draft.copy(pattern = 0)
-                            settings.setBanner(draft)
+                            uploading = true
+                            try {
+                                if (photoRepo.remove()) {
+                                    draft = draft.copy(pattern = 0)
+                                    saveBanner(draft)
+                                } else {
+                                    Toast.makeText(context, tr("Не удалось удалить фото"), Toast.LENGTH_SHORT).show()
+                                }
+                            } finally {
+                                uploading = false
+                            }
                         }
                     },
                     enabled = !uploading,
@@ -181,7 +237,7 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
                 SwitchRow(
                     "Значок Yougram",
                     badge,
-                    { v -> settings.setBadge(v) },
+                    { v -> publish(v) },
                     subtitle = "Ставит метку в «О себе»: другие пользователи Yougram увидят значок у вашего имени",
                     icon = Icons.Filled.VerifiedUser,
                 )
@@ -206,7 +262,7 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
                                 if (selected) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerHighest,
                             )
-                            .clickable { settings.setBadgeStyle(style) }
+                            .clickable { settings.setBadgeStyle(style); if (badge) publish(true) }
                             .padding(vertical = 14.dp),
                     ) {
                         app.yougram.feature.badge.ui.BadgeStylePreview(style, Modifier.size(40.dp))
@@ -227,6 +283,7 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Presets.forEach { preset ->
                     FilterChip(
+                        colors = selectionChipColors(),
                         selected = draft == preset.banner,
                         onClick = { draft = preset.banner },
                         label = { Text(preset.name) },
@@ -268,6 +325,7 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BannerPatternNames.forEachIndexed { index, name ->
                     FilterChip(
+                        colors = selectionChipColors(),
                         selected = draft.pattern == index,
                         onClick = { draft = draft.copy(pattern = index) },
                         label = { Text(name) },
@@ -282,6 +340,7 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BannerShapeNames.forEachIndexed { index, name ->
                     FilterChip(
+                        colors = selectionChipColors(),
                         selected = draft.shape == index,
                         onClick = { draft = draft.copy(shape = index) },
                         label = { Text(name) },
@@ -293,14 +352,14 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
 
         Button(
             onClick = {
-                settings.setBanner(draft)
+                saveBanner(draft)
                 Toast.makeText(context, tr("Баннер сохранён"), Toast.LENGTH_SHORT).show()
             },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         ) { Text("Применить") }
         if (saved != null) {
             OutlinedButton(
-                onClick = { settings.setBanner(null) },
+                onClick = { saveBanner(null) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Убрать баннер") }
         }
@@ -310,7 +369,7 @@ fun BannerScreen(settings: SettingsRepository, contentPadding: PaddingValues) {
                 append(tr("Баннер записывается невидимыми символами в «О себе» (занимает 10 из 70 символов) "))
                 append(tr("и виден только в Yougram: для остальных приложений профиль выглядит как обычно. "))
                 append(tr("Если скрыть «О себе» в настройках приватности, баннер тоже станет невидим."))
-                if (!badge) append(tr("\n\nСейчас значок Yougram выключен, поэтому баннер не публикуется. Включите значок в разделе «Режим призрака и шпион»."))
+                if (!badge) append(tr("\n\nСейчас значок Yougram выключен, поэтому баннер не публикуется. Включите его выше, чтобы опубликовать баннер."))
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

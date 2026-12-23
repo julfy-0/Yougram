@@ -60,8 +60,15 @@ fun rememberBackdropState(): BackdropState {
 }
 
 /** Помечает содержимое, которое должно просвечивать (размытым) под панелями. Сами панели в него класть нельзя. */
-fun Modifier.backdropSource(state: BackdropState): Modifier = composed {
-    if (rememberDeviceTier() == DeviceTier.Low) {
+fun Modifier.backdropSource(
+    state: BackdropState,
+    settings: GlassSettings? = null,
+    navigationLayer: GraphicsLayer? = null,
+): Modifier = composed {
+    if (rememberDeviceTier() == DeviceTier.Low ||
+        (settings != null && (settings.opacity >= OPAQUE_THRESHOLD ||
+            (settings.blurRadius <= 0.5f && !settings.liquid)))
+    ) {
         Modifier // на слабом железе копию экрана не записываем: размытия всё равно не будет
     } else {
         Modifier
@@ -75,7 +82,12 @@ fun Modifier.backdropSource(state: BackdropState): Modifier = composed {
                 state.small.record(this, layoutDirection, IntSize(w, h)) {
                     scale(1f / BLUR_DOWNSCALE, Offset.Zero) { drawLayer(state.layer) }
                 }
-                drawContent()
+                // Навигация использует отдельный радиус размытия, не меняя фон остальных панелей.
+                navigationLayer?.record(this, layoutDirection, IntSize(w, h)) {
+                    scale(1f / BLUR_DOWNSCALE, Offset.Zero) { drawLayer(state.layer) }
+                }
+                // Содержимое уже записано в полном разрешении. Повторный drawContent обходит всё дерево.
+                drawLayer(state.layer)
             }
     }
 }
@@ -110,7 +122,7 @@ fun Modifier.glass(
     val metrics = LocalContext.current.resources.displayMetrics
     SideEffect {
         val radiusPx = with(density) { settings.blurRadius.dp.toPx() }
-        val enabled = !lowTier && radiusPx > 0.5f
+        val enabled = !lowTier && !blurOff
         val smallW = ceil(metrics.widthPixels / BLUR_DOWNSCALE).toInt()
         val smallH = ceil(metrics.heightPixels / BLUR_DOWNSCALE).toInt()
         val key = if (enabled) BlurKey(blurType, radiusPx, smallW, smallH) else null

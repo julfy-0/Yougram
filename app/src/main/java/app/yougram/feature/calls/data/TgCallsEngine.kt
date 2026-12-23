@@ -1,9 +1,12 @@
 package app.yougram.feature.calls.data
 
+import app.yougram.BuildConfig
+
 import app.yougram.core.i18n.tr
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import dev.g000sha256.tdl.dto.CallProtocol
 import dev.g000sha256.tdl.dto.CallServerTypeTelegramReflector
 import dev.g000sha256.tdl.dto.CallServerTypeWebrtc
@@ -55,6 +58,14 @@ class TgCallsEngine(context: Context) : CallEngine {
         Thread(r, "tgcalls-worker").apply { isDaemon = true }
     }
 
+    /**
+     * Отдельный поток для слежения за кадрами: этот цикл живёт весь звонок, и на [worker] он блокировал
+     * бы включение и переключение камеры до конца звонка.
+     */
+    private val frameWatcher = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tgcalls-frames").apply { isDaemon = true }
+    }
+
     @Volatile private var session: Session? = null
     @Volatile private var muted = false
 
@@ -68,6 +79,8 @@ class TgCallsEngine(context: Context) : CallEngine {
     val frontCamera: StateFlow<Boolean> = _frontCamera.asStateFlow()
 
     private val _remoteVideoActive = MutableStateFlow(false)
+    @Volatile private var remoteStateActive = false
+    @Volatile private var remoteFramesLive = false
 
     /** Собеседник реально передаёт видео: пока false, на экране остаётся аватар, а не чёрная поверхность. */
     val remoteVideoActive: StateFlow<Boolean> = _remoteVideoActive.asStateFlow()
@@ -108,7 +121,7 @@ class TgCallsEngine(context: Context) : CallEngine {
                 udpReflector = true,
                 minLayer = 65,
                 maxLayer = 92,
-                libraryVersions = NativeInstance.getAllVersions(),
+                libraryVersions = sortedVersions(NativeInstance.getAllVersions().toList()),
             )
         }.getOrNull()
 
@@ -124,11 +137,10 @@ class TgCallsEngine(context: Context) : CallEngine {
         cameraWanted = isVideo
         cameraFront = true
         _frontCamera.value = true
-        synchronized(earlyLock) {
-            synchronized(s.lock) { while (early.isNotEmpty()) s.pending.addLast(early.removeFirst()) }
+        val previous = synchronized(earlyLock) {
+            while (early.isNotEmpty()) s.pending.addLast(early.removeFirst())
+            session.also { session = s }
         }
-        val previous = session
-        session = s
         CallLog.d(TAG, "start user=$userId outgoing=$isOutgoing isVideo=$isVideo")
         worker.execute {
             previous?.release()
@@ -171,13 +183,13 @@ class TgCallsEngine(context: Context) : CallEngine {
                 30.0, 10.0, Instance.DATA_SAVING_NEVER,
                 state.allowP2p,
                 true, true, true, isVideo, false,
-                File(logDir, "call.log").absolutePath,
-                File(logDir, "call_stats.log").absolutePath,
+                if (BuildConfig.DEBUG) File(logDir, "call.log").absolutePath else "",
+                if (BuildConfig.DEBUG) File(logDir, "call_stats.log").absolutePath else "",
                 state.protocol.maxLayer,
                 state.customParameters,
             )
-            val version = state.protocol.libraryVersions.firstOrNull()
-                ?: NativeInstance.getAllVersions().last()
+            val version = pickVersion(state.protocol.libraryVersions)
+            CallLog.d(TAG, "version=$version peer=${state.protocol.libraryVersions.joinToString()}")
             val persistent = File(app.cacheDir, "voip_persistent_state.json").absolutePath
             val metrics = app.resources.displayMetrics
             val aspect = minOf(metrics.widthPixels, metrics.heightPixels).toFloat() /
@@ -188,6 +200,7 @@ class TgCallsEngine(context: Context) : CallEngine {
                 Instance.EncryptionKey(state.encryptionKey, isOutgoing), remoteProxy, aspect,
             )
             synchronized(s.lock) { s.instance = instance }
+            if (session !== s) return s.release()
 
             instance.setOnStateUpdatedListener { code ->
                 val link = when (code) {
@@ -199,13 +212,17 @@ class TgCallsEngine(context: Context) : CallEngine {
                 if (session === s) onLink(link)
             }
             instance.setOnRemoteMediaStateUpdatedListener { _, video ->
-                if (session === s) _remoteVideoActive.value = video == VIDEO_STATE_ACTIVE
+                if (session === s) {
+                    remoteStateActive = video == VIDEO_STATE_ACTIVE
+                    publishRemoteVideo()
+                }
             }
+            startFrameWatch(s)
             instance.setOnSignalDataListener { data -> if (session === s) sendSignaling(data) }
             instance.setMuteMicrophone(muted)
 
             // Камера создаётся самим tgcalls и сразу подключается к звонку: кадры идут и собеседнику, и в превью.
-            if (cameraWanted) {
+            if (session === s && cameraWanted) {
                 runCatching { instance.setupOutgoingVideo(localProxy, if (cameraFront) 1 else 0) }
                     .onFailure { CallLog.e(TAG, "setupOutgoingVideo failed", it) }
             }
@@ -230,8 +247,9 @@ class TgCallsEngine(context: Context) : CallEngine {
     /** Включает или выключает свою камеру во время звонка. */
     fun setCameraEnabled(enable: Boolean) {
         cameraWanted = enable
+        val s = session ?: return
         worker.execute {
-            val s = session ?: return@execute
+            if (session !== s || cameraWanted != enable) return@execute
             synchronized(s.lock) {
                 val i = s.instance ?: return@synchronized
                 runCatching {
@@ -253,8 +271,9 @@ class TgCallsEngine(context: Context) : CallEngine {
         val front = !cameraFront
         cameraFront = front
         _frontCamera.value = front
+        val s = session ?: return
         worker.execute {
-            val s = session ?: return@execute
+            if (session !== s || cameraFront != front) return@execute
             synchronized(s.lock) {
                 val i = s.instance ?: return@synchronized
                 runCatching { if (i.hasVideoCapturer()) i.switchCamera(front) }
@@ -264,10 +283,11 @@ class TgCallsEngine(context: Context) : CallEngine {
     }
 
     override fun onSignalingData(data: ByteArray) {
-        val s = session
-        if (s == null) {
-            synchronized(earlyLock) { if (early.size < MAX_PENDING) early.addLast(data) }
-            return
+        val s = synchronized(earlyLock) {
+            session ?: run {
+                if (early.size < MAX_PENDING) early.addLast(data)
+                return
+            }
         }
         synchronized(s.lock) {
             val i = s.instance
@@ -292,12 +312,59 @@ class TgCallsEngine(context: Context) : CallEngine {
     override fun stop() {
         CallLog.d(TAG, "stop")
         cameraWanted = false
+        remoteStateActive = false
+        remoteFramesLive = false
         _remoteVideoActive.value = false
-        val s = session
-        session = null
+        val s = synchronized(earlyLock) {
+            early.clear()
+            session.also { session = null }
+        }
         muted = false
-        synchronized(earlyLock) { early.clear() }
         if (s != null) worker.execute { s.release() }
+    }
+
+
+    private fun publishRemoteVideo() {
+        _remoteVideoActive.value = remoteStateActive || remoteFramesLive
+    }
+
+    /**
+     * Флаг «собеседник шлёт видео» у части версий tgcalls не приходит или опаздывает,
+     * поэтому живость потока определяем и по самим кадрам: кадр за последние 1,5 с.
+     */
+    private fun startFrameWatch(s: Session) {
+        frameWatcher.execute {
+            while (session === s) {
+                val live = SystemClock.uptimeMillis() - remoteProxy.lastFrameAt() < FRAME_LIVE_MS &&
+                        remoteProxy.lastFrameAt() != 0L
+                if (live != remoteFramesLive) {
+                    remoteFramesLive = live
+                    publishRemoteVideo()
+                }
+                try { Thread.sleep(FRAME_POLL_MS) } catch (_: InterruptedException) { return@execute }
+            }
+        }
+    }
+
+    /** Версии по убыванию: числовое сравнение (строкой «10.0.0» меньше «2.7.7»). */
+    private fun sortedVersions(list: List<String>): Array<String> =
+        list.sortedWith(versionOrder.reversed()).toTypedArray()
+
+    /** Старшая версия, которую понимают обе стороны; без общей берём свою старшую. */
+    private fun pickVersion(peer: Array<String>): String {
+        val mine = NativeInstance.getAllVersions().toList()
+        val common = mine.filter { it in peer }
+        return common.maxWithOrNull(versionOrder) ?: mine.maxWithOrNull(versionOrder) ?: mine.last()
+    }
+
+    private val versionOrder = Comparator<String> { a, b ->
+        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val c = (x.getOrElse(i) { 0 }).compareTo(y.getOrElse(i) { 0 })
+            if (c != 0) return@Comparator c
+        }
+        0
     }
 
     private fun initWebrtcContext() {
@@ -323,5 +390,7 @@ class TgCallsEngine(context: Context) : CallEngine {
         const val TAG = "TgCallsEngine"
         const val MAX_PENDING = 256
         const val VIDEO_STATE_ACTIVE = 2
+        const val FRAME_LIVE_MS = 1500L
+        const val FRAME_POLL_MS = 500L
     }
 }

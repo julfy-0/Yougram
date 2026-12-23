@@ -20,7 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import app.yougram.core.i18n.UiText as Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -40,7 +40,6 @@ import app.yougram.core.i18n.tr
 import app.yougram.core.ui.component.Avatar
 import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.extras.AutoReplyStore
-import app.yougram.feature.extras.HiddenChatsStore
 import app.yougram.feature.extras.MessageNotesStore
 import app.yougram.feature.security.data.AppLock
 import app.yougram.feature.security.data.LockType
@@ -74,7 +73,7 @@ fun HiddenChatsScreen(
     onOpenChat: (Long) -> Unit,
 ) {
     val context = LocalContext.current
-    val store = remember { HiddenChatsStore.get(context) }
+    val store = chats.hiddenChats
     val hidden by store.ids.collectAsState()
     val all by chats.chats.collectAsState()
     val lock by appLock.settings.collectAsState()
@@ -236,7 +235,7 @@ private fun UnlockDialog(appLock: AppLock, patternMode: Boolean, onSuccess: () -
 fun MessageNotesScreen(chats: ChatRepository, contentPadding: PaddingValues, onOpenChat: (Long) -> Unit) {
     val context = LocalContext.current
     val store = remember { MessageNotesStore.get(context) }
-    val hiddenIds by HiddenChatsStore.get(context).ids.collectAsState()
+    val hiddenIds by chats.hiddenIds.collectAsState()
     val allNotes by store.notes.collectAsState()
     val all by chats.chats.collectAsState()
     // Заметки из скрытых чатов здесь не показываем, чтобы не выдавать их названия.

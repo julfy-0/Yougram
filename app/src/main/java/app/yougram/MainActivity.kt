@@ -99,7 +99,8 @@ class MainActivity : ComponentActivity() {
         }
 
         // Флаг защиты ставим до первого кадра, чтобы превью в «Недавних» не успело показать содержимое.
-        applySecureFlag(container.appLock.settings.value.let { it.type != LockType.None && it.secureScreen })
+        // Keep the first authorization frame out of screenshots and recent tasks.
+        applySecureFlag(true)
 
         if (savedInstanceState == null) handleIntent(intent)
 
@@ -111,17 +112,17 @@ class MainActivity : ComponentActivity() {
             val plates by container.plates.plates.collectAsState()
             val lock by container.appLock.settings.collectAsState()
             val dark = isDarkTheme(theme)
-            val secure = lock.type != LockType.None && lock.secureScreen
             val yougramUsers by container.chatRepository.yougramUsers.collectAsState()
             val goldUsers by container.chatRepository.goldUsers.collectAsState()
             val creatorUsers by container.chatRepository.creatorUsers.collectAsState()
-            val yougramBanners by container.chatRepository.banners.collectAsState()
             val photoBanners by container.photoBanners.photos.collectAsState()
+            val yougramBanners by container.chatRepository.banners.collectAsState()
             val badgeStyles by container.chatRepository.badgeStyles.collectAsState()
             val ownUserId by container.chatRepository.ownUserId.collectAsState()
             val customBannerVersion by container.settings.customBanner.collectAsState()
             val inCall by container.callManager.call.collectAsState()
             val authStep by container.authRepository.step.collectAsState(initial = AuthStep.Loading)
+            val secure = authStep != AuthStep.Ready || (lock.type != LockType.None && lock.secureScreen)
             val notifPrefs by container.settings.notifications.collectAsState()
             // Масштаб интерфейса: меняем плотность для всего дерева (и dp, и sp).
             val uiScale = container.settings.chatPrefs.collectAsState().value.uiScale
@@ -137,6 +138,11 @@ class MainActivity : ComponentActivity() {
             // Экран зимнего ивента: так же, один раз при запуске.
             var winterPromoPending by rememberSaveable {
                 mutableStateOf(savedInstanceState == null && shouldShowWinterPromo(this@MainActivity))
+            }
+
+            // Начальная настройка: один раз после первого входа (при повороте не повторяется).
+            var setupPending by rememberSaveable {
+                mutableStateOf(savedInstanceState == null && app.yougram.feature.setup.ui.shouldShowFirstSetup(this@MainActivity))
             }
 
             // После входа: запрашиваем разрешение на уведомления и поднимаем фоновое соединение.
@@ -188,12 +194,13 @@ class MainActivity : ComponentActivity() {
                     LocalGoldUsers provides goldUsers,
                     LocalCreatorUsers provides creatorUsers,
                     LocalYougramBanners provides yougramBanners,
-                    app.yougram.core.cloud.LocalPhotoBanners provides photoBanners,
-                    app.yougram.core.cloud.LocalPhotoBannerRepository provides container.photoBanners,
                     app.yougram.core.cloud.LocalYougramCloud provides container.cloud,
+                    app.yougram.core.cloud.LocalPhotoBannerRepository provides container.photoBanners,
+                    app.yougram.core.cloud.LocalPhotoBanners provides photoBanners,
                     LocalBadgeStyles provides badgeStyles,
                     LocalOwnCustomBanner provides
                             if (ownUserId != 0L && customBannerVersion > 0L) OwnCustomBanner(ownUserId, customBannerVersion) else null,
+                    app.yougram.feature.badge.ui.LocalBadgeWriter provides container.chatRepository::syncOwnBadge,
                     LocalBadgeChecker provides container.chatRepository::checkBadge,
                 ) {
                     Box(Modifier.fillMaxSize()) {
@@ -208,8 +215,15 @@ class MainActivity : ComponentActivity() {
                         if (showSplash) LaunchSplash(onFinished = { showSplash = false })
                         // Собственные окна плагинов (API 2.4): только когда приложение открыто и не заблокировано заставкой.
                         if (!showSplash && authStep == AuthStep.Ready) app.yougram.plugin.PluginDialogHost()
+                        // Начальная настройка: после заставки и входа, до рассказов про ивенты.
+                        if (setupPending && !showSplash && authStep == AuthStep.Ready) {
+                            app.yougram.feature.setup.ui.FirstRunSetup(
+                                container = container,
+                                onFinished = { setupPending = false },
+                            )
+                        }
                         // Рассказ про ивент: после заставки и входа в аккаунт, один раз.
-                        if (promoPending && !showSplash && authStep == AuthStep.Ready) {
+                        if (promoPending && !setupPending && !showSplash && authStep == AuthStep.Ready) {
                             HalloweenPromo(
                                 onClose = {
                                     markHalloweenPromoSeen(this@MainActivity)
@@ -217,7 +231,7 @@ class MainActivity : ComponentActivity() {
                                 },
                             )
                         }
-                        if (winterPromoPending && !promoPending && !showSplash && authStep == AuthStep.Ready) {
+                        if (winterPromoPending && !promoPending && !setupPending && !showSplash && authStep == AuthStep.Ready) {
                             WinterPromo(
                                 onClose = {
                                     markWinterPromoSeen(this@MainActivity)
@@ -268,6 +282,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         container.notificationCenter.appVisible = true
         container.appLock.onForeground()
+        // Возврат в приложение: фото-баннеры перепроверяются по ETag (свой — сразу).
+        container.photoBanners.sync()
         app.yougram.core.ui.OwnContactMask.startWatching(this)
     }
 

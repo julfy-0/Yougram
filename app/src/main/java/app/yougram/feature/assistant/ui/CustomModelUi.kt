@@ -2,6 +2,7 @@
 
 package app.yougram.feature.assistant.ui
 
+import app.yougram.core.ui.theme.selectionChipColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -118,6 +119,7 @@ internal fun CustomModelDialog(
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AiChatTemplate.entries.forEach { t ->
                         FilterChip(
+                            colors = selectionChipColors(),
                             selected = template == t, onClick = { template = t },
                             label = { Text(templateTitle(t)) },
                             leadingIcon = if (template == t) { { Icon(Icons.Filled.Check, null, Modifier.size(18.dp)) } } else null,

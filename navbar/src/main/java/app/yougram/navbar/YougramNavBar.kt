@@ -25,13 +25,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -110,6 +111,7 @@ fun YougramNavBar(
     progress: () -> Float = { 1f },
     /** Обычный (парящая «таблетка») или прилегающий (во всю ширину, прижат к низу). */
     style: NavBarStyle = NavBarStyle.Floating,
+    onCreate: (() -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     val attached = style == NavBarStyle.Attached
@@ -150,7 +152,8 @@ fun YougramNavBar(
                 }
             }
         }
-        if (onSearch != null) {
+        val action = onCreate ?: onSearch
+        if (action != null) {
             Box(
                 Modifier
                     .size(YougramNavBarDefaults.Height * YougramNavBarDefaults.SearchScale)
@@ -162,10 +165,11 @@ fun YougramNavBar(
                             .navGlass(backdrop, glass, YougramNavBarDefaults.SearchShape, tint)
                             .clip(YougramNavBarDefaults.SearchShape),
                     )
-                    .clickable(onClick = onSearch, role = Role.Button),
+                    .clickable(onClick = action, role = Role.Button),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Search, contentDescription = "Search", modifier = Modifier.size(20.dp))
+                if (onCreate != null) Icon(Icons.Filled.Add, contentDescription = "Создать", modifier = Modifier.size(24.dp))
+                else Icon(Icons.Filled.Search, contentDescription = "Search", modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -187,7 +191,7 @@ private fun NavTabs(
     ) {
         items.forEach { item ->
             val style = styleFor(item)
-            val px = remember(item.label, style) { measurer.measure(item.label, style, maxLines = 1).size.width }
+            val px = remember(item.label, style, measurer) { measurer.measure(item.label, style, maxLines = 1).size.width }
             val extra = with(density) { px.toDp() } + YougramNavBarDefaults.LabelPad
             NavTab(item, item.id == selectedId, extra, style) { onSelect(item.id) }
         }
@@ -234,25 +238,13 @@ private fun NavTab(item: NavBarItem, selected: Boolean, extra: Dp, style: TextSt
                     )
                 }
                 if (selected || frac > 0.001f) {
-                    // Оптический центр по высоте шапки букв: линия строки включает запас под выносные элементы,
-                    // из-за чего обычный centerVertically поднимает текст. Смещаем так, чтобы середина
-                    // заглавной буквы (~0.35 кегля над базовой линией) лежала ровно по центру ряда.
-                    var shiftY by remember { mutableFloatStateOf(0f) }
                     Text(
                         item.label,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = textAlpha
-                            translationY = shiftY
-                        },
+                        modifier = Modifier.graphicsLayer { alpha = textAlpha }.centerLabel(style),
                         color = content,
                         maxLines = 1,
                         softWrap = false,
                         style = style,
-                        onTextLayout = { r ->
-                            val fs = r.layoutInput.style.fontSize.value.takeUnless { it.isNaN() } ?: 14f
-                            val fsPx = fs * r.layoutInput.density.fontScale * r.layoutInput.density.density
-                            shiftY = r.size.height / 2f - (r.firstBaseline - 0.35f * fsPx)
-                        },
                     )
                 }
             }
@@ -275,8 +267,7 @@ private fun NavBadge(count: Int, modifier: Modifier = Modifier) {
     val text = if (count > 99) "99+" else count.toString()
     Box(
         modifier
-            .height(16.dp)
-            .defaultMinSize(minWidth = 16.dp)
+            .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
             .clip(CircleShape)
             .background(scheme.primary)
             .padding(horizontal = if (text.length > 1) 4.dp else 0.dp),
@@ -284,10 +275,21 @@ private fun NavBadge(count: Int, modifier: Modifier = Modifier) {
     ) {
         Text(
             text,
+            modifier = Modifier.centerLabel(MaterialTheme.typography.labelSmall),
             color = scheme.onPrimary,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             softWrap = false,
         )
     }
+}
+
+/** Центр прописных букв и цифр в однострочных подписях и счётчиках. */
+private fun Modifier.centerLabel(style: TextStyle): Modifier = layout { measurable, constraints ->
+    val label = measurable.measure(constraints)
+    val baseline = label[FirstBaseline]
+    val offset = if (style.fontSize.isSp && baseline in 0..label.height) {
+        (label.height / 2f - baseline + style.fontSize.toPx() * 0.35f).roundToInt()
+    } else 0
+    layout(label.width, label.height) { label.place(0, offset) }
 }

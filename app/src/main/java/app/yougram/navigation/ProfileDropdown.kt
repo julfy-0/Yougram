@@ -31,7 +31,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -44,12 +43,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.yougram.core.ui.DeviceTier
 import app.yougram.core.ui.rememberDeviceTier
-
-/**
- * Открыть профиль (пользователя или чата) выезжающей сверху панелью поверх текущего экрана.
- * Предоставляется в [YougramNavHost]; на планшете (две панели) профиль по-прежнему открывается справа.
- */
-val LocalOpenProfile = staticCompositionLocalOf<(Long) -> Unit> { {} }
 
 /** Доля высоты экрана, которую занимает панель профиля; под ней остаётся размытый чат. */
 private const val PanelHeightFraction = 0.92f

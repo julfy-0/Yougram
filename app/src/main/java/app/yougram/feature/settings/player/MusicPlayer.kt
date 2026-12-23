@@ -16,6 +16,8 @@ import app.yougram.core.i18n.tr
 import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.chat.data.FileState
 import app.yougram.feature.chat.ui.AudioPlayback
+import app.yougram.feature.settings.player.store.MusicStoreApi
+import app.yougram.feature.settings.player.store.MusicStoreConfig
 import app.yougram.feature.settings.player.store.StoreTrack
 import app.yougram.feature.settings.player.store.toMusicTrack
 import kotlinx.coroutines.CoroutineScope
@@ -108,7 +110,6 @@ object MusicPlayer {
     private val history = ArrayDeque<String>()
     private var inited = false
 
-    private val tgTracks = MutableStateFlow<List<MusicTrack>>(emptyList())
     private val deviceTracks = MutableStateFlow<List<MusicTrack>>(emptyList())
     private val storeTracks = MutableStateFlow<List<MusicTrack>>(emptyList())
 
@@ -179,9 +180,8 @@ object MusicPlayer {
         }
         if (repo !== repository) {
             repo = repository
-            tgTracks.value = emptyList()
-            reloadTelegram()
         }
+        if (!MusicUi.storeSynced) reloadStore()
         publishQueue()
     }
 
@@ -200,16 +200,19 @@ object MusicPlayer {
                 )
             }
         }.getOrDefault(emptyList())
+        // Кеш каталога сервера YouGram: музыка видна сразу и без сети. Чужие адреса не открываем.
         storeTracks.value = runCatching {
             val arr = JSONArray(p.getString(KEY_STORE, "[]"))
-            (0 until arr.length()).map {
+            (0 until arr.length()).mapNotNull {
                 val o = arr.getJSONObject(it)
+                val url = o.getString("url")
+                if (!url.startsWith(MusicStoreConfig.BASE_URL)) return@mapNotNull null
                 MusicTrack(
-                    id = o.getString("id"), source = MusicSource.STORE,
+                    id = "store:" + o.getString("id"), source = MusicSource.STORE,
                     title = o.optString("title"), artist = o.optString("artist"),
-                    durationMs = o.optInt("dur"), format = o.optString("fmt"), uri = o.getString("url"),
-                    album = o.optString("album"),
-                    coverUrl = o.optString("cover").takeIf { c -> c.isNotEmpty() }, license = o.optString("lic"),
+                    durationMs = o.optInt("dur"), format = o.optString("fmt"), uri = url,
+                    coverUrl = o.optString("cover").takeIf { c -> c.isNotEmpty() },
+                    license = o.optString("lic"), album = o.optString("album"),
                 )
             }
         }.getOrDefault(emptyList())
@@ -245,7 +248,7 @@ object MusicPlayer {
 
     /** Пересобирает общий список и убирает из очереди треки, которых в нём больше нет. */
     private fun publishQueue() {
-        val all = (tgTracks.value + deviceTracks.value + storeTracks.value).distinctBy { it.id }
+        val all = (storeTracks.value + deviceTracks.value).distinctBy { it.id }
         _library.value = all
         val byId = all.associateBy { it.id }
         _tracks.value = _tracks.value.mapNotNull { byId[it.id] }
@@ -265,28 +268,20 @@ object MusicPlayer {
         if (same) toggle() else play(i)
     }
 
-    /** Перечитывает музыку из Telegram. */
-    fun reloadTelegram() {
-        val r = repo ?: return
+    /** Загружает всю музыку с сервера YouGram. При ошибке остаётся последний сохранённый список. */
+    fun reloadStore() {
         if (_listLoading.value) return
         _listLoading.value = true
         scope.launch {
-            val list = r.telegramMusic().map { m ->
-                MusicTrack(
-                    id = "tg:${m.fileId}", source = MusicSource.TELEGRAM,
-                    title = m.name.ifBlank { tr("Трек") }, artist = m.artist,
-                    durationMs = m.duration * 1000, format = formatOf(m.name, m.mimeType),
-                    fileId = m.fileId, coverFileId = m.previewFileId, miniThumb = m.miniThumb, size = m.size.toLong(),
-                )
-            }
-            tgTracks.value = list
+            runCatching { MusicStoreApi.fetchCatalog() }
+                .onSuccess { syncStore(it); MusicUi.storeSynced = true }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             _listLoading.value = false
-            publishQueue()
         }
     }
 
     fun fileState(fileId: Int): Flow<FileState>? = repo?.fileState(fileId)
-    fun download(fileId: Int, priority: Int = 8) { repo?.download(fileId, priority) }
+    fun download(fileId: Int, priority: Int = 8) { repo?.autoDownload(fileId, priority) }
 
     // ---- Файлы с устройства ----
 

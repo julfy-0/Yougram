@@ -97,6 +97,7 @@ fun SettingsDetailPane(
             val musicPage = page == SettingsPage.Music || page == SettingsPage.MusicPlaylists || page == SettingsPage.MusicLocal
             // Место под мини-плеер: плавно растёт, когда в разделе появляется трек.
             val musicMiniInset = app.yougram.feature.settings.player.rememberMusicMiniInset(musicPage)
+            if (musicPage) app.yougram.feature.main.ui.MusicTabs(page, onNavigate)
             if (musicPage && !(page == SettingsPage.Music && app.yougram.feature.settings.player.MusicUi.showStore)) {
                 app.yougram.feature.settings.player.MusicTopBar(playlists = page == SettingsPage.MusicPlaylists)
             }
@@ -106,29 +107,13 @@ fun SettingsDetailPane(
                     SettingsPageContent(
                         page = page,
                         container = container,
-                        contentPadding = PaddingValues(bottom = navBottom + (if (musicPage) 96.dp else 8.dp) + musicMiniInset),
+                        contentPadding = PaddingValues(bottom = navBottom + (if (page == SettingsPage.Update) 88.dp else 8.dp) + musicMiniInset),
                         onNavigate = onNavigate,
                         onOpenChat = onOpenChat,
                     )
                 }
             }
         }
-        if (page == SettingsPage.Music || page == SettingsPage.MusicPlaylists || page == SettingsPage.MusicLocal) {
-            app.yougram.feature.main.ui.MusicGlassBar(
-                selected = page,
-                onSelect = {
-                    app.yougram.feature.settings.player.MusicUi.query = ""
-                    if (it != page) onNavigate(it)
-                    else app.yougram.feature.settings.player.MusicUi.resetNav()
-                },
-                backdrop = backdrop,
-                glass = glass,
-                bottomInset = navBottom,
-                progress = { 1f },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-        // Плеер на планшете: колонка не шире 640dp, без боковых полей, поверх MusicGlassBar.
         MusicPlayerHost(
             state = rememberSaveable(saver = MusicPlayerSheetState.Saver) { MusicPlayerSheetState() },
             sectionVisible = page == SettingsPage.Music || page == SettingsPage.MusicPlaylists || page == SettingsPage.MusicLocal,

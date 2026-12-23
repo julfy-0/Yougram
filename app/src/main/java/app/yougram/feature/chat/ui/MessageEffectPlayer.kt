@@ -89,7 +89,7 @@ fun MessageEffectOverlay(
         return
     }
     val state by viewModel.fileState(fileId).collectAsState(FileState())
-    LaunchedEffect(fileId) { viewModel.download(fileId, 16) }
+    LaunchedEffect(fileId) { viewModel.autoDownload(fileId, 16) }
     // Файл не скачался за разумное время — не держим слой.
     LaunchedEffect(effect) {
         delay(10_000)

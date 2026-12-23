@@ -1,5 +1,8 @@
 package app.yougram.feature.main.ui
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
+import app.yougram.core.ui.component.CenteredLabel
 import app.yougram.core.ui.motionBlurHorizontal
 import app.yougram.core.i18n.tr
 import android.widget.Toast
@@ -17,12 +20,16 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.runtime.SideEffect
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -43,30 +50,30 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -109,6 +116,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.rememberCoroutineScope
+import app.yougram.feature.stories.ui.StoryPreview
 import app.yougram.core.ui.shape.LocalShapeBag
 import app.yougram.core.ui.shape.ShapeBag
 import app.yougram.core.ui.skipWhenOffscreen
@@ -116,7 +130,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -130,11 +143,11 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yougram.core.di.AppContainer
 import app.yougram.core.settings.GlassSettings
@@ -151,20 +164,15 @@ import app.yougram.feature.chat.data.ChatFolderItem
 import app.yougram.feature.chat.search.ui.GlobalSearchScreen
 import app.yougram.feature.chat.search.ui.GlobalSearchViewModel
 import app.yougram.feature.chat.ui.GlassPickerPanel
+import app.yougram.feature.chatlist.ui.ChatListSideInset
 import app.yougram.feature.chatlist.ui.ChatListScreen
 import app.yougram.feature.chatlist.ui.ChatListViewModel
 import app.yougram.feature.settings.AccountManagerContent
 import app.yougram.feature.settings.LocalOpenAccountManager
 import app.yougram.feature.settings.SettingsPage
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.QueueMusic
-import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.foundation.layout.fillMaxHeight
 import app.yougram.feature.settings.SettingsPageContent
 import app.yougram.feature.settings.extras.PluginStoreChipsHeight
@@ -172,11 +180,9 @@ import app.yougram.feature.settings.extras.PluginStoreSearch
 import app.yougram.feature.settings.extras.PluginStoreSearchHeight
 import app.yougram.feature.settings.extras.PluginStoreTopBar
 import app.yougram.feature.settings.player.ChatMusicPlayerOverlay
-import app.yougram.feature.settings.player.MusicChipsHeight
 import app.yougram.feature.settings.player.MusicPlayer
 import app.yougram.feature.settings.player.MusicPlayerHost
 import app.yougram.feature.settings.player.MusicPlayerSheetState
-import app.yougram.feature.settings.player.MusicSearchHeight
 import app.yougram.feature.settings.player.musicBarHeight
 import app.yougram.feature.settings.player.MusicTopBar
 import app.yougram.feature.settings.player.MusicUi
@@ -184,8 +190,12 @@ import app.yougram.feature.settings.player.rememberMusicMiniInset
 import app.yougram.feature.settings.SettingsSearchResults
 import app.yougram.feature.settings.about.UpdateGlassBar
 import app.yougram.feature.splash.ui.eventFall
+import app.yougram.feature.chatlist.ui.unreadCounts
+import app.yougram.feature.chatlist.ui.visibleUnread
 import app.yougram.feature.stories.data.StoryRef
+import app.yougram.feature.stories.ui.onlyStoryComposer
 import app.yougram.feature.stories.ui.StoriesBar
+import app.yougram.feature.stories.ui.topAnchoredHeight
 import app.yougram.feature.stories.ui.StoriesViewModel
 import kotlin.math.roundToInt
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -211,12 +221,13 @@ enum class MainTab(val title: String, val icon: ImageVector) {
     }
 }
 
-private val TopBarContentHeight = 56.dp
+private val TopBarContentHeight = 60.dp
 private val FolderBarHeight = 48.dp
-private val StoriesBarHeight = 88.dp
-internal val BottomBarHeight = 64.dp
-internal val BottomBarMargin = 8.dp
-
+private fun storiesHeight(stories: List<StoryRef>) = when {
+    stories.isEmpty() -> 0.dp
+    stories.onlyStoryComposer() -> 56.dp
+    else -> 88.dp
+}
 private val SearchBlurRadius = 24.dp
 /** Радиус размытия уходящей вкладки при переключении вкладок. */
 private val LeavingTabBlurRadius = 18.dp
@@ -238,8 +249,11 @@ private class HideOnScrollConnection(
 ) : NestedScrollConnection {
     private var accumulated = 0f
 
-    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-        val dy = available.y
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        // Не прячем шапку, когда короткий список не сдвинулся. Потянув за верхний
+        // край, пользователь должен вернуть заголовок даже при нулевой прокрутке.
+        val dy = if (available.y > 0f && source == NestedScrollSource.UserInput)
+            consumed.y + available.y else consumed.y
         if (dy == 0f) return Offset.Zero
         // Смена направления сбрасывает накопленное значение.
         accumulated = if (accumulated * dy < 0f) dy else accumulated + dy
@@ -250,9 +264,6 @@ private class HideOnScrollConnection(
         return Offset.Zero
     }
 }
-
-/** Подсказка о нехватке места в «О себе» показывается один раз за запуск, а не при каждой смене настроек. */
-private var badgeTooLongShown = false
 
 @Composable
 fun MainScreen(
@@ -274,27 +285,10 @@ fun MainScreen(
     val chatPrefs by container.settings.chatPrefs.collectAsState()
     val lockSettings by container.appLock.settings.collectAsState()
     val backdrop = rememberBackdropState()
-    val badgeOn by container.settings.badge.collectAsState()
     val navOrderRaw by container.settings.navOrder.collectAsState()
     val navOrder = remember(navOrderRaw) { MainTab.parseOrder(navOrderRaw) }
     val navBarStyle by container.settings.navBarStyle.collectAsState()
-    val ownBanner by container.settings.banner.collectAsState()
-    val badgeContext = LocalContext.current
-    val ownBadgeStyle by container.settings.badgeStyle.collectAsState()
-    LaunchedEffect(badgeOn, ownBanner, ownBadgeStyle) {
-        // Сеть или TDLib могут быть не готовы сразу после запуска: повторяем без шума и жалуемся только на нехватку места.
-        var result = app.yougram.feature.chat.data.BadgeSync.Failed
-        for (attempt in 0 until 3) {
-            result = runCatching { container.chatRepository.syncOwnBadge(badgeOn, ownBanner, ownBadgeStyle) }
-                .getOrDefault(app.yougram.feature.chat.data.BadgeSync.Failed)
-            if (result != app.yougram.feature.chat.data.BadgeSync.Failed) break
-            kotlinx.coroutines.delay(5_000L * (attempt + 1))
-        }
-        if (badgeOn && result == app.yougram.feature.chat.data.BadgeSync.TooLong && !badgeTooLongShown) {
-            badgeTooLongShown = true
-            Toast.makeText(badgeContext, tr("Метка Yougram не помещается в «О себе». Сократите текст «О себе» или выключите значок"), Toast.LENGTH_LONG).show()
-        }
-    }
+    val showCreateButton by container.settings.showCreateButton.collectAsState()
 
     var tab by rememberSaveable { mutableStateOf(MainTab.Chats) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -309,11 +303,16 @@ fun MainScreen(
     // История переходов (вкладка + страница настроек): жест «назад» возвращает на предыдущий экран.
     val backStack = remember { mutableStateListOf<Pair<MainTab, SettingsPage>>() }
     val haptics = app.yougram.core.ui.rememberHaptics()
+    // AnimatedContent уничтожает ушедшую страницу после анимации, а вместе с ней и позицию прокрутки.
+    // Держатель сохраняет её до возвращения на страницу.
+    val pageStates = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     fun navigateTo(newTab: MainTab, newPage: SettingsPage) {
         if (newTab == tab && newPage == settingsPage) return
         haptics(app.yougram.core.ui.Haptics.Kind.Tick)
         backStack.add(tab to settingsPage)
         if (backStack.size > 30) backStack.removeAt(0)
+        // Заново открытый подраздел начинается сверху; главная настроек помнит позицию.
+        if (newPage != SettingsPage.Home) pageStates.removeState("settings:${newPage.name}")
         tab = newTab
         settingsPage = newPage
     }
@@ -372,6 +371,8 @@ fun MainScreen(
         if (lowTier) tween(ScreenAnimationMillis, easing = FastOutSlowInEasing) else motion.defaultSpatialSpec()
     val screenFade: FiniteAnimationSpec<Float> =
         if (lowTier) tween(ScreenAnimationMillis) else motion.defaultEffectsSpec()
+    val screenScale: FiniteAnimationSpec<Float> =
+        if (lowTier) tween(ScreenAnimationMillis, easing = FastOutSlowInEasing) else motion.defaultSpatialSpec()
     val fastFade: FiniteAnimationSpec<Float> =
         if (lowTier) tween(SearchAnimationMillis / 2) else motion.fastEffectsSpec()
     val searchFade: FiniteAnimationSpec<Float> =
@@ -382,29 +383,38 @@ fun MainScreen(
     val blurSpec: FiniteAnimationSpec<Dp> =
         if (lowTier) tween(SearchAnimationMillis, easing = FastOutSlowInEasing) else motion.defaultEffectsSpec()
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val systemBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomInset = if (searching || tab == MainTab.Music) {
+        WindowInsets.navigationBars.union(WindowInsets.ime).asPaddingValues().calculateBottomPadding()
+    } else systemBottom
 
-    // Контент заезжает под панели, поэтому отступы берём с запасом на высоту панелей.
-    // На подстраницах настроек навбара нет: отступ снизу нужен только там, где снизу своя панель.
-    val bareSettingsSubpage = tab == MainTab.Settings && settingsPage !in setOf(
-        SettingsPage.Home, SettingsPage.Plugins, SettingsPage.PluginsNew, SettingsPage.PluginManager, SettingsPage.Update, SettingsPage.Assistant,
-    )
-    // Магазин плагинов: поиск и категории живут в верхней панели, контент опускается ниже них.
+    val floating = navBarStyle == app.yougram.navbar.NavBarStyle.Floating
+    val navHeight = if (floating) SlimNavigationHeight else app.yougram.navbar.YougramNavBarDefaults.totalHeight(navBarStyle)
+    val assistantOpen = tab == MainTab.Settings && settingsPage == SettingsPage.Assistant
     val storePage = tab == MainTab.Settings && settingsPage in PluginStorePages
-    // Музыка: так же — поиск (и фильтры на «Всей музыке») в верхней панели. В каталоге магазина музыки свой поиск.
-    val musicPage = inMusicTab && settingsPage in MusicPages &&
-            !(settingsPage == SettingsPage.Music && MusicUi.showStore)
+    val pluginSection = storePage || (tab == MainTab.Settings && settingsPage == SettingsPage.PluginManager)
+    val musicSearch = inMusicTab && !(settingsPage == SettingsPage.Music && MusicUi.showStore)
     val storeBarTarget = when {
-        storePage -> PluginStoreSearchHeight + (if (PluginStoreSearch.categories.size > 1) PluginStoreChipsHeight else 0.dp)
-        musicPage -> musicBarHeight(library = settingsPage == SettingsPage.MusicPlaylists)
+        storePage -> PluginStoreSearchHeight
+        inMusicTab -> SectionTabsHeight + if (musicSearch) musicBarHeight(settingsPage == SettingsPage.MusicPlaylists) else 0.dp
         else -> 0.dp
     }
     val storeBar by animateDpAsState(storeBarTarget, label = "storeBar")
+    // Отступ контента при смене вкладки/страницы переключается мгновенно: иначе пока страница едет вбок,
+    // её отступ сверху «доезжает» и страница ползёт по диагонали (влево-вверх). Шапка по-прежнему анимируется.
+    var shownScreenKey by remember { mutableStateOf(tab to settingsPage) }
+    val screenSwitched = shownScreenKey != (tab to settingsPage)
+    SideEffect { shownScreenKey = tab to settingsPage }
+    val contentStoreBar by animateDpAsState(
+        storeBarTarget,
+        animationSpec = if (screenSwitched) snap() else spring(),
+        label = "contentStoreBar",
+    )
     // Под мини-плеер: отступ плавно растёт, когда в разделе «Музыка» появляется трек, и уходит, когда плеера нет.
     val musicMiniInset = rememberMusicMiniInset(inMusicTab)
     val contentPadding = PaddingValues(
-        top = topInset + TopBarContentHeight + 8.dp + storeBar,
-        bottom = bottomInset + (if (bareSettingsSubpage) 16.dp else BottomBarHeight + 24.dp) + musicMiniInset,
+        top = topInset + TopBarContentHeight + 8.dp + contentStoreBar,
+        bottom = bottomInset + (if (assistantOpen) 16.dp else navHeight + 12.dp) + musicMiniInset,
     )
 
     // Папки — часть верхней панели (только на вкладке «Чаты»), поэтому списку чатов нужен отступ больше.
@@ -415,6 +425,7 @@ fun MainScreen(
     val selectionActive = tab == MainTab.Chats && selection.isNotEmpty()
     val selectedChats = remember(allChats, selection) { allChats.filter { it.id in selection } }
     var confirmDelete by remember { mutableStateOf(false) }
+    var folderSelection by remember { mutableStateOf(false) }
     val plateContext = LocalContext.current
     val plateScope = androidx.compose.runtime.rememberCoroutineScope()
     val plateStore = remember { app.yougram.core.ui.chatplate.ChatPlateStore.get(plateContext) }
@@ -433,43 +444,62 @@ fun MainScreen(
         chatListViewModel.clearSelection()
     }
     // Число чатов с непрочитанными (без учёта чатов без звука) для бейджей на вкладках папок.
-    val folderUnread = remember(allChats, folders) {
-        val unread = allChats.filter { it.unreadCount > 0 && !it.muted }
-        buildMap<Int?, Int> {
-            put(null, unread.size)
-            folders.forEach { f -> put(f.id, unread.count { (it.folderOrders[f.id] ?: 0L) != 0L }) }
+    val hiddenIds by chatListViewModel.hiddenIds.collectAsState()
+    val folderUnread = remember(allChats, hiddenIds) { allChats.unreadCounts(hiddenIds) }
+    val canReadFolder = remember(allChats, hiddenIds, selectedFolder) {
+        allChats.visibleUnread(selectedFolder, hiddenIds).isNotEmpty()
+    }
+    val listError by chatListViewModel.error.collectAsState()
+    LaunchedEffect(listError) {
+        listError?.let {
+            Toast.makeText(plateContext, it, Toast.LENGTH_SHORT).show()
+            chatListViewModel.dismissError(it)
         }
     }
     // Режим выбора: панель всегда видна и сбрасывается при смене вкладки.
     LaunchedEffect(tab) { chatListViewModel.clearSelection() }
     val folderId = selectedFolder?.takeIf { id -> folders.any { it.id == id } }
-    val showFolders = tab == MainTab.Chats && folders.isNotEmpty()
+    val showFolders = tab == MainTab.Chats && !searching && folders.isNotEmpty()
 
     // Свайп влево-вправо по списку переключает папки; чипы вверху и пейджер синхронизированы в обе стороны.
     val folderPage = folders.indexOfFirst { it.id == folderId } + 1
     val folderPager = rememberPagerState(initialPage = folderPage) { folders.size + 1 }
     val foldersNow = rememberUpdatedState(folders)
-    LaunchedEffect(folderPage, folders.size) {
-        if (folderPager.currentPage != folderPage) folderPager.animateScrollToPage(folderPage)
-    }
-    LaunchedEffect(folderPager) {
-        snapshotFlow { folderPager.settledPage }.collect { page ->
+    // Нажатие на папку листает пейджер так же, как свайп: один эффект для обоих способов (см. graphicsLayer страницы).
+    val folderScope = rememberCoroutineScope()
+    val folderSlideSpec: androidx.compose.animation.core.AnimationSpec<Float> =
+        tween(ScreenAnimationMillis, easing = FastOutSlowInEasing)
+    // Страница, к которой едем по нажатию: пока она задана, промежуточные страницы папкой не выбираются.
+    val folderTapTarget = remember { intArrayOf(-1) }
+    // Свайп меняет выделение при пересечении середины, без ожидания конца инерции.
+    // Нажатие переключает сразу на адресную страницу, не открывая промежуточные папки.
+    LaunchedEffect(folderPager, folders.map { it.id }) {
+        snapshotFlow { folderPager.currentPage }.collect { page ->
+            if (folderTapTarget[0] >= 0 && page != folderTapTarget[0]) return@collect
             val id = foldersNow.value.getOrNull(page - 1)?.id
             if (id != chatListViewModel.selectedFolder.value) chatListViewModel.selectFolder(id)
         }
     }
-    val showStories = tab == MainTab.Chats && storyRefs.isNotEmpty() && !searching && !chatPrefs.hideStories
-    val storiesTop = if (showStories) StoriesBarHeight else 0.dp
-    val chatsPadding = if (folders.isNotEmpty()) {
-        PaddingValues(
-            top = topInset + TopBarContentHeight + FolderBarHeight + storiesTop + 8.dp,
-            bottom = contentPadding.calculateBottomPadding(),
-        )
-    } else PaddingValues(
-        top = contentPadding.calculateTopPadding() + storiesTop,
-        bottom = contentPadding.calculateBottomPadding(),
-    )
+    val showStories = tab == MainTab.Chats && storyRefs.isNotEmpty() &&
+        !searching && !selectionActive && !chatPrefs.hideStories
+    val stripHeight = storiesHeight(storyRefs)
+    val motionScope = rememberCoroutineScope()
+    val animateStrip = !lowTier && !app.yougram.core.ui.rememberReduceMotion()
+    val storyStrip = remember(showStories, density, stripHeight, animateStrip) {
+        if (showStories) StoryStrip(with(density) { stripHeight.toPx() }, motionScope.takeIf { animateStrip })
+        else null
+    }
+    val topPadding = contentPadding.calculateTopPadding() + if (showFolders) FolderBarHeight else 0.dp
+    // Отступ читается в списке. Движение пальца не перестраивает весь MainScreen.
+    val chatsPadding = remember(contentPadding, topPadding, storyStrip, stripHeight) {
+        object : PaddingValues by contentPadding {
+            override fun calculateTopPadding() = topPadding + stripHeight * (storyStrip?.fraction ?: 0f)
+        }
+    }
 
+    val canFold = floating && !selectionActive && !assistantOpen
+    val fold = remember(density, tab, searching, canFold) { NavFold(with(density) { 40.dp.toPx() }) }
+    val navLayer = if (floating && !lowTier) androidx.compose.ui.graphics.rememberGraphicsLayer() else null
     val scrollConnection = remember(density) {
         HideOnScrollConnection(with(density) { 24.dp.toPx() }) { barsVisible = it }
     }
@@ -529,8 +559,10 @@ fun MainScreen(
         Box(
             Modifier
                 .fillMaxSize()
+                .then(if (storyStrip != null) Modifier.nestedScroll(storyStrip) else Modifier)
                 .nestedScroll(scrollConnection)
-                .backdropSource(backdrop)
+                .then(if (canFold) Modifier.nestedScroll(fold) else Modifier)
+                .backdropSource(backdrop, navigationLayer = navLayer)
                 .background(MaterialTheme.colorScheme.background),
         ) {
             AnimatedContent(
@@ -542,10 +574,26 @@ fun MainScreen(
                             initialState.second in PluginStorePages && targetState.second in PluginStorePages
                     val bothMusic = initialState.first == MainTab.Music && targetState.first == MainTab.Music &&
                             initialState.second in MusicPages && targetState.second in MusicPages
-                    if (bothStore || bothMusic) {
+                    if (bothStore) {
                         fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                    } else if (bothMusic || initialState.first != targetState.first) {
+                        // Смена вкладки (и страниц внутри «Музыки» — Главная / Плейлисты / Локальные):
+                        // страницы «плывут» в сторону, куда вкладка стоит в навбаре, новая вырастает
+                        // из чуть уменьшенной, уходящая слегка уменьшается и тает.
+                        val dir = if (bothMusic) {
+                            if (MusicOrder.indexOf(targetState.second) >= MusicOrder.indexOf(initialState.second)) 1 else -1
+                        } else if (navOrder.indexOf(targetState.first) >= navOrder.indexOf(initialState.first)) 1 else -1
+                        val spec = (
+                                slideInHorizontally(screenSlide) { dir * it / 3 } + fadeIn(screenFade) +
+                                        scaleIn(screenScale, initialScale = 0.92f)
+                                ).togetherWith(
+                                slideOutHorizontally(screenSlide) { -dir * it / 3 } + fadeOut(fastFade) +
+                                        scaleOut(screenScale, targetScale = 0.92f),
+                            )
+                        spec.targetContentZIndex = 1f
+                        spec
                     } else {
-                        // Открытие (другая вкладка или более глубокий подэкран) — справа налево,
+                        // Открытие (более глубокий подэкран) — справа налево,
                         // закрытие (подэкран выше по иерархии) — слева направо.
                         val open = if (initialState.first == targetState.first) {
                             targetState.second.depth() >= initialState.second.depth()
@@ -574,6 +622,10 @@ fun MainScreen(
                     val tabChanges = currentTab != screen.first
                     if (state == EnterExitState.PostExit && tabChanges && blurAllowed) LeavingTabBlurRadius else 0.dp
                 }
+                // Уходящая страница держит отступ, с которым была активна: он не «плывёт» во время сдвига.
+                val heldPadding = remember(currentTab, currentPage) { arrayOf(contentPadding) }
+                if (currentTab == screen.first && currentPage == screen.second) heldPadding[0] = contentPadding
+                val pagePadding = heldPadding[0]
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -586,21 +638,59 @@ fun MainScreen(
                             Box(Modifier.fillMaxSize().then(if (underSearchBlur > 0.dp) Modifier.blur(underSearchBlur) else Modifier)) {
                                 HorizontalPager(
                                     state = folderPager,
-                                    modifier = Modifier.fillMaxSize().motionBlurHorizontal(),
+                                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                                        // Моушен-блюр списка по вертикали, пока едут истории.
+                                        if (animateStrip && android.os.Build.VERSION.SDK_INT >= 31) {
+                                            val sf = storyStrip?.fraction ?: 0f
+                                            val vy = if (storyStrip?.moving == true) 4f * sf * (1f - sf) else 0f
+                                            val ry = 10.dp.toPx() * vy
+                                            renderEffect = if (ry > 0.5f) {
+                                                androidx.compose.ui.graphics.BlurEffect(
+                                                    0.01f, ry, androidx.compose.ui.graphics.TileMode.Decal,
+                                                )
+                                            } else null
+                                        }
+                                    },
                                     key = { page -> if (page == 0) -1 else foldersNow.value.getOrNull(page - 1)?.id ?: (-2 - page) },
                                 ) { page ->
-                                    Box(Modifier.fillMaxSize().skipWhenOffscreen()) {
+                                    Box(
+                                        Modifier.fillMaxSize()
+                                            .graphicsLayer {
+                                                // Положение страницы относительно центра: 0 — на месте, ±1 — полностью ушла.
+                                                val off = (folderPager.currentPage - page) + folderPager.currentPageOffsetFraction
+                                                val a = kotlin.math.abs(off).coerceIn(0f, 1f)
+                                                if (a > 0f) {
+                                                    // Пейджер двигает страницу на всю ширину; возвращаем 2/3, остаётся сдвиг на треть.
+                                                    translationX = off * size.width * (2f / 3f)
+                                                    alpha = 1f - a
+                                                    val sc = 1f - 0.08f * a
+                                                    scaleX = sc
+                                                    scaleY = sc
+                                                    if (animateStrip && android.os.Build.VERSION.SDK_INT >= 31) {
+                                                        val rx = 12.dp.toPx() * 4f * a * (1f - a)
+                                                        renderEffect = if (rx > 0.5f) {
+                                                            androidx.compose.ui.graphics.BlurEffect(
+                                                                rx, 0.01f, androidx.compose.ui.graphics.TileMode.Decal,
+                                                            )
+                                                        } else null
+                                                    }
+                                                }
+                                            }
+                                            .skipWhenOffscreen(),
+                                    ) {
                                         ChatListScreen(
                                             viewModel = chatListViewModel,
+                                            active = !searching && page == folderPage,
                                             query = "",
                                             contentPadding = chatsPadding,
                                             onOpenChat = onOpenChat,
+                                            onOpenProfile = onOpenProfile,
                                             lines = chatPrefs.listLines,
                                             swipeAction = chatPrefs.swipeAction,
                                             onSwipeAction = { action ->
                                                 when (action) {
-                                                    app.yougram.core.settings.SwipeAction.Delete,
-                                                    app.yougram.core.settings.SwipeAction.ChangeFolder -> confirmDelete = true
+                                                    app.yougram.core.settings.SwipeAction.Delete -> confirmDelete = true
+                                                    app.yougram.core.settings.SwipeAction.ChangeFolder -> folderSelection = true
                                                     app.yougram.core.settings.SwipeAction.Pin -> chatListViewModel.pinSelected()
                                                     app.yougram.core.settings.SwipeAction.Archive -> chatListViewModel.archiveSelected()
                                                     app.yougram.core.settings.SwipeAction.Mute -> chatListViewModel.muteSelected()
@@ -615,7 +705,7 @@ fun MainScreen(
                                 }
                             }
                             AnimatedVisibility(
-                                visible = searching && query.isNotBlank(),
+                                visible = searching,
                                 enter = fadeIn(searchFade),
                                 exit = fadeOut(fastFade),
                             ) {
@@ -625,7 +715,13 @@ fun MainScreen(
                                     contentPadding = chatsPadding,
                                     fileState = container.chatRepository::fileState,
                                     onOpenChat = onOpenChat,
+                                    onOpenProfile = onOpenProfile,
                                     onOpenMessage = onOpenMessage,
+                                    onCreate = { channel ->
+                                        searching = false
+                                        query = ""
+                                        openSettingsPage(if (channel) SettingsPage.CreateChannel else SettingsPage.CreateGroup)
+                                    },
                                     // Полупрозрачная подложка: сквозь неё видно размытый список.
                                     modifier = Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = SearchResultsAlpha)),
                                 )
@@ -637,7 +733,7 @@ fun MainScreen(
                                 SettingsPageContent(
                                     page = if (currentPage in MusicPages) currentPage else SettingsPage.Music,
                                     container = container,
-                                    contentPadding = contentPadding,
+                                    contentPadding = pagePadding,
                                     onNavigate = { openSettingsPage(it) },
                                     onOpenChat = onOpenChat,
                                     onOpenProfile = onOpenProfile,
@@ -646,7 +742,8 @@ fun MainScreen(
                         }
                         MainTab.Calls -> CallsScreen(
                             viewModel = viewModel<CallsViewModel>(factory = CallsViewModel.factory(container.chatRepository)),
-                            contentPadding = contentPadding,
+                            onCall = container.callManager::startCall,
+                            contentPadding = pagePadding,
                             onOpenChat = onOpenChat,
                             query = if (searching) query else "",
                         )
@@ -658,15 +755,17 @@ fun MainScreen(
                                     LocalOpenAccountManager provides { accountSheetOpen = true },
                                     LocalShapeBag provides shapeBag,
                                 ) {
-                                    SettingsPageContent(
-                                        page = currentPage,
-                                        container = container,
-                                        contentPadding = contentPadding,
-                                        onNavigate = { openSettingsPage(it) },
-                                        onOpenChat = onOpenChat,
-                                        onOpenProfile = onOpenProfile,
-                                        query = if (searching) query else "",
-                                    )
+                                    pageStates.SaveableStateProvider("settings:${currentPage.name}") {
+                                        SettingsPageContent(
+                                            page = currentPage,
+                                            container = container,
+                                            contentPadding = pagePadding,
+                                            onNavigate = { openSettingsPage(it) },
+                                            onOpenChat = onOpenChat,
+                                            onOpenProfile = onOpenProfile,
+                                            query = if (searching) query else "",
+                                        )
+                                    }
                                 }
                             }
                             AnimatedVisibility(
@@ -696,7 +795,9 @@ fun MainScreen(
             animationSpec = spring(dampingRatio = 0.9f, stiffness = 400f),
             label = "topbar-blur",
         )
-        val assistantOpen = tab == MainTab.Settings && settingsPage == SettingsPage.Assistant
+        // Открыт подраздел «Внешнего вида»: в панели его название, «назад» возвращает к списку разделов.
+        val appearanceTitle = app.yougram.feature.settings.hub.AppearanceNav.title
+            .takeIf { tab == MainTab.Settings && settingsPage == SettingsPage.Appearance }
         if (assistantOpen) {
             // Страница ИИ-ассистента: шапка как в обычном чате (аватарка, имя, статус).
             app.yougram.feature.assistant.ui.AssistantTopBar(
@@ -709,7 +810,8 @@ fun MainScreen(
             )
         } else
             GlassTopBar(
-                title = if (inSettingsSubpage || inMusicTab) settingsPage.title else tab.title,
+                chatsHeader = tab == MainTab.Chats,
+                title = appearanceTitle ?: if (inSettingsSubpage || inMusicTab) settingsPage.title else tab.title,
                 roundedTitle = tab == MainTab.Settings || inMusicTab,
                 searching = searching,
                 searchHint = when (tab) {
@@ -724,8 +826,11 @@ fun MainScreen(
                     searching = false
                     query = ""
                 },
-                onBack = if (inSettingsSubpage || (inMusicTab && backStack.isNotEmpty())) {
-                    { goBack() }
+                onBack = if (inSettingsSubpage) {
+                    {
+                        val closeSection = if (appearanceTitle != null) app.yougram.feature.settings.hub.AppearanceNav.back else null
+                        if (closeSection != null) closeSection() else goBack()
+                    }
                 } else null,
                 searchWithBack = tab == MainTab.Settings && settingsPage == SettingsPage.Contacts,
                 folders = if (showFolders) folders else emptyList(),
@@ -737,10 +842,11 @@ fun MainScreen(
                 onMuteSelected = chatListViewModel::muteSelected,
                 onArchiveSelected = chatListViewModel::archiveSelected,
                 onDeleteSelected = { confirmDelete = true },
+                onFolderSelected = { folderSelection = true },
                 onPinSelected = chatListViewModel::pinSelected,
                 onHideSelected = {
                     val ids = selection.toList()
-                    app.yougram.feature.extras.HiddenChatsStore.get(plateContext).hide(ids)
+                    container.chatRepository.hiddenChats.hide(ids)
                     chatListViewModel.clearSelection()
                 },
                 plateAvailable = plateChatId != null,
@@ -756,16 +862,34 @@ fun MainScreen(
                     plateChatId?.let { plateStore.removeImage(it) }
                     chatListViewModel.clearSelection()
                 },
-                canReadAll = tab == MainTab.Chats && allChats.any { it.unreadCount > 0 },
-                onReadAll = chatListViewModel::markAllRead,
+                canReadAll = tab == MainTab.Chats && selectedFolder == folderId && canReadFolder,
+                onReadAll = { chatListViewModel.markAllRead(folderId) },
                 selectedFolder = folderId,
-                onSelectFolder = chatListViewModel::selectFolder,
+                onSelectFolder = { id ->
+                    val page = folders.indexOfFirst { it.id == id } + 1
+                    if (id != selectedFolder) chatListViewModel.selectFolder(id)
+                    val from = folderPager.currentPage
+                    if (page != from) {
+                        folderTapTarget[0] = page
+                        folderScope.launch {
+                            try {
+                                // Далёкая папка: сначала мгновенно рядом, затем один плавный шаг, как при свайпе.
+                                if (kotlin.math.abs(page - from) > 1) {
+                                    folderPager.scrollToPage(if (page > from) page - 1 else page + 1)
+                                }
+                                folderPager.animateScrollToPage(page, animationSpec = folderSlideSpec)
+                            } finally {
+                                folderTapTarget[0] = -1
+                            }
+                        }
+                    }
+                },
                 stories = if (showStories) storyRefs else emptyList(),
+                storyStrip = storyStrip,
                 onOpenStory = onOpenStories,
                 onAddStory = { onOpenStories(0L, 0) },
-                searchOnTop = chatPrefs.searchOnTop,
                 onSearch = { searching = true },
-                // Кнопка-замок есть на всех вкладках: блокирует приложение, а если код не задан — ведёт в настройки безопасности.
+                // В шапке «Чаты» замок открывает настройки защиты, если код ещё не задан.
                 onLock = {
                     if (lockSettings.type != app.yougram.feature.security.data.LockType.None) {
                         container.appLock.lockNow()
@@ -778,9 +902,25 @@ fun MainScreen(
                     musicOverlayOpen = true
                 },
                 storeBarHeight = storeBar,
+                titleContent = if (pluginSection) ({
+                    val current = if (settingsPage == SettingsPage.PluginsNew) SettingsPage.Plugins else settingsPage
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        PluginTabs.forEachIndexed { index, (page, label) ->
+                            FolderChip(
+                                label, selected = page == current, unread = 0,
+                                first = index == 0, last = index == PluginTabs.lastIndex,
+                            ) { settingsPage = page }
+                        }
+                    }
+                }) else null,
                 storeContent = when {
                     storePage -> ({ PluginStoreTopBar() })
-                    musicPage -> ({ MusicTopBar(playlists = settingsPage == SettingsPage.MusicPlaylists) })
+                    inMusicTab -> ({
+                        androidx.compose.foundation.layout.Column {
+                            MusicTabs(settingsPage) { settingsPage = it }
+                            if (musicSearch) MusicTopBar(playlists = settingsPage == SettingsPage.MusicPlaylists)
+                        }
+                    })
                     else -> null
                 },
                 backdrop = backdrop,
@@ -794,6 +934,13 @@ fun MainScreen(
                     .graphicsLayer { alpha = 1f - 0.35f * (topBarBlur.value / 20f) },
             )
 
+        if (folderSelection) {
+            val visible = selectedChats.filterNot { it.id in hiddenIds }
+            if (visible.isNotEmpty()) app.yougram.feature.settings.general.FolderSelection(container.chatRepository, visible) { saved ->
+                folderSelection = false
+                if (saved) chatListViewModel.clearSelection()
+            } else LaunchedEffect(Unit) { folderSelection = false }
+        }
         if (confirmDelete) {
             AlertDialog(
                 onDismissRequest = { confirmDelete = false },
@@ -818,149 +965,119 @@ fun MainScreen(
             )
         }
 
-        // Жидкое стекло: прогрессивное размытие занимает ~80dp над краем экрана, поэтому рисуется ПОД нижними панелями,
-        // иначе оно размывает сам навбар. В обычном режиме полоса тонкая и остаётся поверх (см. ниже).
-        val bottomBlurBelowBars = glass.liquid && !lowTier && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU
-        if (bottomBlurBelowBars) {
-            SystemBarBlur(backdrop, glass, atTop = false, inset = bottomInset, modifier = Modifier.align(Alignment.BottomCenter))
+        // Обе разновидности размытия рисуются под кнопками, в том числе при смене режима на ходу.
+        // У ИИ-ассистента своя панель ввода у нижнего края, а навбар скрыт: размытие легло бы поверх поля и кнопки.
+        if (!assistantOpen) {
+            SystemBarBlur(
+                backdrop, glass, atTop = false, inset = systemBottom,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                // Размытие нарастает плавно по всей высоте панели навигации (и мини-плеера в «Музыке»), а не обрывается на её середине.
+                fade = navHeight + musicMiniInset + 24.dp,
+            )
         }
 
-        // Нижняя панель остаётся на месте при прокрутке: прячется только верхняя.
-        // На странице «Обновление» вместо навигации — панель с кнопкой в том же стеклянном стиле.
+        // Обновление сохраняет кнопку действия над общей навигацией.
         if (tab == MainTab.Settings && settingsPage == SettingsPage.Update) {
             UpdateGlassBar(
                 updater = container.updater,
                 backdrop = backdrop,
                 glass = glass,
-                bottomInset = bottomInset,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        } else {
-            // Пока открыт менеджер аккаунтов, навбар уезжает вниз за край экрана.
-            val navHidden = (accountSheetOpen && tab == MainTab.Settings) ||
-                    (tab == MainTab.Settings && settingsPage != SettingsPage.Home) ||
-                    inMusicTab
-            val navProgress by animateFloatAsState(
-                targetValue = if (navHidden) 0f else 1f,
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-                label = "navbar-hide",
-            )
-            val navBackdrop = remember(backdrop) { app.yougram.navbar.BackdropState(backdrop.layer, backdrop.small) }
-            navBackdrop.sourceOffset = backdrop.sourceOffset
-            val navItems = run {
-                navOrder.map { t ->
-                    app.yougram.navbar.NavBarItem(t.name, tr(t.title), t.icon, if (t == MainTab.Chats) (folderUnread[null] ?: 0) else 0)
-                }
-            }
-            val navGlass = remember(glass, lowTier) {
-                app.yougram.navbar.NavBarGlassSettings(
-                    blurRadius = if (lowTier) 0f else glass.blurRadius,
-                    opacity = glass.opacity,
-                    kawase = glass.blurType == app.yougram.core.settings.BlurType.Kawase,
-                    liquid = glass.liquid && !lowTier,
-                    liquidBlur = glass.liquidBlur,
-                )
-            }
-            val navTint = androidx.compose.ui.graphics.lerp(
-                MaterialTheme.colorScheme.surface,
-                androidx.compose.ui.graphics.Color.White,
-                0.10f,
-            )
-            app.yougram.navbar.YougramNavBar(
-                items = navItems,
-                selectedId = tab.name,
-                onSelect = { id ->
-                    MainTab.entries.firstOrNull { it.name == id }?.let { selectTab(it) }
-                    searching = false
-                    query = ""
-                },
-                backdrop = navBackdrop,
-                onSearch = if (!chatPrefs.searchOnTop) ({ searching = true }) else null,
-                glass = navGlass,
-                tint = navTint,
-                labelStyleFor = { item ->
-                    val title = item.label
-                    MaterialTheme.typography.labelLargeEmphasized
-                        .copy(fontFamily = app.yougram.core.ui.theme.roundedFamilyFor(title))
-                        .withRole(FontRole.Navbar)
-                },
-                bottomInset = bottomInset,
-                haptics = false,
-                progress = { navProgress },
-                style = navBarStyle,
+                bottomInset = bottomInset + navHeight,
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
-
-        // Страницы плагинов: вместо навбара — своя панель («Новые / Все / Менеджер») с той же анимацией, что у обычного навбара.
-        val pluginsBarShown = tab == MainTab.Settings && settingsPage in setOf(
-            SettingsPage.Plugins, SettingsPage.PluginsNew, SettingsPage.PluginManager,
+        val navHidden = assistantOpen || (accountSheetOpen && tab == MainTab.Settings)
+        val navProgress by animateFloatAsState(
+            targetValue = if (navHidden) 0f else 1f,
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
+            label = "navbar-hide",
         )
-        LaunchedEffect(pluginsBarShown) {
-            if (!pluginsBarShown) {
+        val navBackdrop = remember(backdrop, navLayer) { app.yougram.navbar.BackdropState(backdrop.layer, navLayer ?: backdrop.small) }
+        navBackdrop.sourceOffset = backdrop.sourceOffset
+        val navItems = run {
+            navOrder.map { t ->
+                app.yougram.navbar.NavBarItem(t.name, tr(t.title), t.icon, if (t == MainTab.Chats) (folderUnread[null] ?: 0) else 0)
+            }
+        }
+        val navGlass = remember(glass, lowTier) {
+            app.yougram.navbar.NavBarGlassSettings(
+                blurRadius = if (lowTier) 0f else glass.blurRadius,
+                opacity = glass.opacity,
+                kawase = glass.blurType == app.yougram.core.settings.BlurType.Kawase,
+                liquid = glass.liquid && !lowTier,
+                liquidBlur = glass.liquidBlur,
+            )
+        }
+        val navTint = androidx.compose.ui.graphics.lerp(
+            MaterialTheme.colorScheme.surface,
+            androidx.compose.ui.graphics.Color.White,
+            0.10f,
+        )
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        fun closeNavSearch() {
+            focus.clearFocus()
+            searching = false
+            query = ""
+        }
+        val onNavSelect: (String) -> Unit = { id ->
+            closeNavSearch()
+            MainTab.entries.firstOrNull { it.name == id }?.let { selectTab(it) }
+        }
+        val createAction: () -> Unit = { closeNavSearch(); openSettingsPage(SettingsPage.CreateHub) }
+        val onNavCreate = createAction.takeIf { showCreateButton }
+        if (floating) SlimNavigation(
+            items = navItems,
+            selectedId = tab.name,
+            onSelect = onNavSelect,
+            onAccounts = { closeNavSearch(); selectTab(MainTab.Settings); accountSheetOpen = true },
+            onCreate = onNavCreate,
+            fold = fold,
+            backdrop = navBackdrop.takeUnless { lowTier },
+            glass = navGlass,
+            labelStyleFor = { item ->
+                val title = item.label
+                MaterialTheme.typography.labelLargeEmphasized
+                    .copy(fontFamily = app.yougram.core.ui.theme.roundedFamilyFor(title))
+                    .withRole(FontRole.Navbar)
+            },
+            bottomInset = bottomInset,
+            progress = { navProgress },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) else app.yougram.navbar.YougramNavBar(
+            items = navItems,
+            selectedId = tab.name,
+            onSelect = onNavSelect,
+            backdrop = navBackdrop,
+            onCreate = onNavCreate,
+            glass = navGlass,
+            tint = navTint,
+            labelStyleFor = { item ->
+                val title = item.label
+                MaterialTheme.typography.labelLargeEmphasized
+                    .copy(fontFamily = app.yougram.core.ui.theme.roundedFamilyFor(title))
+                    .withRole(FontRole.Navbar)
+            },
+            bottomInset = bottomInset,
+            haptics = false,
+            progress = { navProgress },
+            style = navBarStyle,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
+        LaunchedEffect(pluginSection) {
+            if (!pluginSection) {
                 PluginStoreSearch.query = ""
                 PluginStoreSearch.category = null
             }
         }
-        val pluginsBarProgress by animateFloatAsState(
-            targetValue = if (pluginsBarShown) 1f else 0f,
-            animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-            label = "plugins-bar",
-        )
-        if (pluginsBarProgress > 0.001f || pluginsBarShown) {
-            PluginsGlassBar(
-                selected = settingsPage,
-                onSelect = { settingsPage = it },
-                backdrop = backdrop,
-                glass = glass,
-                bottomInset = bottomInset,
-                progress = { pluginsBarProgress },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+        LaunchedEffect(inMusicTab) { if (!inMusicTab) MusicUi.reset() }
 
-        // Музыка: своя нижняя панель («Вся музыка / Плейлисты»), устроенная как у магазина плагинов.
-        val musicBarShown = inMusicTab && settingsPage in MusicPages
-        LaunchedEffect(musicBarShown) {
-            if (!musicBarShown) MusicUi.reset()
-        }
-        val musicBarProgress by animateFloatAsState(
-            targetValue = if (musicBarShown) 1f else 0f,
-            animationSpec = spring(dampingRatio = 0.85f, stiffness = 400f),
-            label = "music-bar",
-        )
-        // Пока панель уезжает после выхода из раздела, выбранной остаётся последняя вкладка.
-        var lastMusicPage by remember { mutableStateOf(SettingsPage.Music) }
-        if (musicBarShown) lastMusicPage = settingsPage
-        if (musicBarProgress > 0.001f || musicBarShown) {
-            MusicGlassBar(
-                selected = lastMusicPage,
-                onSelect = {
-                    MusicUi.query = ""
-                    // Повторное нажатие на вкладку возвращает к её корню.
-                    if (it == settingsPage) MusicUi.resetNav()
-                    settingsPage = it
-                },
-                backdrop = backdrop,
-                glass = glass,
-                bottomInset = bottomInset,
-                progress = { musicBarProgress },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-
-        // Стекло под системной панелью навигации. Рисуется поверх «таблетки», поэтому она уезжает «под» него.
-        if (!bottomBlurBelowBars) {
-            SystemBarBlur(backdrop, glass, atTop = false, inset = bottomInset, modifier = Modifier.align(Alignment.BottomCenter))
-        }
-
-        // Плеер: мини-версия над нижней панелью раздела «Музыка» и полноэкранная версия поверх всего.
         MusicPlayerHost(
             state = musicPlayer,
             sectionVisible = inMusicTab && settingsPage in MusicPages,
             backdrop = backdrop,
             glass = glass,
-            bottomOffset = bottomInset,
+            bottomOffset = bottomInset + navHeight,
         )
 
         // Менеджер аккаунтов: полупрозрачная панель с размытием, выезжает снизу.
@@ -991,6 +1108,7 @@ fun MainScreen(
 
 @Composable
 private fun GlassTopBar(
+    chatsHeader: Boolean,
     title: String,
     roundedTitle: Boolean = false,
     searching: Boolean,
@@ -1008,6 +1126,7 @@ private fun GlassTopBar(
     onMuteSelected: () -> Unit,
     onArchiveSelected: () -> Unit,
     onDeleteSelected: () -> Unit,
+    onFolderSelected: () -> Unit,
     onPinSelected: () -> Unit,
     onHideSelected: () -> Unit = {},
     plateAvailable: Boolean,
@@ -1019,11 +1138,11 @@ private fun GlassTopBar(
     selectedFolder: Int?,
     onSelectFolder: (Int?) -> Unit,
     stories: List<StoryRef>,
+    storyStrip: StoryStrip?,
     onOpenStory: (Long, Int) -> Unit,
     onAddStory: () -> Unit,
-    searchOnTop: Boolean,
     onSearch: () -> Unit,
-    onLock: (() -> Unit)? = null,
+    onLock: () -> Unit,
     onMusic: (androidx.compose.ui.geometry.Rect) -> Unit,
     searchWithBack: Boolean = false,
     backdrop: BackdropState,
@@ -1033,9 +1152,13 @@ private fun GlassTopBar(
     modifier: Modifier = Modifier,
     storeBarHeight: Dp = 0.dp,
     storeContent: (@Composable () -> Unit)? = null,
+    titleContent: (@Composable () -> Unit)? = null,
 ) {
     val motion = MaterialTheme.motionScheme
     val lowTier = app.yougram.core.ui.rememberDeviceTier() == app.yougram.core.ui.DeviceTier.Low
+    val storyFraction = storyStrip?.fraction ?: 0f
+    val fullStoryHeight = storiesHeight(stories)
+    val storyBarHeight = fullStoryHeight * storyFraction
     val searchSlide: FiniteAnimationSpec<IntOffset> =
         if (lowTier) tween(SearchAnimationMillis, easing = FastOutSlowInEasing) else motion.defaultSpatialSpec()
     val searchScale: FiniteAnimationSpec<Float> =
@@ -1048,26 +1171,29 @@ private fun GlassTopBar(
         modifier
             // Уезжает вверх только строка с заголовком: стекло под статус-баром и папки остаются.
             .offset {
-                val hide = TopBarContentHeight + if (stories.isNotEmpty()) StoriesBarHeight else 0.dp
+                val hide = TopBarContentHeight + storyBarHeight
                 IntOffset(0, -(hide.roundToPx() * (1f - progress())).roundToInt())
             }
             .fillMaxWidth()
             .height(
                 topInset + TopBarContentHeight +
-                        (if (stories.isNotEmpty()) StoriesBarHeight else 0.dp) +
+                        storyBarHeight +
                         (if (folders.isNotEmpty()) FolderBarHeight else 0.dp) +
                         storeBarHeight,
             )
             .glassTopBar(backdrop, glass)
+            .storyDrag(storyStrip)
             // Частички ивента (тыквы / снег): только в верхней панели, под её содержимым.
-            .eventFall(speedScale = 3f),
+            .then(if (lowTier || searching || selectionCount > 0 || app.yougram.core.ui.rememberReduceMotion()) {
+                Modifier
+            } else Modifier.eventFall(speedScale = 1f)),
     ) {
         Row(
             Modifier
                 .padding(top = topInset)
                 .height(TopBarContentHeight)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = if (chatsHeader) ChatListSideInset else 16.dp)
                 // Текст плавно исчезает, пока панель уезжает.
                 .graphicsLayer { alpha = progress() },
             verticalAlignment = Alignment.CenterVertically,
@@ -1088,7 +1214,9 @@ private fun GlassTopBar(
                 label = "searchField",
             ) { isSearching ->
                 Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    if (isSearching) {
+                    if (isSearching && chatsHeader) {
+                        app.yougram.feature.chat.search.ui.ChatSearchField(query, onQueryChange, onCloseSearch)
+                    } else if (isSearching) {
                         val focusRequester = remember { FocusRequester() }
                         LaunchedEffect(Unit) { focusRequester.requestFocus() }
                         TextField(
@@ -1134,6 +1262,10 @@ private fun GlassTopBar(
                             }
                             DropdownMenu(expanded = moreOpen, onDismissRequest = { moreOpen = false }) {
                                 DropdownMenuItem(
+                                    text = { Text("Папки чатов") },
+                                    onClick = { moreOpen = false; onFolderSelected() },
+                                )
+                                DropdownMenuItem(
                                     text = { Text(if (selectionAllPinned) "Открепить" else "Закрепить") },
                                     onClick = {
                                         moreOpen = false
@@ -1177,22 +1309,41 @@ private fun GlassTopBar(
                             }
                             Spacer(Modifier.width(16.dp))
                         }
-                        AnimatedContent(
+                        if (chatsHeader) {
+                            BoxWithConstraints(Modifier.weight(1f).padding(end = 8.dp)) {
+                                val space = maxWidth
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CenteredLabel(
+                                        tr(title), horizontalAlignment = Alignment.Start,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        style = MaterialTheme.typography.headlineLarge.copy(
+                                            fontSize = if (space < 138.dp) 26.sp else 32.sp,
+                                            letterSpacing = (-0.5).sp,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                                        ),
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (storyStrip != null) {
+                                        StoryPreview(stories, space, storyFraction, onAnchor = { storyStrip.anchor = it }) {
+                                            if (stories.onlyStoryComposer() && storyFraction < .5f) onAddStory()
+                                            else storyStrip.toggle()
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (titleContent != null) {
+                            Box(Modifier.weight(1f)) { titleContent() }
+                        } else AnimatedContent(
                             targetState = title,
+                            contentAlignment = Alignment.CenterStart,
                             transitionSpec = {
                                 (fadeIn(tween(320, delayMillis = 60)) togetherWith fadeOut(tween(220)))
                                     .using(SizeTransform(clip = false))
                             },
                             label = "topBarTitle",
                         ) { shownTitle ->
-                            // Старая надпись размывается и тает, новая проявляется из размытия.
-                            val titleBlur by transition.animateDp(
-                                transitionSpec = { tween(320) },
-                                label = "topBarTitleBlur",
-                            ) { state -> if (state == EnterExitState.Visible) 0.dp else 14.dp }
-                            Text(
-                                shownTitle,
-                                modifier = Modifier.blur(titleBlur, BlurredEdgeTreatment.Unbounded),
+                            CenteredLabel(
+                                tr(shownTitle), horizontalAlignment = null,
                                 style = MaterialTheme.typography.titleLargeEmphasized.let {
                                     if (roundedTitle) it.copy(fontFamily = app.yougram.core.ui.theme.roundedFamilyFor(tr(shownTitle))) else it
                                 },
@@ -1202,7 +1353,7 @@ private fun GlassTopBar(
                         val musicTrack by MusicPlayer.current.collectAsState()
                         val musicPlaying by MusicPlayer.playing.collectAsState()
                         val showMusic = musicTrack != null
-                        if (showMusic || searchWithBack || onLock != null || (onBack == null && (searchOnTop || canReadAll))) Spacer(Modifier.weight(1f))
+                        if (!chatsHeader && titleContent == null) Spacer(Modifier.weight(1f))
                         if (showMusic) {
                             var musicBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
                             ExpressiveIconButton(
@@ -1216,36 +1367,47 @@ private fun GlassTopBar(
                                 )
                             }
                         }
-                        if (canReadAll && onBack == null) {
-                            ExpressiveIconButton(onClick = onReadAll) {
-                                Icon(Icons.Filled.DoneAll, contentDescription = tr("Прочитать всё"))
+                        if (chatsHeader) {
+                            val tight = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380 || showMusic
+                            // Кнопки шапки — соединённая группа Material 3 Expressive.
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (canReadAll) HeaderSquare(Icons.Filled.DoneAll, tr("Прочитать всё"), onReadAll, tight, first = true, last = false)
+                                HeaderSquare(Icons.Filled.Search, tr("Поиск"), onSearch, tight, first = !canReadAll, last = false)
+                                HeaderSquare(Icons.Filled.Lock, tr("Заблокировать"), onLock, tight, first = false, last = true)
                             }
-                        }
-                        if (searchWithBack || onBack == null || searchOnTop) {
+                        } else if (searchWithBack || onBack == null) {
                             ExpressiveIconButton(onClick = onSearch) {
                                 Icon(Icons.Filled.Search, contentDescription = tr("Поиск"))
-                            }
-                        }
-                        if (onLock != null) {
-                            ExpressiveIconButton(onClick = onLock) {
-                                Icon(Icons.Filled.Lock, contentDescription = tr("Заблокировать"))
                             }
                         }
                     }
                 }
             }
         }
-        // Истории — между заголовком и папками; прячутся вместе с заголовком.
-        if (stories.isNotEmpty()) {
-            StoriesBar(
-                stories = stories,
-                onOpen = onOpenStory,
-                onAdd = onAddStory,
-                modifier = Modifier
-                    .padding(top = topInset + TopBarContentHeight)
-                    .height(StoriesBarHeight)
-                    .graphicsLayer { alpha = progress() },
-            )
+        if (storyBarHeight > 0.dp) {
+            Box(
+                Modifier.padding(top = topInset + TopBarContentHeight)
+                    .height(storyBarHeight)
+                    // Клип только снизу: сверху плитки должны свободно вылетать из аватарок в заголовке.
+                    .drawWithContent {
+                        clipRect(top = -size.height - 400.dp.toPx(), bottom = size.height) {
+                            this@drawWithContent.drawContent()
+                        }
+                    },
+            ) {
+                StoriesBar(
+                    stories = stories,
+                    onOpen = onOpenStory,
+                    onAdd = onAddStory,
+                    modifier = Modifier.topAnchoredHeight(fullStoryHeight),
+                    fraction = { storyStrip?.fraction ?: 0f },
+                    anchor = { storyStrip?.anchor ?: androidx.compose.ui.geometry.Offset.Unspecified },
+                    visibility = progress,
+                )
+            }
         }
         if (folders.isNotEmpty()) {
             FolderTabs(
@@ -1269,6 +1431,20 @@ private fun GlassTopBar(
     }
 }
 
+private val FolderEmoji = mapOf(
+    "All" to "💬", "Unread" to "🔵", "Unmuted" to "🔔", "Bots" to "🤖", "Channels" to "📢", "Groups" to "👥",
+    "Private" to "👤", "Custom" to "📁", "Setup" to "📋", "Cat" to "🐱", "Crown" to "👑", "Favorite" to "⭐",
+    "Flower" to "🌸", "Game" to "🎮", "Home" to "🏠", "Love" to "❤️", "Mask" to "🎭", "Party" to "🍸",
+    "Sport" to "⚽", "Study" to "🎓", "Trade" to "📈", "Travel" to "✈️", "Work" to "💼", "Airplane" to "🛫",
+    "Book" to "📕", "Light" to "💡", "Like" to "👍", "Money" to "💰", "Note" to "🎵", "Palette" to "🎨",
+)
+
+/** Смайлик по значку папки; если название уже начинается со смайлика, второй не добавляется. */
+private fun withFolderEmoji(title: String, icon: String?): String {
+    val hasOwn = title.isNotEmpty() && Character.getType(title.codePointAt(0)) == Character.OTHER_SYMBOL.toInt()
+    return if (hasOwn) title else "${FolderEmoji[icon] ?: "📁"} ${tr(title)}"
+}
+
 /** Вкладки папок: «Все» и папки пользователя; выбранная залита акцентным цветом. */
 @Composable
 private fun FolderTabs(
@@ -1288,7 +1464,7 @@ private fun FolderTabs(
         val range = sel ?: return@LaunchedEffect
         if (viewportPx == 0) return@LaunchedEffect
         val center = (range.first + range.last) / 2
-        scroll.animateScrollTo((center - viewportPx / 2).coerceAtLeast(0))
+        scroll.animateScrollTo((center - viewportPx / 2).coerceAtLeast(0), tween(145))
     }
     Row(
         modifier
@@ -1296,25 +1472,35 @@ private fun FolderTabs(
             .height(FolderBarHeight)
             .onSizeChanged { viewportPx = it.width }
             .motionBlurHorizontal().horizontalScroll(scroll)
-            .padding(start = 20.dp, end = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = ChatListSideInset),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FolderChip(
-            "Все", selected == null, unread[null] ?: 0,
+            withFolderEmoji("Все", "All"), selected == null, unread[null] ?: 0,
             Modifier.onGloballyPositioned { bounds[null] = it.positionInParent().x.toInt()..(it.positionInParent().x.toInt() + it.size.width) },
+            first = true, last = folders.isEmpty(),
         ) { onSelect(null) }
-        folders.forEach { folder ->
+        folders.forEachIndexed { index, folder ->
             FolderChip(
-                folder.title, selected == folder.id, unread[folder.id] ?: 0,
+                withFolderEmoji(folder.title, folder.icon), selected == folder.id, unread[folder.id] ?: 0,
                 Modifier.onGloballyPositioned { bounds[folder.id] = it.positionInParent().x.toInt()..(it.positionInParent().x.toInt() + it.size.width) },
+                first = false, last = index == folders.lastIndex,
             ) { onSelect(folder.id) }
         }
     }
 }
 
 @Composable
-private fun FolderChip(text: String, selected: Boolean, unread: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun FolderChip(
+    text: String,
+    selected: Boolean,
+    unread: Int,
+    modifier: Modifier = Modifier,
+    first: Boolean = true,
+    last: Boolean = true,
+    onClick: () -> Unit,
+) {
     val motion = MaterialTheme.motionScheme
     // Выбранная папка становится «таблеткой», остальные — более квадратными (connected button group).
     val interaction = remember { MutableInteractionSource() }
@@ -1329,23 +1515,34 @@ private fun FolderChip(text: String, selected: Boolean, unread: Int, modifier: M
         }
     }
     // При нажатии подложка скругляется до «таблетки».
-    val corner by animateIntAsState(
-        targetValue = if (selected || pressed) 50 else 28,
+    val round = selected || pressed
+    val startCorner by animateIntAsState(
+        targetValue = if (round || first) 50 else 16,
         animationSpec = motion.fastSpatialSpec(),
-        label = "folderChipShape",
+        label = "folderChipStart",
+    )
+    val endCorner by animateIntAsState(
+        targetValue = if (round || last) 50 else 16,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "folderChipEnd",
     )
     val container by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
-        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f),
+        targetValue = if (selected) MaterialTheme.colorScheme.selectionFill
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
         animationSpec = motion.defaultEffectsSpec(),
         label = "folderChipColor",
     )
     Surface(
         onClick = onClick,
         interactionSource = interaction,
-        shape = RoundedCornerShape(corner.coerceIn(0, 50)),
+        shape = RoundedCornerShape(
+            topStartPercent = startCorner.coerceIn(0, 50),
+            topEndPercent = endCorner.coerceIn(0, 50),
+            bottomEndPercent = endCorner.coerceIn(0, 50),
+            bottomStartPercent = startCorner.coerceIn(0, 50),
+        ),
         color = container,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        contentColor = if (selected) MaterialTheme.colorScheme.selectionInk else MaterialTheme.colorScheme.onSurface,
         modifier = modifier.semantics {
             role = Role.Tab
             this.selected = selected
@@ -1355,194 +1552,90 @@ private fun FolderChip(text: String, selected: Boolean, unread: Int, modifier: M
             Modifier.padding(start = 18.dp, end = if (unread > 0) 10.dp else 18.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text,
+            val title = tr(text)
+            CenteredLabel(
+                title,
                 style = MaterialTheme.typography.labelLargeEmphasized.let {
-                    if (selected) it.copy(fontFamily = app.yougram.core.ui.theme.roundedFamilyFor(tr(text))) else it
+                    if (selected) it.copy(fontFamily = app.yougram.core.ui.theme.roundedFamilyFor(title)) else it
                 },
-                maxLines = 1,
+                horizontalAlignment = null,
             )
             if (unread > 0) {
                 Surface(
                     shape = CircleShape,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                    color = if (selected) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.selectionFill,
                     modifier = Modifier.padding(start = 8.dp),
                 ) {
-                    Text(
-                        if (unread > 99) "99+" else unread.toString(),
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
-                            .padding(horizontal = 6.dp)
-                            .wrapContentHeight(Alignment.CenterVertically),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
-                            lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
-                                alignment = androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
-                                trim = androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
-                            ),
-                        ),
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
-                    )
+                    Box(
+                        Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp)
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CenteredLabel(
+                            if (unread > 99) "99+" else unread.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.selectionInk,
+                        )
+                    }
                 }
             }
         }
     }
 }
-
-private val NavSlot = 48.dp
-private val NavGap = 2.dp
-private val NavPadVertical = 8.dp
-private val NavPadHorizontal = 8.dp
 
 private val PluginStorePages = setOf(SettingsPage.Plugins, SettingsPage.PluginsNew)
 private val MusicPages = setOf(SettingsPage.Music, SettingsPage.MusicPlaylists, SettingsPage.MusicLocal)
 
-private class PluginBarTab(val page: SettingsPage, val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
+/** Порядок страниц «Музыки» слева направо — по нему выбирается направление анимации перехода. */
+private val MusicOrder = listOf(SettingsPage.Music, SettingsPage.MusicPlaylists, SettingsPage.MusicLocal)
 
-/** Нижняя панель раздела «Музыка». */
-@Composable
-internal fun MusicGlassBar(
-    selected: SettingsPage,
-    onSelect: (SettingsPage) -> Unit,
-    backdrop: BackdropState,
-    glass: GlassSettings,
-    bottomInset: Dp,
-    progress: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    val tabs = remember {
-        listOf(
-            PluginBarTab(SettingsPage.Music, "Главная", Icons.Filled.Home),
-            PluginBarTab(SettingsPage.MusicPlaylists, "Библиотека", Icons.Filled.LibraryMusic),
-            PluginBarTab(SettingsPage.MusicLocal, "На устройстве", Icons.Filled.PhoneAndroid),
-        )
-    }
-    SectionGlassBar(tabs, selected, onSelect, backdrop, glass, bottomInset, progress, modifier)
-}
+private val SectionTabsHeight = 48.dp
+private val PluginTabs = listOf(
+    SettingsPage.Plugins to "Магазин",
+    SettingsPage.PluginManager to "Менеджер",
+)
+private val MusicSections = listOf(
+    SettingsPage.Music to "Музыка",
+    SettingsPage.MusicPlaylists to "Коллекция",
+    SettingsPage.MusicLocal to "Файлы",
+)
 
-/** Нижняя панель страниц плагинов: та же «таблетка» и та же пружинная анимация вкладок, что у основного навбара. */
 @Composable
-private fun PluginsGlassBar(
-    selected: SettingsPage,
-    onSelect: (SettingsPage) -> Unit,
-    backdrop: BackdropState,
-    glass: GlassSettings,
-    bottomInset: Dp,
-    progress: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    val tabs = remember {
-        listOf(
-            PluginBarTab(SettingsPage.PluginsNew, "Новые", Icons.Filled.NewReleases),
-            PluginBarTab(SettingsPage.Plugins, "Все", Icons.Filled.Storefront),
-            PluginBarTab(SettingsPage.PluginManager, "Менеджер", Icons.Filled.Extension),
-        )
-    }
-    SectionGlassBar(tabs, selected, onSelect, backdrop, glass, bottomInset, progress, modifier)
-}
-
-/** Общая «таблетка» вкладок раздела (плагины, музыка). */
-@Composable
-private fun SectionGlassBar(
-    tabs: List<PluginBarTab>,
-    selected: SettingsPage,
-    onSelect: (SettingsPage) -> Unit,
-    backdrop: BackdropState,
-    glass: GlassSettings,
-    bottomInset: Dp,
-    progress: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    val density = LocalDensity.current
-    val measurer = rememberTextMeasurer()
-    val baseLabelStyle = MaterialTheme.typography.labelLargeEmphasized
-    Row(
-        modifier
-            .offset {
-                val distance = (BottomBarHeight + BottomBarMargin + bottomInset).roundToPx()
-                IntOffset(0, (distance * (1f - progress())).roundToInt())
-            }
-            .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, bottom = bottomInset + BottomBarMargin),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val barTint = androidx.compose.ui.graphics.lerp(
-            MaterialTheme.colorScheme.surface,
-            androidx.compose.ui.graphics.Color.White,
-            0.10f,
-        )
-        Box(
-            Modifier
-                .height(BottomBarHeight)
-                .glass(backdrop, glass, CircleShape, barTint)
-                .clip(CircleShape),
-        ) {
-            Row(
-                Modifier.align(Alignment.Center).padding(horizontal = NavPadHorizontal, vertical = NavPadVertical),
-                horizontalArrangement = Arrangement.spacedBy(NavGap),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEach { tab ->
-                    val title = tr(tab.title)
-                    val labelStyle = baseLabelStyle.copy(fontFamily = app.yougram.core.ui.theme.roundedFamilyFor(title)).withRole(FontRole.Navbar)
-                    val px = remember(title, labelStyle) { measurer.measure(title, labelStyle, maxLines = 1).size.width }
-                    val extra = with(density) { px.toDp() } + 8.dp
-                    PluginBarTabItem(tab, selected = tab.page == selected, extra = extra, style = labelStyle, onClick = { onSelect(tab.page) })
-                }
-            }
-        }
+internal fun MusicTabs(selected: SettingsPage, onSelect: (SettingsPage) -> Unit) {
+    SectionTabs(MusicSections, selected) { page ->
+        MusicUi.query = ""
+        if (selected == page) MusicUi.resetNav() else onSelect(page)
     }
 }
 
 @Composable
-private fun PluginBarTabItem(tab: PluginBarTab, selected: Boolean, extra: Dp, style: TextStyle, onClick: () -> Unit) {
+private fun SectionTabs(
+    tabs: List<Pair<SettingsPage, String>>,
+    selected: SettingsPage,
+    onSelect: (SettingsPage) -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
-    val frac by animateFloatAsState(
-        if (selected) 1f else 0f,
-        spring(dampingRatio = 0.72f, stiffness = 650f),
-        label = "pluginNavFrac",
-    )
-    val textAlpha by animateFloatAsState(
-        if (selected) 1f else 0f,
-        tween(200, easing = FastOutSlowInEasing),
-        label = "pluginNavTextAlpha",
-    )
-    val container by animateColorAsState(
-        if (selected) scheme.primaryContainer else scheme.primaryContainer.copy(alpha = 0f),
-        tween(160),
-        label = "pluginNavContainer",
-    )
-    val content by animateColorAsState(
-        if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-        tween(160),
-        label = "pluginNavContent",
-    )
-    Box(
-        Modifier
-            .width(NavSlot + extra * frac.coerceIn(0f, 1.12f))
-            .height(NavSlot)
-            .clip(CircleShape)
-            .background(container)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { this.selected = selected },
+    Row(
+        Modifier.fillMaxWidth().height(SectionTabsHeight).padding(horizontal = 12.dp).selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(
-            Modifier.align(Alignment.CenterStart).wrapContentWidth(Alignment.Start, unbounded = true),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(NavSlot), contentAlignment = Alignment.Center) {
-                Icon(tab.icon, contentDescription = if (selected) null else tr(tab.title), tint = content, modifier = Modifier.size(24.dp))
-            }
-            if (selected || frac > 0.001f) {
-                Text(
-                    tab.title,
-                    modifier = Modifier.graphicsLayer { alpha = textAlpha },
-                    color = content,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = style,
+        tabs.forEach { (page, title) ->
+            val active = page == selected
+            val color by animateColorAsState(
+                if (active) scheme.secondaryContainer else scheme.surfaceContainer.copy(alpha = 0.6f),
+                label = "sectionTab",
+            )
+            Box(
+                Modifier.weight(1f).fillMaxHeight()
+                    .selectable(selected = active, role = androidx.compose.ui.semantics.Role.Tab, onClick = { onSelect(page) })
+                    .padding(vertical = 4.dp)
+                    .background(color, RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                app.yougram.core.ui.component.CenteredLabel(
+                    tr(title), MaterialTheme.typography.labelLarge,
+                    if (active) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                    Modifier.padding(horizontal = 4.dp),
                 )
             }
         }

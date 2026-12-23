@@ -3,6 +3,16 @@ package app.yougram.feature.contacts.ui
 import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.People
+import app.yougram.core.ui.component.EmptyPanel
+import app.yougram.feature.settings.component.ConnectedChoiceGroup
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,10 +59,12 @@ fun ContactsScreen(
     query: String = "",
 ) {
     val state by viewModel.state.collectAsState()
-    val contacts = remember(state.contacts, query) {
+    val matches = remember(state.contacts, query) {
         val q = query.trim()
         if (q.isEmpty()) state.contacts else state.contacts.filter { it.name.contains(q, ignoreCase = true) }
     }
+    var onlineOnly by rememberSaveable { mutableStateOf(false) }
+    val contacts = remember(matches, onlineOnly) { if (onlineOnly) matches.filter { it.online } else matches }
     // Группы по первой букве (A–Я по алфавиту), всё остальное — в «#» в конце.
     val groups = remember(contacts) {
         contacts.sortedBy { it.name.lowercase(Locale.getDefault()) }
@@ -66,15 +78,10 @@ fun ContactsScreen(
     val motion = MaterialTheme.motionScheme
     val lowTier = rememberDeviceTier() == DeviceTier.Low
     val listState = rememberLazyListState()
+    LaunchedEffect(query, onlineOnly) { listState.scrollToItem(0) }
     Box(Modifier.fillMaxSize()) {
         when {
             state.loading -> LoadingIndicator(Modifier.align(Alignment.Center), contained = true)
-            contacts.isEmpty() -> Text(
-                state.error ?: if (state.contacts.isEmpty()) "Контактов нет" else "Ничего не найдено",
-                Modifier.align(Alignment.Center).padding(contentPadding),
-                color = if (state.error != null) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             else -> LazyColumn(
                 Modifier.fillMaxSize().motionBlurVertical(),
                 state = listState,
@@ -86,6 +93,24 @@ fun ContactsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                if (matches.isNotEmpty()) item(key = "presence") {
+                    ConnectedChoiceGroup(
+                        options = listOf(false, true), selected = onlineOnly,
+                        label = { if (it) "В сети" else "Все" },
+                        onSelect = { onlineOnly = it },
+                        modifier = Modifier.padding(vertical = 6.dp),
+                    )
+                }
+                if (contacts.isEmpty()) item(key = "status") {
+                    EmptyPanel(Icons.Filled.People, when {
+                        state.error != null -> "Не удалось загрузить контакты"
+                        query.isNotBlank() && matches.isEmpty() -> "Ничего не найдено"
+                        matches.isNotEmpty() -> "Сейчас никого нет в сети"
+                        else -> "Контактов пока нет"
+                    }, Modifier.padding(top = 16.dp), error = state.error != null,
+                        actionLabel = if (matches.isNotEmpty()) "Все контакты" else "Обновить",
+                        onAction = { if (matches.isNotEmpty()) onlineOnly = false else viewModel.refresh() })
+                }
                 groups.forEach { (letter, group) ->
                     // Липкий заголовок-«таблетка» с буквой.
                     stickyHeader(key = "header-$letter") {
@@ -137,11 +162,12 @@ private fun ContactRow(contact: ContactItem, viewModel: ContactsViewModel, onCli
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FileAvatar(
-            title = contact.name,
-            fileId = contact.avatarFileId,
-            fileState = viewModel::fileState,
-        )
+        Box {
+            FileAvatar(title = contact.name, fileId = contact.avatarFileId, fileState = viewModel::fileState)
+            if (contact.online) Box(Modifier.align(Alignment.BottomEnd).size(15.dp)
+                .background(MaterialTheme.colorScheme.surface, CircleShape)
+                .padding(2.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(contact.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

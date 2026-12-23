@@ -31,9 +31,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import app.yougram.core.ui.component.alignLabel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -70,16 +72,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Size
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,32 +110,110 @@ import kotlinx.coroutines.launch
 
 private val QuickReactions = listOf("❤️", "🔥", "👍", "😂", "😮", "😢", "🎉", "👎")
 
-/** Лента историй для верхней панели: «Моя история» и круги авторов; непросмотренные — с цветным кольцом. */
+internal fun List<StoryRef>.onlyStoryComposer() = singleOrNull()?.let { it.isOwn && !it.hasStories } == true
+
+/**
+ * Фиксированная высота [h] с привязкой к верху родителя. В отличие от requiredHeight, не центрирует содержимое:
+ * при росте/сжатии контейнера оно остаётся на месте, а лишнее просто выходит за нижнюю границу.
+ */
+internal fun Modifier.topAnchoredHeight(h: Dp): Modifier = layout { measurable, constraints ->
+    val hp = h.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minHeight = hp, maxHeight = hp))
+    layout(placeable.width, constraints.constrainHeight(hp)) { placeable.place(0, 0) }
+}
+
+/** Строка выше своего места на [up]: размер как у обычной, а содержимое выступает вверх (для вылета из заголовка). */
+private fun Modifier.extendUp(rowHeight: Dp, up: Dp): Modifier = layout { measurable, constraints ->
+    val rowPx = rowHeight.roundToPx()
+    val upPx = up.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minHeight = rowPx + upPx, maxHeight = rowPx + upPx))
+    layout(placeable.width, rowPx) { placeable.place(0, -upPx) }
+}
+
+private val StoryRowHeight = 88.dp
+/** Запас вверх: пока истории «раскрываются», плитки вылетают из аватарок в заголовке. */
+private val StoryUnfoldReach = 96.dp
+private const val StoryStagger = 0.12f
+private const val StoryStaggerSlots = 5
+
+/**
+ * Лента историй для верхней панели: «Моя история» и круги авторов; непросмотренные — с цветным кольцом.
+ * [fraction] 0..1 — степень раскрытия: плитки вылетают из превью-аватарок ([anchor], координаты в корне)
+ * по очереди, растут и раскладываются по своим местам. Назад — схлопываются обратно в аватарки.
+ */
 @Composable
 fun StoriesBar(
     stories: List<StoryRef>,
     onOpen: (Long, Int) -> Unit,
     onAdd: () -> Unit,
     modifier: Modifier = Modifier,
+    fraction: () -> Float = { 1f },
+    anchor: () -> Offset = { Offset.Unspecified },
+    visibility: () -> Float = { 1f },
 ) {
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(stories, key = { if (it.isOwn) "own" else "u${it.chatId}" }) { ref ->
-            StoryTile(
-                title = ref.title.ifBlank { "История" },
-                avatarPath = ref.avatarPath,
-                unread = ref.unread,
-                hasStories = ref.hasStories,
-                own = ref.isOwn,
-                onClick = {
-                    if (ref.isOwn && !ref.hasStories) onAdd() else onOpen(ref.chatId, ref.storyId)
+    if (stories.onlyStoryComposer()) {
+        val me = stories.single()
+        val scheme = MaterialTheme.colorScheme
+        Box(
+            modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                .graphicsLayer {
+                    val f = FastOutSlowInEasing.transform(fraction().coerceIn(0f, 1f))
+                    alpha = f * visibility()
+                    scaleX = 0.6f + 0.4f * f
+                    scaleY = 0.6f + 0.4f * f
                 },
-                onAdd = onAdd,
-            )
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(Modifier.fillMaxWidth().height(48.dp)
+                .clip(RoundedCornerShape(24.dp)).background(scheme.secondaryContainer.copy(alpha = .64f))
+                .clickable(onClick = onAdd).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (me.avatarPath != null) {
+                    Avatar(title = me.title, path = me.avatarPath, size = 32.dp, shape = CircleShape)
+                } else {
+                    Box(Modifier.size(32.dp).background(scheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Add, null, Modifier.size(21.dp), tint = scheme.onPrimary)
+                    }
+                }
+                Text("Добавить историю", Modifier.weight(1f), color = scheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (me.avatarPath != null) Icon(Icons.Default.Add, null, Modifier.size(24.dp), tint = scheme.primary)
+            }
+        }
+        return
+    }
+    // Пока идёт раскрытие, LazyRow (он клипает по своим границам) вытягивается вверх под заголовок,
+    // иначе плитки обрезались бы по верхнему краю ленты. В покое — обычная высота, ничего не перекрывает.
+    val unfolding by remember(fraction) { derivedStateOf { fraction() in 0.001f..0.999f } }
+    val reach = if (unfolding) StoryUnfoldReach else 0.dp
+    Box(modifier.fillMaxWidth()) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().extendUp(StoryRowHeight, reach),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = reach),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            itemsIndexed(stories, key = { _, it -> if (it.isOwn) "own" else "u${it.chatId}" }) { index, ref ->
+                val order = index.coerceAtMost(StoryStaggerSlots)
+                StoryTile(
+                    title = ref.title.ifBlank { "История" },
+                    avatarPath = ref.avatarPath,
+                    unread = ref.unread,
+                    hasStories = ref.hasStories,
+                    own = ref.isOwn,
+                    onClick = {
+                        if (ref.isOwn && !ref.hasStories) onAdd() else onOpen(ref.chatId, ref.storyId)
+                    },
+                    onAdd = onAdd,
+                    unfold = {
+                        // Очередь: плитки стартуют с задержкой, к fraction = 1 все на месте.
+                        val span = 1f + StoryStagger * StoryStaggerSlots
+                        (fraction() * span - StoryStagger * order).coerceIn(0f, 1f)
+                    },
+                    anchor = anchor,
+                    visibility = visibility,
+                )
+            }
         }
     }
 }
@@ -138,42 +227,87 @@ private fun StoryTile(
     own: Boolean,
     onClick: () -> Unit,
     onAdd: () -> Unit,
+    unfold: () -> Float,
+    anchor: () -> Offset,
+    visibility: () -> Float,
 ) {
     val scheme = MaterialTheme.colorScheme
     // Непросмотренные истории: «цветочная» форма аватарки и кольца, остальные — круг.
     val cookie = rememberCookieAvatarShape()
     val shape = if (unread) cookie else CircleShape
-    val ring = when {
-        unread -> Brush.sweepGradient(listOf(scheme.primary, scheme.tertiary, scheme.primary))
-        hasStories -> SolidColor(scheme.onSurface.copy(alpha = if (own) 0.55f else 0.25f))
-        else -> SolidColor(Color.Transparent)
-    }
-    Column(
-        Modifier.width(64.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.fillMaxSize().then(if (hasStories) Modifier.border(2.5.dp, ring, shape) else Modifier).padding(5.dp),
-                contentAlignment = Alignment.Center,
-            ) { Avatar(title = title, path = avatarPath, size = 48.dp, shape = shape) }
-            if (own) {
-                Box(
-                    Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape)
-                        .background(scheme.primary).border(1.5.dp, scheme.surface, CircleShape)
-                        .clickable(onClick = onAdd),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Default.Add, tr("Опубликовать историю"), tint = scheme.onPrimary, modifier = Modifier.size(14.dp)) }
+    // Моушен-блюр: только Android 12+, не на слабом железе и не при «уменьшении движения».
+    val blurOn = android.os.Build.VERSION.SDK_INT >= 31 &&
+        app.yougram.core.ui.rememberDeviceTier() != app.yougram.core.ui.DeviceTier.Low &&
+        !app.yougram.core.ui.rememberReduceMotion()
+    // Центр плитки в корне — считается снаружи graphicsLayer, поэтому не зависит от её трансформаций.
+    var center by remember { mutableStateOf(Offset.Unspecified) }
+    Box(
+        Modifier
+            .onGloballyPositioned { c ->
+                center = c.positionInRoot() + Offset(c.size.width / 2f, c.size.height / 2f)
             }
+            .graphicsLayer {
+                val p = unfold()
+                val e = FastOutSlowInEasing.transform(p)
+                val a = anchor()
+                val c = center
+                var dx = 0f
+                var dy = 0f
+                if (a.isSpecified && c.isSpecified) {
+                    dx = (a.x - c.x) * (1f - e)
+                    dy = (a.y - c.y) * (1f - e)
+                    translationX = dx
+                    translationY = dy
+                }
+                // Масштаб слегка перелетает единицу и возвращается: «пружинистое» раскрытие.
+                val t = e - 1f
+                val s = 0.5f + 0.5f * (t * t * t * 2.2f + t * t * 1.2f + 1f)
+                scaleX = s
+                scaleY = s
+                alpha = visibility() * (p * 3f).coerceAtMost(1f)
+                // Размытие вдоль движения: пик в середине пути, на старте и в покое — ноль.
+                if (blurOn) {
+                    val bell = 4f * e * (1f - e)
+                    val len = kotlin.math.abs(dx) + kotlin.math.abs(dy)
+                    if (bell > 0.02f && len > 1f) {
+                        val max = 14.dp.toPx() * bell
+                        val rx = max * kotlin.math.abs(dx) / len
+                        val ry = max * kotlin.math.abs(dy) / len
+                        renderEffect = if (rx > 0.5f || ry > 0.5f) {
+                            androidx.compose.ui.graphics.BlurEffect(
+                                rx.coerceAtLeast(0.01f), ry.coerceAtLeast(0.01f),
+                                androidx.compose.ui.graphics.TileMode.Decal,
+                            )
+                        } else null
+                    } else renderEffect = null
+                }
+            },
+    ) {
+        Column(
+            Modifier.width(if (own) 84.dp else 64.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                StoryPortrait(title, avatarPath, unread, hasStories, shape, 58.dp, 48.dp, 2.dp)
+                if (own) {
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape)
+                            .background(scheme.primary).border(1.5.dp, scheme.surface, CircleShape)
+                            .clickable(onClick = onAdd),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Default.Add, tr("Опубликовать историю"), tint = scheme.onPrimary, modifier = Modifier.size(14.dp)) }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                title,
+                Modifier.graphicsLayer { alpha = ((unfold() - 0.5f) * 2f).coerceIn(0f, 1f) },
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            title,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 
@@ -228,11 +362,12 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
     val progress = remember(s.key) { Animatable(0f) }
     // Фон для размытия под полем ответа: записывается из слоя с медиа истории.
     val backdrop = rememberBackdropState()
+    val storyShade = lerp(Color.Black, MaterialTheme.colorScheme.primary, 0.12f)
     val glass = LocalGlass.current
     val replyShape = RoundedCornerShape(24.dp)
 
     val ready = item != null && (!item.supported || item.mediaPath != null)
-    val holding = held || menuOpen || confirmDelete || statsOpen || viewersOpen || replyFocused || !ready
+    val holding = app.yougram.feature.chat.ui.LocalLinkMenuVisible.current || held || menuOpen || confirmDelete || statsOpen || viewersOpen || replyFocused || !ready
     val durationMs = when {
         item == null -> 5000
         item.isVideo -> if (videoMs > 0) videoMs else (item.durationSec * 1000).toInt().coerceAtLeast(3000)
@@ -330,7 +465,7 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
         // Верх: прогресс + шапка.
         Column(
             Modifier.fillMaxWidth().statusBarsPadding()
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)))
+                .background(Brush.verticalGradient(listOf(storyShade.copy(alpha = 0.42f), storyShade.copy(alpha = 0f))))
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -391,14 +526,15 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
         // Низ: подпись + (просмотры | ответ и реакции).
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                .background(Brush.verticalGradient(listOf(storyShade.copy(alpha = 0f), storyShade.copy(alpha = 0.52f))))
                 .navigationBarsPadding().imePadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
             if (item != null && item.caption.isNotBlank()) {
                 var expanded by remember(s.key) { mutableStateOf(false) }
-                Text(
-                    item.caption,
+                app.yougram.feature.chat.ui.LinkedText(
+                    app.yougram.core.ui.component.rememberLinkified(item.caption, Color(0xff9edaff),
+                        app.yougram.core.ui.component.LocalOpenLink.current, links = item.links),
                     color = Color.White,
                     maxLines = if (expanded) 20 else 4,
                     overflow = TextOverflow.Ellipsis,
@@ -440,10 +576,11 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val replyStyle = androidx.compose.material3.MaterialTheme.typography.bodyLarge.copy(color = Color.White)
                     BasicTextField(
                         value = reply,
                         onValueChange = { reply = it },
-                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp, fontFamily = androidx.compose.material3.MaterialTheme.typography.bodyLarge.fontFamily),
+                        textStyle = replyStyle,
                         cursorBrush = SolidColor(Color.White),
                         maxLines = 4,
                         modifier = Modifier.weight(1f).onFocusChanged { replyFocused = it.isFocused }.dustOnClear(reply),
@@ -453,8 +590,8 @@ fun StoriesScreen(viewModel: StoryViewerViewModel, onBack: () -> Unit) {
                                     .glass(backdrop, glass, replyShape, tint = Color.Black)
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                             ) {
-                                if (reply.isEmpty()) Text("Ответить на историю…", color = Color.White.copy(alpha = 0.6f))
-                                inner()
+                                if (reply.isEmpty()) Text("Ответить на историю…", style = replyStyle, color = Color.White.copy(alpha = 0.6f))
+                                Box(Modifier.alignLabel(replyStyle)) { inner() }
                             }
                         },
                     )

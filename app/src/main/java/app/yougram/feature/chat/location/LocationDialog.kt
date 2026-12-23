@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.location
 
+import app.yougram.core.ui.theme.selectionChipColors
 import android.Manifest
 import android.location.Location
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -231,6 +232,7 @@ fun LocationDialog(
                                 ) {
                                     for ((meters, label) in ProximityRadii) {
                                         FilterChip(
+                                            colors = selectionChipColors(),
                                             selected = radius == meters,
                                             onClick = { radius = meters },
                                             label = { Text(label, maxLines = 1) },

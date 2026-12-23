@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Phone
@@ -39,7 +40,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-enum class AuthFieldKind { Phone, Code, Password }
+enum class AuthFieldKind { Phone, Code, TextCode, Email, EmailCode, Password }
 
 /** Один шаг входа: заголовок с иконкой в «печенье», крупное поле ввода и кнопка «Далее». */
 @Composable
@@ -69,17 +69,19 @@ fun AuthInputStep(
     onEdit: () -> Unit,
     onSubmit: (String) -> Unit,
     hint: String? = null,
+    autoFocus: Boolean = true,
     /** Если задано — кнопки «Далее» и этот блок стоят вплотную (connected group из M3). */
     bottomContent: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    var value by rememberSaveable(kind) { mutableStateOf("") }
-    var visible by rememberSaveable(kind) { mutableStateOf(false) }
+    var value by remember(kind) { mutableStateOf("") }
+    var visible by remember(kind) { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val canSubmit = value.isNotBlank() && !busy
 
-    LaunchedEffect(kind) {
+    LaunchedEffect(kind, autoFocus) {
+        if (!autoFocus) return@LaunchedEffect
         delay(350)
         runCatching { focus.requestFocus() }
     }
@@ -92,7 +94,8 @@ fun AuthInputStep(
 
     val icon = when (kind) {
         AuthFieldKind.Phone -> Icons.Filled.Phone
-        AuthFieldKind.Code -> Icons.Filled.Sms
+        AuthFieldKind.Code, AuthFieldKind.TextCode -> Icons.Filled.Sms
+        AuthFieldKind.Email, AuthFieldKind.EmailCode -> Icons.Filled.Email
         AuthFieldKind.Password -> Icons.Filled.Lock
     }
     val trailing: (@androidx.compose.runtime.Composable () -> Unit)? = if (kind == AuthFieldKind.Password) {
@@ -109,20 +112,25 @@ fun AuthInputStep(
     }
 
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(56.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(scheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = scheme.onPrimaryContainer)
+        if (kind == AuthFieldKind.Phone) {
+            AuthFormTitle(title, subtitle)
+            Spacer(Modifier.height(14.dp))
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(56.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(scheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = scheme.onPrimaryContainer)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(title, style = MaterialTheme.typography.titleLargeEmphasized)
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                }
             }
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(title, style = MaterialTheme.typography.titleLargeEmphasized)
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            }
+            Spacer(Modifier.height(20.dp))
         }
-        Spacer(Modifier.height(20.dp))
         OutlinedTextField(
             value = value,
             onValueChange = { raw ->
@@ -130,19 +138,27 @@ fun AuthInputStep(
                 onEdit()
             },
             label = { Text(label) },
+            leadingIcon = if (kind == AuthFieldKind.Phone) {
+                { Icon(icon, contentDescription = null) }
+            } else null,
             supportingText = hint?.let { { Text(it) } },
             singleLine = true,
             enabled = !busy,
             textStyle = if (kind == AuthFieldKind.Code) {
                 MaterialTheme.typography.headlineMedium.copy(textAlign = TextAlign.Center, letterSpacing = 8.sp)
+            } else if (kind == AuthFieldKind.Phone) {
+                MaterialTheme.typography.titleMedium
             } else {
                 LocalTextStyle.current
             },
             shape = MaterialTheme.shapes.large,
             keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = false,
                 keyboardType = when (kind) {
                     AuthFieldKind.Phone -> KeyboardType.Phone
-                    AuthFieldKind.Code -> KeyboardType.Number
+                    AuthFieldKind.Code, AuthFieldKind.EmailCode -> KeyboardType.Number
+                    AuthFieldKind.Email -> KeyboardType.Email
+                    AuthFieldKind.TextCode -> KeyboardType.Text
                     AuthFieldKind.Password -> KeyboardType.Password
                 },
                 imeAction = ImeAction.Done,
@@ -181,6 +197,8 @@ fun AuthInputStep(
 
 private fun sanitize(kind: AuthFieldKind, raw: String): String = when (kind) {
     AuthFieldKind.Phone -> raw.filter { it.isDigit() || it in "+ ()-" }.take(20)
-    AuthFieldKind.Code -> raw.filter { it.isDigit() }.take(8)
+    AuthFieldKind.Code, AuthFieldKind.EmailCode -> raw.filter { it.isDigit() }.take(12)
+    AuthFieldKind.TextCode -> raw.take(256)
+    AuthFieldKind.Email -> raw.trim().take(254)
     AuthFieldKind.Password -> raw
 }

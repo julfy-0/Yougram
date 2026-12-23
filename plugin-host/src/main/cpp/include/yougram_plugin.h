@@ -117,6 +117,16 @@
  *  profile: (2.4; лимит как у chat.send)
  *    set_profile{first_name?,last_name?,bio?} / set_profile_photo{path}
  *
+ *  media (2.5), chat.send, подпись: caption + parse_mode ("html"|"markdown") или caption_entities:
+ *    send_video{chat_id,path,width?,height?,duration?,streaming?,caption?}
+ *    send_audio{chat_id,path,title?,performer?,duration?,caption?}
+ *    send_voice{chat_id,path,duration?,caption?}
+ *    send_video_note{chat_id,path,duration?,length?}
+ *    send_photo / send_document / send_video / ... возвращают true сразу после постановки в очередь;
+ *    ход загрузки приходит событиями (только отправившему плагину):
+ *      upload_progress{path,chat_id,uploaded,total,percent}, upload_done{path,chat_id,size}, upload_failed{path,chat_id,error}
+ *  dev (2.5): log{level,message} — в журнал приложения (то же, что yg_log);
+ *    reload_self{} — перезагрузить этот плагин без переустановки (асинхронно, через ~0.3 с)
  *  td:      (2.5; весь TDLib, ~700 методов)
  *    td_call{method,params?{}}  -> результат метода TDLib как JSON. method/params — camelCase или snake_case,
  *        полиморфные объекты — поле "_type": {"method":"sendMessage","params":{"chat_id":1,"input_message_content":

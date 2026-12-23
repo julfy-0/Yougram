@@ -2,8 +2,6 @@ package app.yougram.feature.auth.ui
 
 import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
-import androidx.compose.ui.graphics.Color
-import app.yougram.feature.splash.ui.HalloweenEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -36,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.VpnKey
@@ -57,15 +56,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.yougram.core.ui.glass.LocalGlass
 import app.yougram.core.ui.glass.SystemBarBlur
 import app.yougram.core.ui.glass.backdropSource
-import app.yougram.core.ui.glass.glass
 import app.yougram.core.ui.glass.rememberBackdropState
 import app.yougram.feature.auth.data.AuthStep
 import app.yougram.feature.auth.data.CodeVia
@@ -77,14 +73,30 @@ fun AuthScreen(
     viewModel: AuthViewModel,
     /** Есть другой аккаунт, в который уже входили: показываем «Назад» (null — возвращаться некуда). */
     onBack: (() -> Unit)? = null,
+    onSwitchAccount: (String) -> Unit = {},
 ) {
     val realStep by viewModel.step.collectAsState()
     val editPhone by viewModel.editPhone.collectAsState()
-    // «Изменить номер» / «Войти по номеру»: поле телефона показываем поверх шага кода или QR.
-    // Пришли на экран номера из QR: показываем обычный экран входа (с «Прокси» и «QR-код»), а не режим «изменить номер».
-    val fromQr = realStep is AuthStep.QrLogin
-    val step = if (editPhone && (realStep is AuthStep.EnterCode || realStep is AuthStep.QrLogin)) AuthStep.EnterPhone else realStep
+    val canEditPhone = realStep is AuthStep.EnterCode || realStep is AuthStep.EnterPassword ||
+        realStep is AuthStep.EnterEmailCode || realStep == AuthStep.EnterEmail ||
+        realStep is AuthStep.Register || realStep == AuthStep.PremiumRequired
+    val step = if (editPhone && canEditPhone) AuthStep.EnterPhone else realStep
+    LaunchedEffect(realStep) {
+        viewModel.clearError()
+        if (editPhone) viewModel.cancelEditPhone()
+    }
     val ui by viewModel.ui.collectAsState()
+    ui.existingId?.let { id ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = viewModel::clearError,
+            title = { Text("Аккаунт уже добавлен") },
+            text = { Text("Открыть аккаунт с этим номером? Если сессия завершена, Telegram попросит войти заново.") },
+            confirmButton = {
+                TextButton(onClick = { viewModel.clearError(); onSwitchAccount(id) }) { Text("Переключиться") }
+            },
+            dismissButton = { TextButton(onClick = viewModel::clearError) { Text("Изменить номер") } },
+        )
+    }
     // Перед отправкой номера один раз просим разрешения на звонки (порт onNextPressed из официального клиента).
     val phoneGate = rememberCallPermissionGate(onReady = viewModel::submitPhone)
     val proxies by viewModel.proxies.collectAsState()
@@ -106,7 +118,7 @@ fun AuthScreen(
     var lastError by remember { mutableStateOf("") }
     LaunchedEffect(ui.error) { ui.error?.let { lastError = it } }
 
-    // Системная «назад» на экране номера, открытом из шага кода или QR, возвращает на этот шаг.
+    // Пока редактируем номер, назад возвращает к текущему шагу.
     androidx.activity.compose.BackHandler(enabled = editPhone) { viewModel.cancelEditPhone() }
 
     Box(Modifier.fillMaxSize()) {
@@ -114,40 +126,21 @@ fun AuthScreen(
 
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
             val minHeight = maxHeight
+            val compact = minHeight < 560.dp
+            val sidePadding = if (maxWidth < 360.dp) 12.dp else 22.dp
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .motionBlurVertical().verticalScroll(rememberScrollState())
                     .heightIn(min = minHeight)
-                    .padding(24.dp),
+                    .padding(horizontal = sidePadding, vertical = if (compact) 10.dp else 22.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val halloween = HalloweenEvent.isActive()
-                val winter = !halloween && app.yougram.feature.splash.ui.WinterEvent.isActive()
-                Text(
-                    "Yougram",
-                    style = MaterialTheme.typography.displaySmallEmphasized,
-                    color = when {
-                        halloween -> Color(0xFFFF8A1F)
-                        winter -> app.yougram.core.ui.theme.WinterAccent
-                        else -> Color.Unspecified
-                    },
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    when {
-                        halloween -> "🎃 Happy Halloween! Telegram, настроенный под вас"
-                        winter -> "❄️ С Новым годом! Telegram, настроенный под вас"
-                        else -> "Telegram, настроенный под вас"
-                    },
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(32.dp))
+                AuthHeader(compact, hasBackButton = onBack != null)
+                Spacer(Modifier.height(if (compact) 12.dp else 24.dp))
 
-                AuthGlassCard(backdrop) {
+                AuthGlassCard(backdrop, Modifier.widthIn(max = 480.dp)) {
                     AnimatedContent(
                         targetState = step,
                         transitionSpec = {
@@ -176,20 +169,21 @@ fun AuthScreen(
                                     val outer = 28.dp
                                     AuthInputStep(
                                         kind = AuthFieldKind.Phone,
-                                        title = "Вход",
-                                        subtitle = "Введите номер телефона",
+                                        title = if (editPhone) "Изменить номер" else "Вход или регистрация",
+                                        subtitle = "Введите номер с кодом страны",
                                         label = "Номер телефона",
-                                        hint = "В международном формате, например +380…",
+                                        autoFocus = editPhone,
                                         busy = ui.busy,
                                         onEdit = viewModel::clearError,
                                         onSubmit = phoneGate::request,
-                                        bottomContent = if (editPhone && !fromQr) null else ({
+                                        bottomContent = if (editPhone && canEditPhone) null else ({
                                             // Три кнопки вплотную (connected group M3): «Далее» сверху, «Прокси» и «QR-код» под ней.
                                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 FilledTonalButton(
                                                     onClick = { showProxy = true },
-                                                    modifier = Modifier.weight(1f).height(52.dp),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                                                     shape = RoundedCornerShape(inner, inner, inner, outer),
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                                 ) {
                                                     androidx.compose.material3.Icon(
                                                         Icons.Filled.VpnKey,
@@ -202,8 +196,9 @@ fun AuthScreen(
                                                 FilledTonalButton(
                                                     onClick = viewModel::startQr,
                                                     enabled = !ui.busy,
-                                                    modifier = Modifier.weight(1f).height(52.dp),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                                                     shape = RoundedCornerShape(inner, inner, outer, inner),
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
                                                 ) {
                                                     androidx.compose.material3.Icon(
                                                         Icons.Filled.QrCodeScanner,
@@ -216,7 +211,7 @@ fun AuthScreen(
                                             }
                                         }),
                                     )
-                                    if (editPhone && !fromQr) {
+                                    if (editPhone && canEditPhone) {
                                         Spacer(Modifier.height(8.dp))
                                         TextButton(onClick = viewModel::cancelEditPhone, enabled = !ui.busy) { Text("Отмена") }
                                     }
@@ -225,22 +220,22 @@ fun AuthScreen(
                                 is AuthStep.QrLogin -> {
                                     AuthQrStep(link = s.link)
                                     Spacer(Modifier.height(4.dp))
-                                    TextButton(onClick = viewModel::startEditPhone, enabled = !ui.busy) {
+                                    TextButton(onClick = viewModel::cancelQr, enabled = !ui.busy) {
                                         Text("Войти по номеру телефона")
                                     }
                                 }
 
                                 is AuthStep.EnterCode -> {
                                     AuthInputStep(
-                                        kind = AuthFieldKind.Code,
+                                        kind = if (s.textCode) AuthFieldKind.TextCode else AuthFieldKind.Code,
                                         title = "Код подтверждения",
                                         subtitle = (when (s.via) {
-                                            CodeVia.Telegram -> tr("Мы отправили его в приложение Telegram на другом вашем устройстве. Нет другого устройства — запросите SMS ниже")
+                                            CodeVia.Telegram -> tr("Проверьте служебный чат Telegram на устройстве, где уже выполнен вход")
                                             CodeVia.Sms -> tr("Мы отправили его SMS-сообщением")
                                             CodeVia.Call -> tr("Вам позвонят и продиктуют код")
                                             CodeVia.MissedCall -> tr("Вам поступит пропущенный звонок — введите последние цифры номера звонившего")
                                             CodeVia.Fragment -> tr("Код отправлен через Fragment (раздел «Мои номера» на fragment.com)")
-                                            CodeVia.Firebase -> tr("Telegram отправил код через Google — неофициальные клиенты его получить не могут. Запросите SMS ниже или войдите по QR-коду")
+                                            CodeVia.Firebase -> tr("Этот способ доставки недоступен в Yougram. Используйте QR-код или другой доступный способ")
                                             CodeVia.Unknown -> tr("Мы отправили код на ваш номер")
                                         }) + if (s.phoneHint.isNotBlank()) "\n" + tr("Номер: {0}", s.phoneHint) else "",
                                         label = "Код",
@@ -256,7 +251,7 @@ fun AuthScreen(
                                                 FilledTonalButton(
                                                     onClick = viewModel::startEditPhone,
                                                     enabled = !ui.busy,
-                                                    modifier = Modifier.weight(1f).height(52.dp),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                                                     shape = RoundedCornerShape(inner, inner, inner, outer),
                                                     contentPadding = pad,
                                                 ) {
@@ -271,7 +266,7 @@ fun AuthScreen(
                                                 FilledTonalButton(
                                                     onClick = viewModel::startQr,
                                                     enabled = !ui.busy,
-                                                    modifier = Modifier.weight(1f).height(52.dp),
+                                                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                                                     shape = RoundedCornerShape(inner, inner, outer, inner),
                                                     contentPadding = pad,
                                                 ) {
@@ -288,12 +283,13 @@ fun AuthScreen(
                                     )
                                     // Код приходит не всегда в Telegram: даём запросить его повторно (SMS / звонок)
                                     // после таймаута, который назвал сервер.
-                                    var left by remember(s.timeoutSec, s.canResend) { mutableIntStateOf(s.timeoutSec) }
-                                    LaunchedEffect(s.timeoutSec, s.canResend) {
+                                    var left by remember(s) { mutableIntStateOf(s.timeoutSec) }
+                                    LaunchedEffect(s) {
                                         while (left > 0) {
                                             delay(1_000)
                                             left--
                                         }
+                                        if (s.via == CodeVia.Firebase && s.canResend) viewModel.fallbackFromFirebase(s)
                                     }
                                     if (s.canResend) {
                                         TextButton(onClick = viewModel::resendCode, enabled = left <= 0 && !ui.busy) {
@@ -321,11 +317,52 @@ fun AuthScreen(
                                     onSubmit = viewModel::submitPassword,
                                 )
 
-                                is AuthStep.Unsupported -> AuthNotice(
-                                    icon = Icons.Filled.Info,
-                                    title = "Способ входа пока не поддерживается",
-                                    text = s.description,
+                                AuthStep.EnterEmail -> AuthInputStep(
+                                    kind = AuthFieldKind.Email,
+                                    title = "Электронная почта",
+                                    subtitle = "Telegram отправит код входа на эту почту",
+                                    label = "Адрес почты",
+                                    busy = ui.busy,
+                                    onEdit = viewModel::clearError,
+                                    onSubmit = viewModel::submitEmail,
                                 )
+                                is AuthStep.EnterEmailCode -> {
+                                    AuthInputStep(
+                                        kind = AuthFieldKind.EmailCode,
+                                        title = "Код из письма",
+                                        subtitle = tr("Проверьте почту {0}", s.pattern),
+                                        label = "Код",
+                                        busy = ui.busy,
+                                        onEdit = viewModel::clearError,
+                                        onSubmit = viewModel::submitEmailCode,
+                                    )
+                                    TextButton(onClick = viewModel::resendCode, enabled = !ui.busy) {
+                                        Text("Отправить код ещё раз")
+                                    }
+                                }
+                                is AuthStep.Register -> RegistrationStep(s, ui.busy, viewModel::clearError, viewModel::register)
+                                AuthStep.StartupFailed -> {
+                                    AuthNotice(Icons.Filled.Warning, "Не удалось запустить Telegram",
+                                        "Разблокируйте устройство и проверьте свободное место. Если ключ защиты недоступен, повторите запуск. Не очищайте данные приложения.")
+                                    TextButton(onClick = viewModel::retryInitialization, enabled = !ui.busy) {
+                                        Text("Повторить запуск")
+                                    }
+                                }
+                                AuthStep.PremiumRequired -> AuthNotice(
+                                    Icons.Filled.Info, "Требуется подтверждение в Telegram",
+                                    "Для этого номера Telegram запрашивает покупку Premium. Откройте официальное приложение Telegram.",
+                                )
+                                AuthStep.Unsupported -> AuthNotice(
+                                    Icons.Filled.Info, "Способ входа пока не поддерживается",
+                                    "Попробуйте войти из официального приложения Telegram.",
+                                )
+                            }
+                            if (s is AuthStep.EnterEmail || s is AuthStep.EnterEmailCode || s is AuthStep.Register ||
+                                s is AuthStep.EnterPassword || s is AuthStep.PremiumRequired
+                            ) {
+                                TextButton(onClick = viewModel::startEditPhone, enabled = !ui.busy) {
+                                    Text("Изменить номер")
+                                }
                             }
                         }
                     }
@@ -339,13 +376,7 @@ fun AuthScreen(
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    "Неофициальный клиент Telegram",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
                 TextButton(onClick = { showFeatures = true }) {
                     androidx.compose.material3.Icon(
                         Icons.Filled.Info,

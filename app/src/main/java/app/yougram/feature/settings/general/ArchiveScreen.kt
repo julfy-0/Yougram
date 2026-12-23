@@ -1,103 +1,117 @@
 package app.yougram.feature.settings.general
 
-import app.yougram.core.i18n.tr
+import android.widget.Toast
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import app.yougram.core.i18n.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.yougram.core.ui.component.Avatar
+import app.yougram.core.i18n.Text
+import app.yougram.core.i18n.tr
+import app.yougram.core.settings.PlateArea
+import app.yougram.core.ui.glass.plateColor
 import app.yougram.feature.chat.data.ChatRepository
-import app.yougram.feature.settings.component.SectionLabel
-import app.yougram.feature.settings.component.SettingGroup
-import app.yougram.feature.settings.component.SettingsFootnote
+import app.yougram.feature.chatlist.ui.ChatRow
+import app.yougram.feature.chatlist.ui.ChatListLoader
+import app.yougram.feature.chatlist.ui.ListLoad
 import app.yougram.feature.settings.component.SettingsStatusText
-import app.yougram.feature.settings.component.SettingsPageColumn
+import app.yougram.feature.settings.component.segmentShape
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Архив чатов теперь живёт в настройках, а не в списке чатов. */
 @Composable
 fun ArchiveScreen(
     chats: ChatRepository,
     contentPadding: PaddingValues,
     onOpenChat: (Long) -> Unit,
+    onOpenProfile: (Long) -> Unit,
 ) {
-    val archived by chats.archivedChats.collectAsState()
+    val all by chats.archivedChats.collectAsState()
+    val hidden by chats.hiddenIds.collectAsState()
+    val archived = remember(all, hidden) { all.filterNot { it.id in hidden } }
     val scope = rememberCoroutineScope()
-
-    // Подгружаем весь архив порциями, пока TDLib не скажет, что чатов больше нет.
-    LaunchedEffect(Unit) {
-        repeat(20) {
-            val more = runCatching { chats.loadChats(archive = true) }.getOrDefault(false)
-            if (!more) return@LaunchedEffect
+    val context = LocalContext.current
+    val loader = remember(chats) {
+        ChatListLoader(scope, { chats.loadChats(archive = true) }, {
+            chats.archivedChats.value.any { it.id !in chats.hiddenIds.value }
+        })
+    }
+    val statuses by loader.status.collectAsState()
+    val status = statuses[null] ?: ListLoad.Loading
+    LaunchedEffect(loader) {
+        loader.request(null)
+        chats.connectionReady.collect { loader.request(null, refresh = true) }
+    }
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    val nearEnd by remember(list, archived.size) {
+        derivedStateOf { (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= archived.size - 8 }
+    }
+    LaunchedEffect(nearEnd, status, archived.size) {
+        if (nearEnd && status == ListLoad.More) {
+            kotlinx.coroutines.delay(100)
+            loader.request(null)
         }
     }
 
-    SettingsPageColumn(contentPadding) {
-        if (archived.isEmpty()) {
-            SettingsStatusText("Архив пуст. Чат можно отправить в архив долгим нажатием в списке чатов.")
-        } else {
-            SectionLabel(tr("Архивные чаты ({0})", archived.size))
-            SettingGroup {
-                archived.forEach { chat ->
-                    item {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenChat(chat.id) }
-                                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Avatar(title = chat.title, path = chat.avatarPath)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(chat.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    chat.lastMessage,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (chat.unreadCount > 0) {
-                                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.outline) {
-                                    Text(
-                                        chat.unreadCount.toString(),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.surface,
-                                    )
-                                }
-                            }
-                            IconButton(onClick = { scope.launch { runCatching { chats.setChatArchived(chat.id, false) } } }) {
-                                Icon(Icons.Filled.Unarchive, contentDescription = tr("Вернуть из архива"))
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        state = list,
+        contentPadding = PaddingValues(
+            start = 12.dp, end = 12.dp,
+            top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding(),
+        ),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        itemsIndexed(archived, key = { _, chat -> chat.id }) { index, chat ->
+            LaunchedEffect(chat.id) { chats.chatShown(chat.id) }
+            Surface(shape = segmentShape(index, archived.size), color = plateColor(PlateArea.Chats)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    ChatRow(
+                        chat, loadName = chats::previewName, lines = 2, selected = false, highlighted = false, pinned = false,
+                        avatarModifier = Modifier.clickable(onClickLabel = tr("Открыть профиль")) { onOpenProfile(chat.id) },
+                        horizontalPadding = 12.dp, modifier = Modifier.weight(1f).clickable { onOpenChat(chat.id) },
+                    )
+                    IconButton(onClick = {
+                        scope.launch {
+                            try {
+                                chats.setChatArchived(chat.id, false)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                Toast.makeText(context, tr("Не удалось вернуть чат из архива"), Toast.LENGTH_SHORT).show()
                             }
                         }
-                    }
+                    }) { Icon(Icons.Filled.Unarchive, tr("Вернуть из архива")) }
                 }
             }
-            SettingsFootnote("Нажмите на чат, чтобы открыть его, или на значок справа, чтобы вернуть в список чатов.")
+        }
+        item(key = "status") {
+            Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                when {
+                    status == ListLoad.Failed -> TextButton(onClick = { loader.request(null, refresh = true) }) {
+                        Text("Не удалось загрузить архив. Повторить")
+                    }
+                    status != ListLoad.Complete -> CircularProgressIndicator()
+                    archived.isEmpty() -> SettingsStatusText("Архив пуст")
+                }
+            }
         }
     }
 }

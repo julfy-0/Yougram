@@ -10,8 +10,10 @@ import app.yougram.core.settings.DataPrefs
 import dev.g000sha256.tdl.TdlClient
 import dev.g000sha256.tdl.TdlResult
 import dev.g000sha256.tdl.dto.AuthorizationState
+import dev.g000sha256.tdl.dto.AuthorizationStateReady
 import dev.g000sha256.tdl.dto.AuthorizationStateClosed
 import dev.g000sha256.tdl.dto.AuthorizationStateWaitTdlibParameters
+import dev.g000sha256.tdl.dto.LogStreamEmpty
 import dev.g000sha256.tdl.dto.NetworkType
 import dev.g000sha256.tdl.dto.NetworkTypeMobile
 import dev.g000sha256.tdl.dto.NetworkTypeMobileRoaming
@@ -28,14 +30,18 @@ import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -149,24 +155,78 @@ class TelegramClient(
         }
         scope.launch { runCatching { accentColors.collectName(client) } }
         scope.launch { runCatching { accentColors.collectProfile(client) } }
-        // ВАЖНО: подписка на обновления должна начаться до первого запроса.
-        scope.launch {
-            client.authorizationStateUpdates.collect { update ->
-                _authState.value = update.authorizationState
-                if (update.authorizationState is AuthorizationStateWaitTdlibParameters) {
-                    sendTdlibParameters()
-                }
+        // Subscribe first. Only the collector below may initialize this client.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            client.authorizationStateUpdates.buffer().collect {
+                val state = it.authorizationState
+                if (prepareAuthorization(state)) _authState.value = state
             }
         }
         scope.launch {
-            // Запрашиваем текущее состояние, чтобы запустить цепочку авторизации.
-            val result = client.getAuthorizationState()
-            if (result is TdlResult.Success) {
-                _authState.value = result.result
-                if (result.result is AuthorizationStateWaitTdlibParameters) {
-                    sendTdlibParameters()
+            authState.first { it is AuthorizationStateWaitTdlibParameters }
+            initialize()
+        }
+        scope.launch {
+            try {
+                if (withTimeoutOrNull(12_000) { refreshAuthState() } == null && _authState.value == null) {
+                    _initializationFailed.value = true
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (_authState.value == null) _initializationFailed.value = true
             }
+        }
+    }
+
+    private val _initializationFailed = MutableStateFlow(false)
+    val initializationFailed = _initializationFailed.asStateFlow()
+    private val initializationLock = kotlinx.coroutines.sync.Mutex()
+
+    // Gate both push updates and explicit refreshes. Do not expose Ready until key rotation succeeds.
+    private suspend fun prepareAuthorization(state: AuthorizationState): Boolean {
+        if (state !is AuthorizationStateReady) return true
+        return initializationLock.withLock {
+            try {
+                withContext(Dispatchers.IO) {
+                    DatabaseKey.migration(File(context.filesDir, accountDirName)).finish { key ->
+                        client.setDatabaseEncryptionKey(newEncryptionKey = key).getOrThrow()
+                    }
+                }
+                _initializationFailed.value = false
+                true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _initializationFailed.value = true
+                false
+            }
+        }
+    }
+
+    /** Never overwrite an auth update received while getAuthorizationState was in flight. */
+    suspend fun refreshAuthState(): AuthorizationState {
+        val before = _authState.value
+        val current = client.getAuthorizationState().getOrThrow()
+        if (!prepareAuthorization(current)) throw IllegalStateException("Session protection unavailable")
+        _authState.compareAndSet(before, current)
+        return _authState.value ?: current
+    }
+
+    suspend fun retryInitialization() {
+        val state = refreshAuthState()
+        if (state is AuthorizationStateWaitTdlibParameters) initialize()
+    }
+
+    private suspend fun initialize() = initializationLock.withLock {
+        if (_authState.value !is AuthorizationStateWaitTdlibParameters) return@withLock
+        _initializationFailed.value = false
+        try {
+            sendTdlibParameters()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _initializationFailed.value = true
         }
     }
 
@@ -196,38 +256,40 @@ class TelegramClient(
             _credentialsMissing.value = true
             return
         }
-        val dbDir = File(context.filesDir, accountDirName).apply { mkdirs() }
-        // Пока TDLib не открыл базу: сбрасываем раздутый журнал и (по просьбе пользователя) сжимаем db.sqlite.
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { DbCompactor.run(context, dbDir, isMainAccount = accountDirName == "tdlib") }
-        }
+        // Avoid native request logs before passing credentials or the database key.
+        client.setLogStream(LogStreamEmpty()).getOrThrow()
+        val dbDir = File(context.filesDir, accountDirName)
         val filesDir = filesDirectory().apply { mkdirs() }
         // Запрошена очистка переписок: один запуск без базы сообщений — TDLib сам удаляет из db.sqlite
         // сохранённые сообщения и список чатов (на сервере всё остаётся).
-        val dropMessages = DbCompactor.isDropMessagesPending(context, accountDirName)
+        val dropMessages = LocalHistoryReset.isDropMessagesPending(context, accountDirName)
         val lightDb = context.getSharedPreferences("yougram_settings", android.content.Context.MODE_PRIVATE)
             .getBoolean("d_light_db", false)
-        val result = client.setTdlibParameters(
-            useTestDc = false,
-            databaseDirectory = dbDir.absolutePath,
-            filesDirectory = filesDir.absolutePath,
-            databaseEncryptionKey = byteArrayOf(),
-            useFileDatabase = true,
-            useChatInfoDatabase = true,
-            // Режим экономии: без локальной копии сообщений база почти не растёт (история грузится с сервера).
-            useMessageDatabase = !lightDb && !dropMessages,
-            useSecretChats = false,
-            apiId = BuildConfig.TG_API_ID,
-            apiHash = BuildConfig.TG_API_HASH,
-            systemLanguageCode = Locale.getDefault().language.ifEmpty { "en" },
-            deviceModel = Build.MODEL,
-            systemVersion = Build.VERSION.RELEASE,
-            applicationVersion = BuildConfig.VERSION_NAME,
-        )
-        if (dropMessages && result is TdlResult.Success) {
+        withContext(Dispatchers.IO) {
+            DatabaseKey.migration(dbDir).open { key ->
+                client.setTdlibParameters(
+                    useTestDc = false,
+                    databaseDirectory = dbDir.absolutePath,
+                    filesDirectory = filesDir.absolutePath,
+                    databaseEncryptionKey = key,
+                    useFileDatabase = true,
+                    useChatInfoDatabase = true,
+                    // Режим экономии: без локальной копии сообщений база почти не растёт (история грузится с сервера).
+                    useMessageDatabase = !lightDb && !dropMessages,
+                    useSecretChats = true,
+                    apiId = BuildConfig.TG_API_ID,
+                    apiHash = BuildConfig.TG_API_HASH,
+                    systemLanguageCode = Locale.getDefault().language.ifEmpty { "en" },
+                    deviceModel = Build.MODEL,
+                    systemVersion = Build.VERSION.RELEASE,
+                    applicationVersion = BuildConfig.VERSION_NAME,
+                ).getOrThrow()
+            }
+        }
+        if (dropMessages) {
             // База открыта без сообщений — значит, TDLib их уже стёр. Дальше нужен обычный запуск
-            // (с базой сообщений, если «Лёгкая база» выключена) и сжатие db.sqlite перед ним.
-            DbCompactor.onMessagesDropped(context, accountDirName)
+            // (с базой сообщений, если «Лёгкая база» выключена).
+            LocalHistoryReset.onMessagesDropped(context, accountDirName)
             val reload = onLocalChatsDropped
             if (reload != null) {
                 reload()
@@ -246,11 +308,11 @@ class TelegramClient(
      * Удалить сохранённые на устройстве переписки при следующем запуске клиента.
      * Сам перезапуск делает вызывающий (перезагрузка контейнера аккаунта).
      */
-    fun requestLocalChatsDrop() = DbCompactor.requestDropMessages(context, accountDirName)
+    fun requestLocalChatsDrop() = LocalHistoryReset.requestDropMessages(context, accountDirName)
 
     /**
      * Вызывается, когда TDLib удалил переписки и клиент нужно перезапустить уже в обычном режиме
-     * (тогда же сожмётся база). Ставит [app.yougram.core.di.AppContainer].
+     *. Ставит [app.yougram.core.di.AppContainer].
      */
     @Volatile
     var onLocalChatsDropped: (() -> Unit)? = null
@@ -265,5 +327,3 @@ fun <T> TdlResult<T>.getOrThrow(): T = when (this) {
 }
 
 class TelegramException(val code: Int, override val message: String) : Exception(message)
-/** Попросить сжать базу TDLib при следующем запуске (см. [DbCompactor]). */
-fun requestDbCompact(context: android.content.Context) = DbCompactor.requestCompact(context)

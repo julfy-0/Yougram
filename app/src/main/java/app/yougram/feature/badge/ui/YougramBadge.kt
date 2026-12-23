@@ -32,6 +32,10 @@ val LocalYougramBanners = staticCompositionLocalOf<Map<Long, YougramBanner>> { e
 val LocalBadgeStyles = staticCompositionLocalOf<Map<Long, Int>> { emptyMap() }
 
 /** Лениво запускает проверку «О себе» пользователя на метку. */
+val LocalBadgeWriter = staticCompositionLocalOf<suspend (Long, Boolean) -> app.yougram.feature.chat.data.BadgeSync> {
+    { _, _ -> app.yougram.feature.chat.data.BadgeSync.Failed }
+}
+
 val LocalBadgeChecker = staticCompositionLocalOf<(Long) -> Unit> { {} }
 
 /** Значок рядом с именем: канал, создатель, золотой, либо обычный/выбранного вида. Если метки нет, ничего не рисуется. */

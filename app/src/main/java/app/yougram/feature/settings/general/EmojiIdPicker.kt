@@ -1,5 +1,6 @@
 package app.yougram.feature.settings.general
 
+import app.yougram.core.ui.theme.selectionChipColors
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,10 +67,11 @@ fun EmojiIdPicker(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
             item {
-                FilterChip(selected = tab == 0L, onClick = { tab = 0L }, label = { Text("Рекомендуемые") })
+                FilterChip(colors = selectionChipColors(), selected = tab == 0L, onClick = { tab = 0L }, label = { Text("Рекомендуемые") })
             }
             items(sets, key = { it.id }) { set ->
                 FilterChip(
+                    colors = selectionChipColors(),
                     selected = tab == set.id,
                     onClick = { tab = set.id },
                     label = { Text(set.title.take(14)) },
@@ -112,7 +114,7 @@ internal fun StatusEmoji(chats: ChatRepository, id: Long, size: androidx.compose
     val sticker by produceState<StickerItem?>(null, id) { value = chats.customEmoji(id) }
     val s = sticker ?: return
     val fileId = s.thumbFileId?.takeIf { s.format != StickerFmt.STATIC } ?: s.fileId
-    LaunchedEffect(fileId) { chats.download(fileId, 8) }
+    LaunchedEffect(fileId) { chats.autoDownload(fileId, 8) }
     val state by remember(fileId) { chats.fileState(fileId) }.collectAsState(FileState())
     val bitmap = rememberFileBitmap(state.path, 128)
     if (bitmap != null) {

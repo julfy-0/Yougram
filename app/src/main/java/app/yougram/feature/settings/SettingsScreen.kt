@@ -1,5 +1,6 @@
 package app.yougram.feature.settings
 
+import app.yougram.feature.settings.component.SwitchRow
 import app.yougram.core.i18n.tr
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -89,6 +90,18 @@ fun SettingsScreen(
                         },
                     )
                 }
+                item {
+                    SettingRow(
+                        title = "Размытие нижнего бара",
+                        subtitle = if (glass.bottomBarBlur <= 0.5f) "Выключено"
+                        else "Плавное, ${glass.bottomBarBlur.roundToInt()}",
+                        icon = Icons.Filled.BlurOn,
+                        belowFullWidth = true,
+                        below = {
+                            DotSlider(glass.bottomBarBlur, settings::setBottomBarBlur, 0f..GlassSettings.MAX_BOTTOM_BAR_BLUR)
+                        },
+                    )
+                }
                 item { BlurTypeRow(glass.blurType, settings::setBlurType) }
                 item {
                     app.yougram.feature.settings.component.SwitchRow(
@@ -122,7 +135,7 @@ fun SettingsScreen(
                 item {
                     SettingRow(
                         title = "Сбросить по умолчанию",
-                        subtitle = "Размытие, тип размытия, жидкое стекло (и его размытие) и плотность панелей",
+                        subtitle = "Размытие, размытие нижнего бара, тип размытия, жидкое стекло (и его размытие) и плотность панелей",
                         onClick = settings::resetGlass,
                     )
                 }
@@ -162,6 +175,7 @@ fun SettingsScreen(
 private fun NavOrderSection(settings: SettingsRepository) {
     val raw by settings.navOrder.collectAsState()
     val navStyle by settings.navBarStyle.collectAsState()
+    val showCreate by settings.showCreateButton.collectAsState()
     val order = MainTab.parseOrder(raw)
     fun move(i: Int, dir: Int) {
         val j = i + dir
@@ -172,6 +186,7 @@ private fun NavOrderSection(settings: SettingsRepository) {
     SectionLabel("Навбар")
     SettingGroup {
         item { NavBarStyleRow(navStyle, settings::setNavBarStyle) }
+        item { SwitchRow("Кнопка «Создать»", showCreate, settings::setShowCreateButton) }
     }
     SectionLabel("Порядок вкладок навбара")
     SettingGroup {

@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.ui
 
+import app.yougram.feature.settings.component.CheckSwitch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +15,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import app.yougram.core.ui.component.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -99,11 +99,11 @@ fun ChecklistDialog(
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Другие могут добавлять задачи", modifier = Modifier.weight(1f))
-                    Switch(checked = othersAdd, onCheckedChange = { othersAdd = it })
+                    CheckSwitch(checked = othersAdd, onCheckedChange = { othersAdd = it })
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Другие могут отмечать задачи", modifier = Modifier.weight(1f))
-                    Switch(checked = othersMark, onCheckedChange = { othersMark = it })
+                    CheckSwitch(checked = othersMark, onCheckedChange = { othersMark = it })
                 }
             }
         },

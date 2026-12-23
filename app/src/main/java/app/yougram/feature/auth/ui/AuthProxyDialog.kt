@@ -1,5 +1,6 @@
 package app.yougram.feature.auth.ui
 
+import app.yougram.core.ui.theme.selectionChipColors
 import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import androidx.compose.foundation.layout.Arrangement
@@ -196,7 +197,7 @@ internal fun ProxyEditDialog(
             Column(Modifier.motionBlurVertical().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("socks5" to "SOCKS5", "http" to "HTTP", "mtproto" to "MTProto").forEach { (key, label) ->
-                        FilterChip(selected = type == key, onClick = { type = key }, label = { Text(label) })
+                        FilterChip(colors = selectionChipColors(), selected = type == key, onClick = { type = key }, label = { Text(label) })
                     }
                 }
                 OutlinedTextField(

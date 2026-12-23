@@ -11,7 +11,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Средняя оценка плагина. */
-data class PluginRating(val avg: Double, val count: Int)
+data class PluginRating(val avg: Double, val count: Int) {
+    override fun toString(): String = "[redacted]"
+}
 
 /** Отзыв: [mine] — отзыв этого устройства (его можно изменить или удалить). */
 data class PluginReview(

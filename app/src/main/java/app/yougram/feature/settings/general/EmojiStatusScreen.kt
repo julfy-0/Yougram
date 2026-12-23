@@ -2,6 +2,7 @@
 
 package app.yougram.feature.settings.general
 
+import app.yougram.core.ui.theme.selectionChipColors
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -140,7 +141,7 @@ fun EmojiStatusScreen(chats: ChatRepository, client: TdlClient, contentPadding: 
                 ExpressiveSectionHeader("Срок статуса")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(StatusDurations) { (seconds, label) ->
-                        FilterChip(selected = duration == seconds, onClick = { duration = seconds }, label = { Text(label) })
+                        FilterChip(colors = selectionChipColors(), selected = duration == seconds, onClick = { duration = seconds }, label = { Text(label) })
                     }
                 }
                 ExpressiveSectionHeader("Выберите статус")

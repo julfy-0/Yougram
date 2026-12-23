@@ -251,7 +251,7 @@ fun FontsSection(settings: SettingsRepository) {
     }
 }
 
-private fun importFont(context: Context, uri: Uri): Pair<String, String>? = runCatching {
+internal fun importFont(context: Context, uri: Uri): Pair<String, String>? = runCatching {
     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null }
         ?: "Свой шрифт"

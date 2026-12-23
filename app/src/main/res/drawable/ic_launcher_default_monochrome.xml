@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ic_launcher_default_foreground"
+    android:gravity="fill"
+    android:filter="true"
+    android:tint="#FFFFFFFF"
+    android:tintMode="src_in" />

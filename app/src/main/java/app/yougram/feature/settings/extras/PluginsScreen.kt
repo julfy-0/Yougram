@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -78,6 +79,7 @@ fun PluginsScreen(manager: NativePluginManager, contentPadding: PaddingValues) {
     var pendingDelete by remember { mutableStateOf<InstalledPlugin?>(null) }
     var confirmInstall by remember { mutableStateOf(false) }
     var settingsFor by remember { mutableStateOf<InstalledPlugin?>(null) }
+    var logsFor by remember { mutableStateOf<InstalledPlugin?>(null) }
 
     var pending by remember { mutableStateOf<PendingPlugin?>(null) }
 
@@ -129,6 +131,15 @@ fun PluginsScreen(manager: NativePluginManager, contentPadding: PaddingValues) {
                         shape = if (connected) segmentShape(index, plugins.size) else CardShape,
                         onToggle = { manager.setEnabled(plugin.manifest.id, it) },
                         onSettings = { settingsFor = plugin },
+                        onLogs = { logsFor = plugin },
+                        onReload = {
+                            val err = manager.reload(plugin.manifest.id)
+                            Toast.makeText(
+                                context,
+                                if (err == null) tr("Плагин перезагружен") else tr("Ошибка плагина: {0}", err),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
                         onDelete = { pendingDelete = plugin },
                     )
                 }
@@ -197,6 +208,12 @@ fun PluginsScreen(manager: NativePluginManager, contentPadding: PaddingValues) {
         )
     }
 
+    logsFor?.let { shown ->
+        // Берём актуальное состояние плагина: после перезагрузки меняются ошибка и манифест.
+        val live = plugins.firstOrNull { it.manifest.id == shown.manifest.id } ?: shown
+        PluginLogDialog(live, onReload = { manager.reload(live.manifest.id) }) { logsFor = null }
+    }
+
     settingsFor?.let { plugin ->
         PluginSettingsDialog(plugin, manager) { settingsFor = null }
     }
@@ -240,6 +257,8 @@ private fun PluginCard(
     shape: androidx.compose.ui.graphics.Shape,
     onToggle: (Boolean) -> Unit,
     onSettings: () -> Unit,
+    onLogs: () -> Unit,
+    onReload: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val m = plugin.manifest
@@ -291,6 +310,12 @@ private fun PluginCard(
                 Spacer(Modifier.width(6.dp))
                 PluginChip("C++")
                 Spacer(Modifier.weight(1f))
+                IconButton(onClick = onLogs) {
+                    Icon(Icons.Filled.Description, contentDescription = tr("Журнал плагина"))
+                }
+                IconButton(onClick = onReload) {
+                    Icon(Icons.Filled.Refresh, contentDescription = tr("Перезагрузить"))
+                }
                 IconButton(onClick = onSettings) {
                     Icon(Icons.Filled.Settings, contentDescription = tr("Настройки плагина"))
                 }

@@ -15,6 +15,7 @@ import app.yougram.core.ui.wallpaper.WallpaperKind
 import app.yougram.core.ui.wallpaper.WallpaperStore
 import app.yougram.core.ui.wallpaper.resolvePreset
 import dev.g000sha256.tdl.TdlResult
+import dev.g000sha256.tdl.dto.AuthorizationStateLoggingOut
 import dev.g000sha256.tdl.dto.Background
 import dev.g000sha256.tdl.dto.BackgroundFill
 import dev.g000sha256.tdl.dto.BackgroundFillFreeformGradient
@@ -45,8 +46,11 @@ import kotlinx.coroutines.withContext
  *
  * Telegram -> приложение: фото скачивается; заливка становится «своим» градиентом; у узорных обоев берётся заливка,
  * а сам рисунок узора — из локального набора (картинки узоров Telegram не воспроизводятся).
+ * Обои принадлежат устройству: смена, выход и добавление аккаунта их не заменяют и не сбрасывают.
+ * Telegram применяется только на устройстве без выбранных обоев или когда обои аккаунта реально изменились.
+ *
  * Приложение -> Telegram: фото уходит как обои, пресеты/градиенты/узоры — как заливка (узор в Telegram не передаётся),
- * сброс обоев удаляет их в Telegram.
+ * сброс обоев удаляет их в Telegram. «Рисунки Yougram» остаются на устройстве.
  */
 class WallpaperSync(
     private val telegram: TelegramClient,
@@ -68,9 +72,13 @@ class WallpaperSync(
 
     /** Что синхронизируется: тип, цвета заливки, угол, метка фото. */
     private data class Wire(val mode: Int, val colors: List<Int>, val angle: Float, val stamp: Long)
+    private val localDoodles = Wire(3, emptyList(), 0f, 0L)
 
     private fun wireOf(c: WallpaperConfig): Wire = when (c.kind) {
         WallpaperKind.None, WallpaperKind.Topo -> Wire(0, emptyList(), 0f, 0L)
+        // The bundled pattern has no remote document ID. Never replace the account's
+        // wallpaper with a plain fill or delete it when a local palette is selected.
+        WallpaperKind.Doodles -> localDoodles
         WallpaperKind.Photo -> Wire(1, emptyList(), 0f, c.photoStamp)
         WallpaperKind.Preset, WallpaperKind.Pattern -> Wire(
             2,
@@ -80,15 +88,25 @@ class WallpaperSync(
         )
     }
 
-    private fun syncedId(dark: Boolean) = prefs.getLong(if (dark) "id_dark" else "id_light", 0L)
+    /** Свой ключ на каждый аккаунт: иначе обои другого аккаунта выглядят как «изменённые» и затирают локальные. */
+    private fun idKey(dark: Boolean) = (if (dark) "id_dark_" else "id_light_") + telegram.accountDirName
+
+    private fun syncedId(dark: Boolean) = prefs.getLong(idKey(dark), 0L)
 
     private fun setSyncedId(dark: Boolean, id: Long) {
         shownId = id
-        prefs.edit().putLong(if (dark) "id_dark" else "id_light", id).apply()
+        prefs.edit().putLong(idKey(dark), id).apply()
     }
 
     fun start() {
         shownId = syncedId(isDark())
+        // После выхода в этой же папке может войти другой пользователь: его первая синхронизация
+        // должна считаться новой и не трогать локальные обои.
+        scope.launch {
+            telegram.authState.collect {
+                if (it is AuthorizationStateLoggingOut) prefs.edit().remove(idKey(true)).remove(idKey(false)).apply()
+            }
+        }
         // Подписка должна начаться до авторизации: начальное значение TDLib присылает сразу после входа.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             client.defaultBackgroundUpdates.collect { onRemote(it.forDarkTheme, it.background) }
@@ -106,7 +124,7 @@ class WallpaperSync(
             settings.theme.map { isDark() }.distinctUntilChanged().drop(1).collect { dark ->
                 mutex.withLock {
                     val bg = latest[dark]
-                    if (bg != null && bg.id != shownId) applyRemote(dark, bg)
+                    if (bg != null && bg.id != shownId && store.config.value.kind != WallpaperKind.Doodles) applyRemote(dark, bg)
                 }
             }
         }
@@ -122,24 +140,28 @@ class WallpaperSync(
     private suspend fun onRemote(dark: Boolean, bg: Background?) = mutex.withLock {
         val first = seen.add(dark)
         latest[dark] = bg
-        if (dark != isDark()) return@withLock
+        if (dark != isDark() || store.config.value.kind == WallpaperKind.Doodles) return@withLock
         val hasLocal = store.config.value.kind.let { it != WallpaperKind.None && it != WallpaperKind.Topo }
         if (bg == null) {
-            // В Telegram обоев нет: при первом ответе отправляем туда локальные, позже — значит их убрали на другом устройстве.
-            if (hasLocal) {
-                if (first) upload(dark, wireOf(store.config.value)) else clearLocal()
-            }
+            // В Telegram обоев нет: при первом ответе отправляем туда локальные. Позднее пустое значение
+            // (в том числе при выходе из аккаунта) локальные обои не сбрасывает.
+            if (hasLocal && first) upload(dark, wireOf(store.config.value))
             return@withLock
         }
         if (bg.id == syncedId(dark)) {
             shownId = bg.id
             return@withLock
         }
+        // Первый вход этого аккаунта на устройстве с уже выбранными обоями: оставляем локальные.
+        if (!prefs.contains(idKey(dark)) && store.config.value.chosen) {
+            setSyncedId(dark, bg.id)
+            return@withLock
+        }
         applyRemote(dark, bg)
     }
 
     private suspend fun onLocal(wire: Wire) = mutex.withLock {
-        if (wire == appliedWire) return@withLock
+        if (wire == localDoodles || wire == appliedWire || store.config.value.kind == WallpaperKind.Doodles) return@withLock
         val dark = isDark()
         if (wire.mode == 0) {
             if (client.deleteDefaultBackground(forDarkTheme = dark) is TdlResult.Success) {
@@ -193,7 +215,7 @@ class WallpaperSync(
                 val file = bg.document?.document
                 val r = file?.let { client.downloadFile(fileId = it.id, priority = 32, offset = 0L, limit = 0L, synchronous = true) }
                 val path = (r as? TdlResult.Success)?.result?.local?.path?.takeIf { it.isNotBlank() }
-                path != null && runCatching { store.setPhoto(Uri.fromFile(File(path))) }.isSuccess
+                path != null && store.config.value.kind != WallpaperKind.Doodles && runCatching { store.setPhoto(Uri.fromFile(File(path))) }.isSuccess
             }
             is BackgroundTypeFill -> applyFill(type.fill, pattern = false, intensity = 0)
             is BackgroundTypePattern -> applyFill(type.fill, pattern = true, intensity = type.intensity)
@@ -219,7 +241,8 @@ class WallpaperSync(
         if (colors.isEmpty()) return false
         store.update {
             it.copy(
-                kind = if (pattern) WallpaperKind.Pattern else WallpaperKind.Preset,
+                // Рисунок узора в Telegram не передаётся, поэтому простая заливка из Telegram его не снимает.
+                kind = if (pattern || it.kind == WallpaperKind.Pattern) WallpaperKind.Pattern else WallpaperKind.Preset,
                 presetId = CustomPresetId,
                 customColors = colors.map { c -> c or (0xFF shl 24) },
                 gradientType = GradientType.Linear,
@@ -228,11 +251,5 @@ class WallpaperSync(
             )
         }
         return true
-    }
-
-    private fun clearLocal() {
-        store.update { it.copy(kind = WallpaperKind.None) }
-        appliedWire = wireOf(store.config.value)
-        setSyncedId(isDark(), 0L)
     }
 }

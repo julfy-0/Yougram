@@ -94,11 +94,15 @@ fun ScheduledMessagesSheet(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
+                                    if (item.repeatPeriod > 0) repeatIntervals[item.repeatPeriod]?.let {
+                                        Text(it, style = MaterialTheme.typography.labelMedium)
+                                    }
                                 }
                                 IconButton(onClick = { onSendNow(item.id) }) {
                                     Icon(Icons.AutoMirrored.Filled.Send, tr("Отправить сейчас"))
                                 }
-                                IconButton(onClick = { editingId = item.id }) {
+                                // TDLib допускает повтор только при создании сообщения.
+                                if (item.repeatPeriod == 0) IconButton(onClick = { editingId = item.id }) {
                                     Icon(Icons.Filled.Schedule, tr("Изменить время"))
                                 }
                                 IconButton(onClick = { onDelete(item.id) }) {

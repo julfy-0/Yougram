@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import app.yougram.core.i18n.Text
+import app.yougram.core.i18n.UiText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -44,8 +44,8 @@ fun activeReplyKeyboard(messages: List<MessageItem>): Pair<ReplyKeyboardItem, Lo
     return null
 }
 
-private val ReplyKeyOuter = 16.dp
-private val ReplyKeyInner = 6.dp
+private val ReplyKeyOuter = 24.dp
+private val ReplyKeyInner = 13.dp
 
 /** Панель кнопок бота под полем ввода: ряды равной ширины, сгруппированные скругления. */
 @Composable
@@ -57,13 +57,13 @@ fun ReplyKeyboardPanel(
     Column(
         modifier
             .fillMaxWidth()
-            .heightIn(max = 300.dp)
+            .heightIn(max = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.44f).dp.coerceAtMost(360.dp))
             .motionBlurVertical().verticalScroll(rememberScrollState())
             .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         keyboard.rows.forEachIndexed { rowIndex, row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 row.forEachIndexed { colIndex, key ->
                     ReplyKeyCell(
                         key = key,
@@ -103,14 +103,14 @@ private fun ReplyKeyCell(
         bottomEnd = if (lastRow && lastCol) ReplyKeyOuter else i,
     )
     Surface(
-        modifier = modifier.heightIn(min = 52.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         shape = shape,
-        color = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         interactionSource = interaction,
         onClick = onClick,
     ) {
-        Box(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(horizontal = 6.dp, vertical = 9.dp), contentAlignment = Alignment.Center) {
             Text(
                 key.text,
                 maxLines = 2,

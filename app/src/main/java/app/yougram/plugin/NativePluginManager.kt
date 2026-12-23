@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import app.yougram.BuildConfig
 import android.widget.Toast
 import java.io.File
 import java.util.concurrent.Callable
@@ -22,7 +23,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * Хост нативных (C++) плагинов, API 2.4 (принимаются плагины 2.1–2.4). Плагин — .so с экспортом `yougram_plugin_entry` (см. cpp/include/yougram_plugin.h),
+ * Хост нативных (C++) плагинов, API 2.5 (принимаются плагины 2.1–2.5). Плагин — .so с экспортом `yougram_plugin_entry` (см. cpp/include/yougram_plugin.h),
  * упакованный в .ygplugin (zip: manifest.json + lib/<abi>/<entry>). Загрузка и вызовы — через JNI (yougram_plugin_host).
  *
  * ВАЖНО: нативный код не изолирован — он работает с правами приложения и может его уронить.
@@ -39,7 +40,7 @@ class NativePluginManager(private val context: Context) {
 
         /** false, если библиотека хоста не загрузилась (например, нет сборки под ABI устройства). */
         val hostAvailable: Boolean = runCatching { System.loadLibrary("yougram_plugin_host") }
-            .onFailure { Log.e(TAG, "Native plugin host unavailable", it) }
+            .onFailure { if (BuildConfig.DEBUG) Log.e(TAG, "Native plugin host unavailable", it) }
             .isSuccess
     }
 
@@ -103,6 +104,29 @@ class NativePluginManager(private val context: Context) {
             PluginManifestReader.read(dir)?.let { loadOne(dir, it) }
         }
         refresh()
+    }
+
+    /** API 2.5: перезагрузка одного плагина без переустановки (читает manifest и .so заново). */
+    fun reload(pluginId: String): String? = synchronized(lock) {
+        val dir = File(root, pluginId)
+        api?.onPluginStopped(pluginId)
+        if (hostAvailable && pluginId in loaded) nativeUnload(pluginId)
+        loaded -= pluginId
+        errors.remove(pluginId)
+        PluginLog.add(pluginId, PluginLog.INFO, "reload")
+        val manifest = if (pluginId == BUNDLED_ID) {
+            installBundledExample()
+            PluginManifestReader.read(dir)
+        } else PluginManifestReader.read(dir)
+        if (manifest == null) {
+            errors[pluginId] = tr("manifest.json не читается")
+            PluginLog.add(pluginId, PluginLog.ERROR, "reload: manifest.json не читается")
+        } else {
+            loadOne(dir, manifest)
+            errors[pluginId]?.let { PluginLog.add(pluginId, PluginLog.ERROR, "reload: $it") }
+        }
+        refresh()
+        errors[pluginId]
     }
 
     fun setEnabled(pluginId: String, enabled: Boolean) = synchronized(lock) {
@@ -178,7 +202,7 @@ class NativePluginManager(private val context: Context) {
 
             // Проверка на вредоносный код — до загрузки .so (загрузка уже исполняет код плагина).
             val report = PluginScanner.scan(staging, manifest, PluginScanner.sha256(zipFile))
-            Log.i(TAG, "scan ${manifest.id} sha256=${report.sha256} verdict=${report.verdict}")
+            if (BuildConfig.DEBUG) Log.i(TAG, "scan ${manifest.id} sha256=${report.sha256} verdict=${report.verdict}")
             if (report.verdict == ScanVerdict.MALICIOUS) {
                 throw IllegalArgumentException("Установка заблокирована: найден вредоносный код.\n" + report.details())
             }
@@ -258,10 +282,10 @@ class NativePluginManager(private val context: Context) {
             try {
                 worker.submit(Callable { nativeHook(hook, bytes, allowed) }).get(HOOK_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             } catch (_: TimeoutException) {
-                Log.w(TAG, "$hook hook timed out")
+                if (BuildConfig.DEBUG) Log.w(TAG, "$hook hook timed out")
                 null
             } catch (t: Throwable) {
-                Log.e(TAG, "$hook hook failed", t)
+                if (BuildConfig.DEBUG) Log.e(TAG, "$hook hook failed", t)
                 null
             }
         } ?: return null
@@ -273,8 +297,18 @@ class NativePluginManager(private val context: Context) {
     fun onNativeNotify(pluginId: String, title: ByteArray, message: ByteArray) {
         val t = String(title, Charsets.UTF_8)
         val m = String(message, Charsets.UTF_8)
-        Log.i(TAG, "[$pluginId] $t: $m")
         main.post { Toast.makeText(context, "$t: $m", Toast.LENGTH_LONG).show() }
+    }
+
+    /** Вызывается из JNI: yg_log() плагина (в журнал режима разработчика). */
+    @Suppress("unused")
+    fun onNativeLog(pluginId: String, level: Int, message: ByteArray) {
+        PluginLog.add(pluginId, level, String(message, Charsets.UTF_8))
+    }
+
+    /** Прогресс файлов, которые отправил плагин (события upload_progress / upload_done). */
+    fun onFileUpdate(path: String, uploaded: Long, total: Long, active: Boolean, completed: Boolean) {
+        api?.onFileUpdate(path, uploaded, total, active, completed)
     }
 
     /** Вызывается из JNI: host->call() плагина. */
@@ -289,7 +323,7 @@ class NativePluginManager(private val context: Context) {
         if (!hostAvailable || !active) return
         val json = (runCatching { JSONObject.wrap(payload)?.toString() }.getOrNull() ?: "null").toByteArray(Charsets.UTF_8)
         worker.execute {
-            runCatching { nativeEmit(event, json, allowed) }.onFailure { Log.e(TAG, "Event $event failed", it) }
+            runCatching { nativeEmit(event, json, allowed) }.onFailure { if (BuildConfig.DEBUG) Log.e(TAG, "Event $event failed", it) }
         }
     }
 
@@ -312,6 +346,7 @@ class NativePluginManager(private val context: Context) {
             )
         }.getOrElse { it.message ?: it.toString() }
         if (failure != null) {
+            PluginLog.add(manifest.id, PluginLog.ERROR, "load: $failure")
             errors[manifest.id] = failure
             return
         }
@@ -365,7 +400,7 @@ class NativePluginManager(private val context: Context) {
         val target = File(root, BUNDLED_ID)
         if (target.exists()) target.deleteRecursively()
         runCatching { copyAssetTree("plugins/example-hello", target) }
-            .onFailure { Log.w(TAG, "Bundled example plugin unavailable", it) }
+            .onFailure { if (BuildConfig.DEBUG) Log.w(TAG, "Bundled example plugin unavailable", it) }
     }
 
     private fun copyAssetTree(assetPath: String, target: File) {

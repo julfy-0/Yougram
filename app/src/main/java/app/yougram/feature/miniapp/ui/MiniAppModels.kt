@@ -17,7 +17,9 @@ data class MiniAppRequest(
     val startParameter: String = "",
     /** true — адрес получаем через getWebAppLinkUrl / getMainWebApp, а не берём из [url]. */
     val fromLink: Boolean = false,
-)
+) {
+    override fun toString(): String = "[redacted]"
+}
 
 /** Открывает мини-приложение поверх текущего экрана (хост лежит в корне навигации). */
 val LocalOpenMiniApp = staticCompositionLocalOf<(MiniAppRequest) -> Unit> { {} }

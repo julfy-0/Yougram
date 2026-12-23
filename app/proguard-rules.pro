@@ -45,3 +45,13 @@
 # TdBridge (kotlin-reflect по DTO tdl-coroutines)
 -keep class kotlin.Metadata { *; }
 -keepattributes Signature,RuntimeVisibleAnnotations,InnerClasses,EnclosingMethod
+
+# Релиз не должен выводить в logcat данные аккаунтов, чатов, авторизации и плагинов.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+    public static int w(...);
+    public static int e(...);
+    public static int println(...);
+}

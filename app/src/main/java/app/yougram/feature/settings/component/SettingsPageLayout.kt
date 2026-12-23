@@ -1,5 +1,7 @@
 package app.yougram.feature.settings.component
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
 import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.ui.LocalScrollAppear
 import app.yougram.core.ui.columnItemAppear
@@ -183,7 +185,7 @@ internal fun <T> ChoiceDialog(
 @Composable
 private fun ChoiceRow(text: String, selected: Boolean, onClick: () -> Unit) {
     val container by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        targetValue = if (selected) MaterialTheme.colorScheme.selectionFill else Color.Transparent,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "choiceRow",
     )
@@ -199,7 +201,8 @@ private fun ChoiceRow(text: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         RadioButton(selected = selected, onClick = null)
         Spacer(Modifier.width(12.dp))
-        Text(text, style = MaterialTheme.typography.bodyLarge)
+        Text(text, style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) MaterialTheme.colorScheme.selectionInk else MaterialTheme.colorScheme.onSurface)
     }
 }
 

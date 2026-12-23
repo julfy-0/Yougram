@@ -2,6 +2,8 @@
 
 package app.yougram.feature.settings.component
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -326,8 +328,8 @@ internal fun ExpressiveStatusCard(
                 chips.forEach { chip ->
                     Surface(
                         shape = CircleShape,
-                        color = if (chip.on) scheme.primary else scheme.surface.copy(alpha = 0.6f),
-                        contentColor = if (chip.on) scheme.onPrimary else scheme.onSurfaceVariant,
+                        color = if (chip.on) scheme.selectionFill else scheme.surface.copy(alpha = 0.6f),
+                        contentColor = if (chip.on) scheme.selectionInk else scheme.onSurfaceVariant,
                     ) {
                         Row(
                             Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -478,7 +480,7 @@ internal fun <T> ExpressiveChoiceSheet(
                 options.forEachIndexed { index, option ->
                     val isSelected = option == selected
                     val container by animateColorAsState(
-                        targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        targetValue = if (isSelected) scheme.selectionFill else scheme.surfaceContainerHigh,
                         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
                         label = "choiceSheetRow",
                     )
@@ -502,17 +504,17 @@ internal fun <T> ExpressiveChoiceSheet(
                             label(option),
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium,
-                            color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                            color = if (isSelected) scheme.selectionInk else scheme.onSurface,
                         )
                         if (isSelected) {
                             Box(
-                                Modifier.size(28.dp).background(scheme.primary, CircleShape),
+                                Modifier.size(28.dp).background(scheme.surface, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     Icons.Filled.Check,
                                     contentDescription = null,
-                                    tint = scheme.onPrimary,
+                                    tint = scheme.selectionInk,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }

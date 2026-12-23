@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 enum class CallPhase { RINGING, CONNECTING, ACTIVE, ENDED }
 
@@ -48,7 +49,9 @@ data class ActiveCall(
     val remoteRinging: Boolean = false,
     /** Итог звонка для финального звукового сигнала. */
     val end: CallEnd? = null,
-)
+) {
+    override fun toString(): String = "[redacted]"
+}
 
 /**
  * Звонки 1:1 поверх TDLib: исходящие, входящие, принятие, сброс. Звук и ключ — в [engine].
@@ -159,7 +162,9 @@ class CallManager(
         if (c.isOutgoing || c.phase != CallPhase.RINGING) return
         if (!hasMic()) return
         CallLog.d(TAG, "accept id=${c.id} withVideo=$withVideo")
-        if (withVideo != null) _call.update { it?.copy(isVideo = withVideo) }
+        // Ответ из уведомления приходит без withVideo: без разрешения на камеру принимаем голосом.
+        val video = (withVideo ?: c.isVideo) && hasCamera()
+        _call.update { it?.copy(isVideo = video) }
         scope.launch {
             val result = client.acceptCall(callId = c.id, protocol = protocol)
             if (result is TdlResult.Failure) {
@@ -171,6 +176,7 @@ class CallManager(
 
     fun toggleCamera(enable: Boolean) {
         val c = _call.value ?: return
+        if (c.phase == CallPhase.ENDED || (enable && !hasCamera())) return
         CallLog.d(TAG, "toggleCamera enable=$enable")
         (engine as? TgCallsEngine)?.setCameraEnabled(enable)
         _call.update { it?.copy(isVideo = enable) }
@@ -191,6 +197,30 @@ class CallManager(
     fun setMuted(muted: Boolean) {
         engine.setMuted(muted)
         _call.update { it?.copy(muted = muted) }
+    }
+
+    /**
+     * Перед закрытием TDLib-клиента (смена аккаунта): гасит медиа и камеру, дожидается отправки сброса
+     * и очищает состояние, чтобы служба звонка и экран не остались со старым звонком.
+     */
+    suspend fun shutdown() {
+        val c = _call.value
+        if (c != null && c.phase != CallPhase.ENDED) {
+            val duration = c.startedAtMillis?.let { ((System.currentTimeMillis() - it) / 1000).toInt() } ?: 0
+            finishLocal(c, tr("Звонок завершён"), discard = false)
+            withTimeoutOrNull(2_000) {
+                client.discardCall(
+                    callId = c.id,
+                    isDisconnected = false,
+                    duration = duration,
+                    isVideo = c.isVideo,
+                    connectionId = 0L,
+                    inviteLink = "",
+                )
+            }
+        }
+        _call.value = null
+        tones.stop()
     }
 
     // ---------------------------------------------------------------- TDLib
@@ -218,7 +248,6 @@ class CallManager(
             }
 
             val isNew = current == null
-            if (isNew) CallLog.header(call.id, call.isOutgoing, call.isVideo)
             val base = current ?: run {
                 val info = runCatching { chats.userCardInfo(call.userId) }.getOrNull()
                 ActiveCall(
@@ -486,6 +515,9 @@ class CallManager(
 
     private fun hasMic() =
         ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasCamera() =
+        ContextCompat.checkSelfPermission(appContext, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     private fun markFinished(id: Int) {
         synchronized(finished) {

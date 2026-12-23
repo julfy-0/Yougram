@@ -54,13 +54,24 @@ fun CustomEmojiView(
     allowVideo: Boolean,
     fallbackSize: TextUnit = TextUnit.Unspecified,
 ) {
-    val item by produceState<StickerItem?>(null, id) { value = viewModel.customEmoji(id) }
+    CustomEmojiView(id, viewModel.emojiRepository, animated, allowVideo, fallbackSize)
+}
+
+@Composable
+internal fun CustomEmojiView(
+    id: Long,
+    repository: app.yougram.feature.chat.data.ChatRepository,
+    animated: Boolean,
+    allowVideo: Boolean,
+    fallbackSize: TextUnit,
+) {
+    val item by produceState<StickerItem?>(null, id, repository) { value = repository.customEmoji(id) }
     val sticker = item ?: return
-    LaunchedEffect(sticker.fileId) { viewModel.download(sticker.fileId, 8) }
-    LaunchedEffect(sticker.thumbFileId) { sticker.thumbFileId?.let { viewModel.download(it, 8) } }
-    val full by remember(sticker.fileId) { viewModel.fileState(sticker.fileId) }.collectAsState(FileState())
+    LaunchedEffect(sticker.fileId) { repository.autoDownload(sticker.fileId, 8) }
+    LaunchedEffect(sticker.thumbFileId) { sticker.thumbFileId?.let { repository.autoDownload(it, 8) } }
+    val full by remember(sticker.fileId) { repository.fileState(sticker.fileId) }.collectAsState(FileState())
     val thumb by remember(sticker.thumbFileId) {
-        sticker.thumbFileId?.let(viewModel::fileState) ?: flowOf(FileState())
+        sticker.thumbFileId?.let(repository::fileState) ?: flowOf(FileState())
     }.collectAsState(FileState())
     val still = rememberFileBitmap(if (sticker.format == StickerFmt.STATIC) full.path else thumb.path, 128)
     Box(Modifier.fillMaxSize()) {

@@ -52,6 +52,7 @@ import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SwitchRow
 import app.yougram.feature.splash.ui.HalloweenEvent
+import app.yougram.feature.splash.ui.WinterEvent
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -111,7 +112,15 @@ fun ThemeSection(settings: SettingsRepository) {
                     title = "Оформление под ивенты",
                     checked = HalloweenEvent.themingEnabled,
                     onChange = { HalloweenEvent.setThemingEnabled(context, it) },
-                    subtitle = "Праздничные заставки, частицы и значки. Выключено — обычный Yougram",
+                    subtitle = "Праздничные заставки, цвета и значки",
+                )
+            }
+            if (HalloweenEvent.themingEnabled && WinterEvent.isInPeriod()) item {
+                SwitchRow(
+                    title = "Снежинки",
+                    checked = WinterEvent.snowfallEnabled,
+                    onChange = { WinterEvent.setSnowfall(context, it) },
+                    subtitle = "Снег в шапке, на экране входа и в зимнем оформлении",
                 )
             }
         }

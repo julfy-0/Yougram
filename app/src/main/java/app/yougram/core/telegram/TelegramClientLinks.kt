@@ -6,7 +6,6 @@ import dev.g000sha256.tdl.dto.InternalLinkTypeBotStart
 import dev.g000sha256.tdl.dto.InternalLinkTypeChatInvite
 import dev.g000sha256.tdl.dto.InternalLinkTypeMainWebApp
 import dev.g000sha256.tdl.dto.InternalLinkTypeMessage
-import dev.g000sha256.tdl.dto.InternalLinkTypePassportDataRequest
 import dev.g000sha256.tdl.dto.InternalLinkTypePublicChat
 import dev.g000sha256.tdl.dto.InternalLinkTypeWebApp
 import dev.g000sha256.tdl.dto.ChatTypePrivate
@@ -15,15 +14,12 @@ internal fun <T> TdlResult<T>.okOrNull(): T? = (this as? TdlResult.Success<T>)?.
 
 /** Вызывать на самом TdlClient, а не на обёртке TelegramClient. */
 suspend fun TdlClient.resolveInternalLink(url: String): TgLinkResult {
-    // telegrampassport://resolve?... — старая схема Паспорта; TDLib знает только tg://.
-    val link = if (url.startsWith("telegrampassport:", ignoreCase = true)) "tg:" + url.substringAfter(':') else url
-    val type = getInternalLinkType(link).okOrNull() ?: return TgLinkResult.Failed
+    val type = getInternalLinkType(url).okOrNull() ?: return TgLinkResult.Failed
     return when (type) {
-        is InternalLinkTypePassportDataRequest ->
-            TgLinkResult.PassportRequest(type.botUserId, type.scope, type.publicKey, type.nonce, type.callbackUrl)
         is InternalLinkTypePublicChat ->
             searchPublicChat(type.chatUsername).okOrNull()
-                ?.let { TgLinkResult.OpenChat(it.id) } ?: TgLinkResult.Failed
+                ?.let { chat -> (chat.type as? ChatTypePrivate)?.let { TgLinkResult.OpenProfile(it.userId) }
+                    ?: TgLinkResult.OpenChat(chat.id) } ?: TgLinkResult.Failed
         // t.me/bot?start=param: открываем чат с ботом (параметр старта отправит сам пользователь).
         is InternalLinkTypeBotStart ->
             searchPublicChat(type.botUsername).okOrNull()

@@ -33,6 +33,7 @@ namespace {
     jobject g_manager = nullptr;
     jmethodID g_notify = nullptr;
     jmethodID g_call = nullptr;
+    jmethodID g_log = nullptr;
 
     struct Lock {
         Lock() { pthread_mutex_lock(&g_mutex); }
@@ -70,7 +71,9 @@ namespace {
         va_start(args, fmt);
         vsnprintf(buf, sizeof(buf), fmt, args);
         va_end(args);
+#ifndef NDEBUG
         __android_log_print(ANDROID_LOG_ERROR, TAG, "%s", buf);
+#endif
         return env->NewStringUTF(buf);
     }
 
@@ -116,11 +119,25 @@ namespace {
 
     void hostLog(void* ctx, int level, const char* message) {
         auto* p = static_cast<Plugin*>(ctx);
+#ifndef NDEBUG
         int prio = level <= YG_LOG_DEBUG  ? ANDROID_LOG_DEBUG
                                           : level == YG_LOG_INFO ? ANDROID_LOG_INFO
                                                                  : level == YG_LOG_WARN ? ANDROID_LOG_WARN
                                                                                         : ANDROID_LOG_ERROR;
         __android_log_print(prio, TAG, "[%s] %s", p->id, message ? message : "");
+#endif
+        // API 2.5: журнал плагина виден в приложении (режим разработчика) и в релизной сборке.
+        if (!g_manager || !g_log) return;
+        JNIEnv* env = nullptr;
+        bool attached = false;
+        if (!attach(&env, &attached)) return;
+        jstring a = env->NewStringUTF(p->id);
+        jbyteArray b = newBytes(env, message ? message : "");
+        env->CallVoidMethod(g_manager, g_log, a, static_cast<jint>(level), b);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(a);
+        env->DeleteLocalRef(b);
+        if (attached) g_vm->DetachCurrentThread();
     }
 
     void hostNotify(void* ctx, const char* title, const char* message) {
@@ -197,6 +214,7 @@ JNIEXPORT void JNICALL Java_app_yougram_plugin_NativePluginManager_nativeInit(JN
     g_manager = env->NewGlobalRef(thiz);
     jclass cls = env->GetObjectClass(thiz);
     g_notify = env->GetMethodID(cls, "onNativeNotify", "(Ljava/lang/String;[B[B)V");
+    g_log = env->GetMethodID(cls, "onNativeLog", "(Ljava/lang/String;I[B)V");
     g_call = env->GetMethodID(cls, "onNativeCall", "(Ljava/lang/String;Ljava/lang/String;[B)[B");
 }
 

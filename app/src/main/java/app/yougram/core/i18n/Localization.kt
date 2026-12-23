@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 /** Язык интерфейса. [custom] — созданный пользователем, [base] — язык, на котором он основан. */
 data class AppLanguage(val code: String, val name: String, val custom: Boolean, val base: String?)
@@ -39,9 +38,6 @@ object Localization {
     var languages by mutableStateOf<List<AppLanguage>>(emptyList())
         private set
 
-    /** Все строки, которые интерфейс уже запрашивал: из них редактор собирает список для перевода. */
-    private val seen: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
     val current: String get() = currentCode
 
     fun init(context: Context) {
@@ -59,17 +55,15 @@ object Localization {
     }
 
     fun tr(text: String): String {
-        if (text.isBlank()) return text
-        seen.add(text)
-        val t = table                       // чтение состояния: Compose перерисует экран при смене языка
-        if (currentCode == SOURCE) return text
-        return t[text] ?: text
+        // Не сохраняем выводимые имена, сообщения и номера телефонов как ключи перевода.
+        if (currentCode == SOURCE || text.isBlank()) return text
+        return table[text] ?: text
     }
 
     /** Выбор формы слова по числу: slavic (ru/uk) — 3 формы, zh — одна, остальные — единственное/множественное. */
     fun pluralForm(n: Int, one: String, few: String, many: String): String {
         val lang = currentCode
-        val base = if (lang.startsWith("custom_")) (read(lang)?.optString("base").orEmpty().ifEmpty { SOURCE }) else lang
+        val base = if (lang.startsWith("custom_")) languages.firstOrNull { it.code == lang }?.base ?: SOURCE else lang
         return when (base) {
             "zh", "ja", "ko" -> many
             "ru", "uk", "pl" -> {
@@ -188,12 +182,14 @@ object Localization {
         if (currentCode == code) select(SOURCE)
     }
 
-    /** Все известные ключи: запрошенные интерфейсом + ключи встроенных переводов. */
-    fun knownKeys(): List<String> {
-        val keys = HashSet<String>(seen)
+    /** Только встроенные словари. Изменения пользователя добавляются в редакторе отдельно. */
+    private val bundledKeys by lazy {
+        val keys = HashSet<String>()
         languages.filter { !it.custom }.forEach { keys += resolve(it.code, 0).keys }
-        return keys.filter { it.isNotBlank() }.sorted()
+        keys.filter { it.isNotBlank() }.sorted()
     }
+
+    fun knownKeys(): List<String> = bundledKeys
 
     fun exportTo(code: String, uri: Uri): Boolean = runCatching {
         val o = read(code) ?: return false

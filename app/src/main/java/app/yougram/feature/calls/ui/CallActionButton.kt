@@ -1,218 +1,73 @@
 package app.yougram.feature.calls.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import app.yougram.core.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.yougram.core.ui.Haptics
+import androidx.compose.ui.unit.sp
+import app.yougram.core.i18n.Text
+import app.yougram.core.i18n.tr
 
-/**
- * Кнопка экрана звонка с подписью: при нажатии пружинно сжимается, при включении круг плавно
- * превращается в скруглённый квадрат, цвет и иконка меняются анимированно.
- * [container]/[content] задают постоянные цвета (завершить, принять); иначе цвет зависит от [active].
- */
+internal val CallRed = Color(0xFFE5484D)
+internal val CallGreen = Color(0xFF2EBD59)
+
 @Composable
-fun CallActionButton(
+internal fun CallActionButton(
     icon: ImageVector,
-    label: String?,
-    onClick: () -> Unit,
+    label: String,
     modifier: Modifier = Modifier,
-    active: Boolean = false,
-    size: Dp = 64.dp,
-    container: Color? = null,
-    content: Color? = null,
+    active: Boolean? = null,
+    color: Color? = null,
+    side: Dp = 62.dp,
+    showLabel: Boolean = true,
+    onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = app.yougram.core.ui.rememberHaptics()
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
-        label = "callButtonScale",
-    )
-    val corner by animateIntAsState(
-        targetValue = if (active) 34 else 50,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "callButtonCorner",
+    val corner by animateDpAsState(
+        side * (if (active == true) 0.3f else 0.5f),
+        spring(dampingRatio = 0.7f, stiffness = 400f), label = "callCorner",
     )
     val bg by animateColorAsState(
-        container ?: if (active) scheme.primary else scheme.surfaceContainerHighest,
-        tween(220),
-        label = "callButtonBg",
-    )
-    val fg by animateColorAsState(
-        content ?: if (active) scheme.onPrimary else scheme.onSurface,
-        tween(220),
-        label = "callButtonFg",
+        color ?: if (active == true) Color.White else Color.White.copy(alpha = 0.16f),
+        label = "callBackground",
     )
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
-            onClick = {
-                haptics(Haptics.Kind.Click)
-                onClick()
-            },
-            shape = RoundedCornerShape(percent = corner),
-            color = bg,
-            contentColor = fg,
-            interactionSource = interaction,
-            modifier = Modifier
-                .size(size)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
+        Box(
+            Modifier.size(side).clip(RoundedCornerShape(corner)).background(bg)
+                .semantics { if (active != null) toggleableState = ToggleableState(active) }
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                AnimatedContent(
-                    targetState = icon,
-                    transitionSpec = {
-                        (fadeIn(tween(160)) + scaleIn(initialScale = 0.7f, animationSpec = tween(160)))
-                            .togetherWith(fadeOut(tween(100)))
-                    },
-                    label = "callButtonIcon",
-                ) { shown ->
-                    Icon(shown, contentDescription = label, modifier = Modifier.size(size * 0.43f))
-                }
-            }
-        }
-        if (label != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
+            Icon(
+                icon, tr(label), Modifier.size(side * 0.44f),
+                tint = if (active == true) Color(0xFF17181C) else Color.White,
             )
         }
-    }
-}
-
-/**
- * Сегмент «связанной группы кнопок» M3 Expressive (вход­ящий звонок): крайние сегменты скруглены полностью,
- * внутренние углы маленькие; при нажатии сегмент пружинно «округляется». Иконка над подписью.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun CallSegmentButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    container: Color,
-    content: Color,
-    modifier: Modifier = Modifier,
-    leftEdge: Boolean = false,
-    rightEdge: Boolean = false,
-    height: Dp = 88.dp,
-) {
-    val haptics = app.yougram.core.ui.rememberHaptics()
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val full = height / 2
-    val inner = 12.dp
-    val spec = spring<Dp>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-    val start by animateDpAsState(if (pressed || leftEdge) full else inner, spec, label = "segmentStart")
-    val end by animateDpAsState(if (pressed || rightEdge) full else inner, spec, label = "segmentEnd")
-    Surface(
-        onClick = {
-            haptics(Haptics.Kind.Click)
-            onClick()
-        },
-        shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end),
-        color = container,
-        contentColor = content,
-        interactionSource = interaction,
-        modifier = modifier.height(height),
-    ) {
-        Column(
-            Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp))
-            Spacer(Modifier.height(4.dp))
-            Text(label, style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1)
-        }
-    }
-}
-
-/** Широкая кнопка-«таблетка» M3 Expressive с иконкой и подписью; при нажатии форма пружинно сжимается. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun CallWideButton(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    container: Color,
-    content: Color,
-    modifier: Modifier = Modifier,
-    height: Dp = 72.dp,
-) {
-    val haptics = app.yougram.core.ui.rememberHaptics()
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val corner by animateDpAsState(
-        if (pressed) 22.dp else height / 2,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
-        label = "wideCorner",
-    )
-    Surface(
-        onClick = {
-            haptics(Haptics.Kind.Click)
-            onClick()
-        },
-        shape = RoundedCornerShape(corner),
-        color = container,
-        contentColor = content,
-        interactionSource = interaction,
-        modifier = modifier.height(height),
-    ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1)
+        if (showLabel) {
+            Spacer(Modifier.height(6.dp))
+            Text(label, color = Color.White, fontSize = if (side >= 72.dp) 14.sp else 12.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

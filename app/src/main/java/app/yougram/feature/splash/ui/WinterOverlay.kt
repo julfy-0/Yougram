@@ -114,7 +114,7 @@ private fun renderSnowSprite(f: Faller, density: Density, color: Color): ImageBi
  *   По умолчанию (null) определяется по теме приложения.
  */
 fun Modifier.winterFall(speedScale: Float = 1f, darkBackground: Boolean? = null, density: Int = 14): Modifier {
-    if (!WinterEvent.isActive()) return this
+    if (!WinterEvent.showSnow()) return this
     return composed {
         val fallers = remember(density) { makeSnowFallers(density, 53, big = false) }
         var timeSec by remember { mutableFloatStateOf(0f) }

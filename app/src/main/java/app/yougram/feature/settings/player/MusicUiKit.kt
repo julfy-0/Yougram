@@ -254,16 +254,23 @@ internal fun <T> MusicDrill(target: T, isRoot: (T) -> Boolean, content: @Composa
 @Composable
 internal fun <T> MusicDrillDeep(target: T, depth: (T) -> Int, content: @Composable (T) -> Unit) {
     val motion = MaterialTheme.motionScheme
+    // Те же параметры, что у перехода между экранами в MainScreen (на слабых устройствах — tween 320 мс).
+    val lowTier = app.yougram.core.ui.rememberDeviceTier() == app.yougram.core.ui.DeviceTier.Low
+    val slide: androidx.compose.animation.core.FiniteAnimationSpec<androidx.compose.ui.unit.IntOffset> =
+        if (lowTier) androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+        else motion.defaultSpatialSpec()
+    val fade: androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        if (lowTier) androidx.compose.animation.core.tween(320) else motion.defaultEffectsSpec()
+    val fastFade: androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        if (lowTier) androidx.compose.animation.core.tween(100) else motion.fastEffectsSpec()
     AnimatedContent(
         targetState = target,
         transitionSpec = {
             val open = depth(targetState) >= depth(initialState)
             val spec = (
-                    slideInHorizontally(motion.defaultSpatialSpec()) { if (open) it else -it / 3 } +
-                            fadeIn(motion.defaultEffectsSpec())
+                    slideInHorizontally(slide) { if (open) it else -it / 3 } + fadeIn(fade)
                     ).togetherWith(
-                    slideOutHorizontally(motion.defaultSpatialSpec()) { if (open) -it / 3 else it } +
-                            fadeOut(motion.fastEffectsSpec()),
+                    slideOutHorizontally(slide) { if (open) -it / 3 else it } + fadeOut(fastFade),
                 )
             spec.targetContentZIndex = if (open) 1f else -1f
             spec

@@ -38,6 +38,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,7 +194,9 @@ private fun TranslationEditor(code: String, contentPadding: PaddingValues, onClo
 
     var overrides by remember(code) { mutableStateOf(Localization.overrides(code)) }
     val baseTable = remember(code) { Localization.baseTable(code) }
-    val allKeys = remember(code) { Localization.knownKeys() }
+    val allKeys by produceState<List<String>>(emptyList()) {
+        value = withContext(Dispatchers.IO) { Localization.knownKeys() }
+    }
     var query by remember { mutableStateOf("") }
     var limit by remember { mutableStateOf(40) }
     var editKey by remember { mutableStateOf<String?>(null) }
@@ -204,8 +209,8 @@ private fun TranslationEditor(code: String, contentPadding: PaddingValues, onClo
 
     fun shownValue(key: String) = overrides[key] ?: baseTable[key] ?: key
 
-    val filtered = remember(query, overrides, allKeys) {
-        val keys = (allKeys + overrides.keys).distinct()
+    val keys = remember(allKeys, overrides) { (allKeys + overrides.keys).distinct() }
+    val filtered = remember(query, keys, overrides, baseTable) {
         if (query.isBlank()) keys
         else keys.filter { it.contains(query, ignoreCase = true) || shownValue(it).contains(query, ignoreCase = true) }
     }
@@ -247,6 +252,11 @@ private fun TranslationEditor(code: String, contentPadding: PaddingValues, onClo
             modifier = Modifier.fillMaxWidth(),
         )
         SettingGroup {
+            if (query.isNotBlank() && query !in keys) {
+                item {
+                    SettingRow("Добавить строку", value = query, icon = Icons.Filled.Add, onClick = { editKey = query })
+                }
+            }
             filtered.take(limit).forEach { key ->
                 item {
                     Column(
@@ -268,7 +278,7 @@ private fun TranslationEditor(code: String, contentPadding: PaddingValues, onClo
                 item { SettingRow("Показать ещё", icon = Icons.Filled.Add, onClick = { limit += 40 }) }
             }
         }
-        SettingsFootnote("Здесь только строки, которые приложение уже показывало. Открывайте разные экраны, и список пополнится. Изменённые строки выделены цветом.")
+        SettingsFootnote("Здесь собраны строки встроенных словарей и ваши переводы. Чтобы добавить строку, введите в поиск её точный текст на русском.")
     }
 
     editKey?.let { key ->

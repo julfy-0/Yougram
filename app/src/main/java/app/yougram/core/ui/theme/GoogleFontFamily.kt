@@ -23,11 +23,6 @@ private val AllWeights = listOf(
     FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black,
 )
 
-private val BundledWeights = listOf(
-    FontWeight.Thin, FontWeight.ExtraLight, FontWeight.Light, FontWeight.Normal, FontWeight.Medium,
-    FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black,
-)
-
 /**
  * Google Sans Flex, вшитый в приложение (res/font, лицензия OFL): вариативный шрифт с осями жирности и скругления.
  * [roundness] (0…100) — ось ROND. Вес задаётся явно для каждого начертания, поэтому скругление не меняет жирность.
@@ -36,7 +31,7 @@ private val BundledWeights = listOf(
 fun googleSansFlexFamily(roundness: Int = 0): FontFamily {
     val r = roundness.coerceIn(0, 100).toFloat()
     return FontFamily(
-        BundledWeights.map { weight ->
+        AllWeights.map { weight ->
             Font(
                 resId = R.font.google_sans_flex,
                 weight = weight,
@@ -50,13 +45,13 @@ fun googleSansFlexFamily(roundness: Int = 0): FontFamily {
 }
 
 /**
- * Pixelify Sans, вшитый в приложение (res/font, лицензия OFL): основной шрифт приложения.
+ * Pixelify Sans, вшитый в приложение (res/font, лицензия OFL).
  * Вариативный, ось жирности 400…700. В исходном файле не было заглавных кириллических «О» и «П» —
  * в вшитую копию они добавлены (О = латинская O, П = греческая Π).
  */
 val PixelifySansFamily: FontFamily by lazy {
     FontFamily(
-        BundledWeights.map { weight ->
+        AllWeights.map { weight ->
             Font(
                 resId = R.font.pixelify_sans,
                 weight = weight,
@@ -75,7 +70,7 @@ val GoogleSansFlexRounded: FontFamily by lazy { googleSansFlexFamily(100) }
  */
 val NunitoRounded: FontFamily by lazy {
     FontFamily(
-        BundledWeights.map { weight ->
+        AllWeights.map { weight ->
             Font(
                 resId = R.font.nunito,
                 weight = weight,

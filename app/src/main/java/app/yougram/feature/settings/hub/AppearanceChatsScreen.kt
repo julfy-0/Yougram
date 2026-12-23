@@ -2,6 +2,10 @@
 
 package app.yougram.feature.settings.hub
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
+import app.yougram.core.ui.theme.ChatPalette
+import app.yougram.core.ui.theme.messageColors
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -210,6 +214,15 @@ private fun toneColors(tone: Int): Pair<Color, Color> {
 }
 
 /**
+ * Открытый подраздел «Внешнего вида»: его название и кнопка «назад» показываются в верхней панели
+ * главного экрана вместо названия страницы (отдельной шапки внутри раздела больше нет).
+ */
+object AppearanceNav {
+    var title by androidx.compose.runtime.mutableStateOf<String?>(null)
+    var back: (() -> Unit)? = null
+}
+
+/**
  * Страница «Внешний вид и чаты» в стиле Material 3 Expressive.
  * Обзор: живой предпросмотр, быстрая смена темы и акцента, поиск и карточки разделов.
  * Раздел: шапка, переключатель разделов, содержимое и переход к следующему разделу.
@@ -224,6 +237,14 @@ fun AppearanceChatsScreen(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(HUB) }
     BackHandler(enabled = tab != HUB) { tab = HUB }
+    val sectionTitle = if (tab == HUB) null else sectionById(tab).title
+    androidx.compose.runtime.SideEffect {
+        AppearanceNav.title = sectionTitle
+        AppearanceNav.back = if (tab != HUB) ({ tab = HUB }) else null
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { AppearanceNav.title = null; AppearanceNav.back = null }
+    }
 
     // Своя прокрутка: при смене раздела страница возвращается наверх.
     val scroll = rememberScrollState()
@@ -304,6 +325,7 @@ private fun AppearanceHub(settings: SettingsRepository, onOpen: (Int) -> Unit) {
             WallpaperKind.Pattern -> "Узор"
             WallpaperKind.Photo -> "Фото"
             WallpaperKind.Topo -> "Топо"
+            WallpaperKind.Doodles -> wallpaper.doodleDesign.title
         },
     )
 
@@ -318,11 +340,13 @@ private fun AppearanceHub(settings: SettingsRepository, onOpen: (Int) -> Unit) {
                     shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                StylePreviewCard(
-                    modeLabel = theme.mode.label(),
-                    wallpaper = wallpaper,
-                    onClick = { onOpen(0) },
-                )
+                ChatPalette(wallpaper, settings.chatPrefs.collectAsState().value) {
+                    StylePreviewCard(
+                        modeLabel = theme.mode.label(),
+                        wallpaper = wallpaper,
+                        onClick = { onOpen(0) },
+                    )
+                }
                 QuickStyleControls(settings)
             }
         }
@@ -442,7 +466,7 @@ private fun StylePreviewCard(
 
 @Composable
 private fun PreviewBubble(text: String, mine: Boolean) {
-    val scheme = MaterialTheme.colorScheme
+    val colors = messageColors(mine)
     val shape = RoundedCornerShape(
         topStart = 22.dp,
         topEnd = 22.dp,
@@ -456,10 +480,10 @@ private fun PreviewBubble(text: String, mine: Boolean) {
         Text(
             text,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (mine) scheme.onPrimary else scheme.onSurface,
+            color = colors.text,
             modifier = Modifier
                 .clip(shape)
-                .background(if (mine) scheme.primary else scheme.surfaceContainerHighest)
+                .background(colors.background)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
         )
     }
@@ -795,7 +819,6 @@ private fun SectionPage(
     val exitSpatial = motion.fastSpatialSpec<IntOffset>()
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionHeader(page = page, onBack = onBack)
         SectionSwitcher(page = page, onSwitch = onSwitch)
         AnimatedContent(
             targetState = page,
@@ -812,49 +835,6 @@ private fun SectionPage(
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 body(current)
                 NextSectionCard(page = current, onSwitch = onSwitch, onBack = onBack)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SectionHeader(page: Int, onBack: () -> Unit) {
-    val motion = MaterialTheme.motionScheme
-    val inSpec = motion.defaultEffectsSpec<Float>()
-    val outSpec = motion.fastEffectsSpec<Float>()
-    Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FilledTonalIconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Назад"))
-        }
-        Spacer(Modifier.width(12.dp))
-        AnimatedContent(
-            targetState = page,
-            modifier = Modifier.weight(1f),
-            transitionSpec = { fadeIn(inSpec) togetherWith fadeOut(outSpec) },
-            label = "sectionTitle",
-        ) { id ->
-            val section = sectionById(id)
-            val index = AllSections.indexOf(section)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PolygonBadge(section, tone = index, size = 48.dp, iconSize = 24.dp)
-                Column {
-                    Text(
-                        section.title,
-                        style = MaterialTheme.typography.headlineSmallEmphasized,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        section.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
     }
@@ -888,7 +868,7 @@ private fun SectionChip(section: AppearanceSection, selected: Boolean, onClick: 
     )
     val idle = plateColor(PlateArea.Settings)
     val container by animateColorAsState(
-        targetValue = if (selected) scheme.primary else idle,
+        targetValue = if (selected) scheme.selectionFill else idle,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "chipColor",
     )
@@ -897,7 +877,7 @@ private fun SectionChip(section: AppearanceSection, selected: Boolean, onClick: 
         modifier = Modifier.semantics { this.selected = selected },
         shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
         color = container,
-        contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+        contentColor = if (selected) scheme.selectionInk else scheme.onSurfaceVariant,
     ) {
         Row(
             Modifier.height(40.dp).padding(horizontal = 14.dp),

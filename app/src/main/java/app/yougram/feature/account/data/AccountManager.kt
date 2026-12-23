@@ -20,6 +20,8 @@ data class AccountEntry(
     val username: String? = null,
     val avatarFileId: Int? = null,
 ) {
+    override fun toString(): String = "[redacted]"
+
     /** Аккаунт ещё ни разу не входил в Telegram. */
     val isBlank: Boolean get() = userId == 0L
 }

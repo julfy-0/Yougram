@@ -11,3 +11,6 @@ build/
 *.zip
 .yougram-updates-json
 *.jks
+signing.properties
+local.properties
+*.jks

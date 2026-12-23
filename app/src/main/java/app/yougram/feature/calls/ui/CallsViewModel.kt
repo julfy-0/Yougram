@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 
 data class CallsUiState(
     val calls: List<CallItem> = emptyList(),
@@ -27,6 +28,7 @@ class CallsViewModel(private val repository: ChatRepository) : ViewModel() {
     private val _state = MutableStateFlow(CallsUiState())
     val state: StateFlow<CallsUiState> = _state.asStateFlow()
 
+    val hiddenIds = repository.hiddenIds
     private var nextOffset = ""
     private var endReached = false
     private var job: Job? = null
@@ -59,20 +61,30 @@ class CallsViewModel(private val repository: ChatRepository) : ViewModel() {
         job = viewModelScope.launch {
             try {
                 val page = repository.loadCalls(offset = nextOffset, onlyMissed = missed)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                if (page.nextOffset == nextOffset) endReached = true
                 nextOffset = page.nextOffset
                 if (page.nextOffset.isEmpty() || page.items.isEmpty()) endReached = true
                 _state.update { s ->
                     s.copy(
-                        calls = (s.calls + page.items).distinctBy { it.messageId },
+                        calls = (s.calls + page.items).distinctBy { it.chatId to it.messageId },
                         loading = false,
                         error = null,
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 endReached = true
                 _state.update { it.copy(loading = false, error = e.message) }
             }
         }
+    }
+
+    fun retry() {
+        endReached = false
+        _state.update { it.copy(loading = true, error = null) }
+        loadPage()
     }
 
     fun fileState(fileId: Int): Flow<FileState> = repository.fileState(fileId)

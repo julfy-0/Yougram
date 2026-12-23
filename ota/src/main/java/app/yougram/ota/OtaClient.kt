@@ -30,8 +30,10 @@ internal class OtaClient(private val config: OtaConfig) {
 
     /** Читает update.json последнего релиза. Бросает исключение с понятным текстом, если его нет или он битый. */
     fun fetchLatest(): UpdateInfo {
-        val repo = config.githubRepo.trim()
-        check(Regex("""[\w.-]+/[\w.-]+""").matches(repo)) { config.tr("не задан репозиторий обновлений (owner/repo)") }
+        if (!config.slimChatDistribution) {
+            val repo = config.githubRepo.trim()
+            check(Regex("""[\w.-]+/[\w.-]+""").matches(repo)) { config.tr("не задан репозиторий обновлений (owner/repo)") }
+        }
         val text = read(config.manifestUrl) { it.bufferedReader().readText() }
         val j = runCatching { JSONObject(text) }.getOrNull() ?: error(config.tr("update.json повреждён"))
         return parseInfo(j)
@@ -56,10 +58,9 @@ internal class OtaClient(private val config: OtaConfig) {
         )
     }
 
-    /** Файлы релиза лежат на github.com (редирект на objects.githubusercontent.com выполняет сам HttpURLConnection). */
+    /** Принимаем ссылки только для выбранного канала обновлений. */
     private fun checked(url: String): String {
-        val u = URL(url)
-        check(u.protocol == "https" && u.host == "github.com") { config.tr("ссылка на файл ведёт не на GitHub") }
+        check(config.acceptsFile(url)) { config.tr("ссылка на файл ведёт на другой источник обновлений") }
         return url
     }
 
@@ -121,7 +122,7 @@ internal class OtaClient(private val config: OtaConfig) {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
         conn.readTimeout = 30_000
-        conn.instanceFollowRedirects = true
+        conn.instanceFollowRedirects = !config.slimChatDistribution
         conn.useCaches = false
         conn.setRequestProperty("Cache-Control", "no-cache")
         conn.setRequestProperty("User-Agent", "Yougram/${config.versionName}")
@@ -132,8 +133,8 @@ internal class OtaClient(private val config: OtaConfig) {
             conn.disconnect()
             error(
                 when (code) {
-                    403, 429 -> config.tr("GitHub временно ограничил запросы, попробуйте позже")
-                    404 -> config.tr("на GitHub не найден файл обновления (HTTP 404): в последнем релизе должны лежать update.json и app-release.apk")
+                    403, 429 -> config.tr("Сервер обновлений временно ограничил запросы, попробуйте позже")
+                    404 -> config.tr("Файл обновления не найден (HTTP 404)")
                     else -> "HTTP $code"
                 },
             )

@@ -33,6 +33,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -79,11 +86,10 @@ import app.yougram.core.ui.motionBlurVertical
 import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.settings.component.segmentShape
 import app.yougram.feature.settings.extras.EmptyStore
-import app.yougram.feature.settings.player.store.MusicStoreApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Страница «Главная»: сверху плейлисты сеткой 4×2, ниже весь каталог магазина одним списком — добавлять ничего не нужно. */
+/** Музыка из Telegram и с устройства. Плеер и очередь живут независимо от экрана. */
 @Composable
 fun MusicScreen(repository: ChatRepository, contentPadding: PaddingValues) {
     val context = LocalContext.current
@@ -107,24 +113,10 @@ fun MusicScreen(repository: ChatRepository, contentPadding: PaddingValues) {
     }
 }
 
-private const val HomeGridColumns = 4
-private const val HomeGridCells = 8
 
 /** Плитка сетки: [id] == null — плитка «Новый плейлист». */
 private class HomeTile(val id: String?, val name: String, val cover: MusicTrack?, val favorite: Boolean)
 
-/** Формы обложек плейлистов (Material 3 Expressive): у каждой плитки своя, по кругу. */
-private val TilePolygons = listOf(
-    MaterialShapes.Cookie9Sided,
-    MaterialShapes.Flower,
-    MaterialShapes.SoftBurst,
-    MaterialShapes.Cookie6Sided,
-    MaterialShapes.Pentagon,
-    MaterialShapes.Cookie12Sided,
-    MaterialShapes.Clover4Leaf,
-)
-
-/** Плейлисты сеткой 4×2: «Понравившиеся», затем свои плейлисты; пустое место занимает плитка «Новый». */
 @Composable
 private fun HomePlaylistGrid(
     playlists: List<Playlist>,
@@ -138,32 +130,27 @@ private fun HomePlaylistGrid(
         val byKey = library.associateBy { it.key }
         buildList {
             add(HomeTile(FAVORITES_ID, tr("Понравившиеся"), library.firstOrNull { it.id in favorites }, true))
-            playlists.take(HomeGridCells - 1).forEach { p ->
+            playlists.forEach { p ->
                 add(HomeTile(p.id, p.name, p.entries.firstNotNullOfOrNull { byKey[it.key] }, false))
             }
-            if (size < HomeGridCells) add(HomeTile(null, tr("Новый"), null, false))
+            add(HomeTile(null, tr("Новый"), null, false))
         }
     }
-    Column(modifier.fillMaxWidth().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        tiles.withIndex().chunked(HomeGridColumns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (index, t) ->
-                    PlaylistTile(t, index, onClick = { if (t.id == null) onNew() else onOpen(t.id) }, modifier = Modifier.weight(1f))
-                }
-                repeat(HomeGridColumns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
+    LazyRow(modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        itemsIndexed(tiles, key = { _, tile -> tile.id ?: "create" }) { _, tile ->
+            PlaylistTile(tile, onClick = { if (tile.id == null) onNew() else onOpen(tile.id) }, modifier = Modifier.width(96.dp))
         }
     }
 }
 
 @Composable
-private fun PlaylistTile(tile: HomeTile, index: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun PlaylistTile(tile: HomeTile, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     // Нажатая плитка «проседает» пружиной, как у выразительных кнопок.
     val scale by animateFloatAsState(if (pressed) 0.9f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "tileScale")
-    val shape: Shape = if (tile.id == null) CircleShape else TilePolygons[index % TilePolygons.size].toShape()
+    val shape = RoundedCornerShape(22.dp)
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
@@ -189,10 +176,6 @@ private fun PlaylistTile(tile: HomeTile, index: Int, onClick: () -> Unit, modifi
     }
 }
 
-/**
- * Карточка «Сейчас играет» (или «Ваша музыка», пока ничего не играет): крупная обложка-«печенье»,
- * выразительный заголовок и большая кнопка, которая при воспроизведении превращается из круга в квадрат.
- */
 @Composable
 internal fun MusicHero(
     current: MusicTrack?,
@@ -202,56 +185,65 @@ internal fun MusicHero(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val radius by animateDpAsState(if (playing) 22.dp else 36.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "heroButton")
+    val favorites by MusicPlayer.favorites.collectAsState()
     Surface(
-        shape = RoundedCornerShape(36.dp),
-        color = scheme.primaryContainer,
-        contentColor = scheme.onPrimaryContainer,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+        color = scheme.surfaceContainerHigh, contentColor = scheme.onSurface,
     ) {
-        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (current != null) {
-                MusicTrackDisc(current, active = true, playing = playing, size = 96.dp)
-            } else {
-                TrackCover(null, Modifier.size(96.dp), MaterialShapes.Cookie9Sided.toShape(), iconSize = 40.dp)
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
-                Text(
-                    tr(if (current != null) "Сейчас играет" else "Ваша музыка"),
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.75f),
-                )
-                Text(
-                    current?.title ?: tr("Треки: {0}", total),
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                val artist = current?.artist.orEmpty()
-                if (artist.isNotBlank()) {
-                    Text(
-                        artist, style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onPrimaryContainer.copy(alpha = 0.75f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TrackCover(current, Modifier.size(72.dp), RoundedCornerShape(18.dp), iconSize = 32.dp)
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(if (current == null) "Моя музыка" else if (playing) "Сейчас играет" else "На паузе",
+                        style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                    Text(current?.title ?: tr("Треков · {0}", total), style = MaterialTheme.typography.titleLargeEmphasized,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(current?.artist?.takeIf { it.isNotBlank() } ?: "YouGram и устройство",
+                        color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (current != null) {
+                    val liked = current.id in favorites
+                    IconButton(onClick = { MusicPlayer.toggleFavorite(current.id) }) {
+                        Icon(if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            tr(if (liked) "Убрать из избранного" else "В избранное"), tint = scheme.primary)
+                    }
+                } else FilledIconButton(onClick = onToggle, enabled = total > 0) {
+                    Icon(Icons.Filled.PlayArrow, tr("Играть"))
                 }
             }
-            FilledIconButton(
-                onClick = onToggle,
-                modifier = Modifier.size(72.dp),
-                shape = RoundedCornerShape(radius),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary),
-            ) {
-                Icon(
-                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = tr(if (playing) "Пауза" else "Играть"),
-                    modifier = Modifier.size(36.dp),
-                )
+            if (current != null) {
+                PlaybackProgress()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { MusicPlayer.prev() }) { Icon(Icons.Filled.SkipPrevious, tr("Предыдущий трек")) }
+                    FilledIconButton(onClick = onToggle, modifier = Modifier.width(88.dp).height(48.dp),
+                        shape = RoundedCornerShape(if (playing) 16.dp else 24.dp)) {
+                        Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, tr(if (playing) "Пауза" else "Играть"))
+                    }
+                    IconButton(onClick = { MusicPlayer.next() }) { Icon(Icons.Filled.SkipNext, tr("Следующий трек")) }
+                }
             }
         }
     }
 }
 
-/** Кнопка действия страницы: капсула, которая при нажатии сжимается в скруглённый прямоугольник. */
+@Composable
+private fun PlaybackProgress() {
+    val position by MusicPlayer.position.collectAsState()
+    val duration by MusicPlayer.duration.collectAsState()
+    if (duration <= 0) return
+    var drag by remember { mutableStateOf<Float?>(null) }
+    val fraction = drag ?: (position.toFloat() / duration).coerceIn(0f, 1f)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(formatDuration((duration * fraction).toInt()), style = MaterialTheme.typography.labelSmall)
+        androidx.compose.material3.Slider(value = fraction, onValueChange = { drag = it },
+            onValueChangeFinished = { drag?.let(MusicPlayer::seekTo); drag = null },
+            modifier = Modifier.weight(1f).height(32.dp))
+        Text(formatDuration(duration), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
 @Composable
 internal fun MusicActionButton(
     text: String,
@@ -288,31 +280,16 @@ private fun AllMusic(contentPadding: PaddingValues) {
     val playlists by PlaylistStore.playlists.collectAsState()
     val favorites by MusicPlayer.favorites.collectAsState()
     var creating by remember { mutableStateOf(false) }
-    var reload by remember { mutableIntStateOf(0) }
-    var catalogLoading by remember { mutableStateOf(!MusicUi.storeSynced) }
-    var catalogError by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf<MusicTrack?>(null) }
     val query = MusicUi.query
-    // Каталог магазина подгружается сам и целиком попадает в список; музыка с устройства и из Telegram — на вкладке «На устройстве».
-    LaunchedEffect(reload) {
-        if (reload == 0 && MusicUi.storeSynced) return@LaunchedEffect
-        catalogLoading = true
-        catalogError = null
-        try {
-            MusicPlayer.syncStore(MusicStoreApi.fetchCatalog())
-            MusicUi.storeSynced = true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            catalogError = e.message ?: tr("Не удалось загрузить каталог")
-        }
-        catalogLoading = false
-    }
-    val home = remember(library) { library.filter { it.source == MusicSource.STORE } }
-    // Во время поиска карточка и сетка плейлистов прячутся, чтобы результаты были сразу под панелью.
     val showGrid = query.isBlank()
+    val home = library
+    val listened by MusicHistory.listened.collectAsState()
+    val recent = remember(listened, library) {
+        val byKey = library.associateBy { it.key }
+        listened.mapNotNull { byKey[it.key] }.distinctBy { it.id }.take(12)
+    }
     val visible = remember(home, query) { home.filter { it.matches(query) } }
-
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyColumn(
         state = listState,
@@ -338,6 +315,23 @@ private fun AllMusic(contentPadding: PaddingValues) {
                     modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).animateItem(),
                 )
             }
+            if (recent.isNotEmpty()) item("recent") {
+                Column {
+                    MusicSectionHeader(tr("Недавно слушали"))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        itemsIndexed(recent, key = { _, track -> track.id }) { _, track ->
+                            Column(Modifier.width(110.dp).clip(RoundedCornerShape(20.dp))
+                                .clickable { MusicPlayer.playFrom(recent, track.id) }) {
+                                TrackCover(track, Modifier.size(110.dp), RoundedCornerShape(20.dp))
+                                Text(track.title, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
             item("playlists-header") { MusicSectionHeader(tr("Плейлисты"), modifier = Modifier.animateItem()) }
             item("playlists") {
                 HomePlaylistGrid(
@@ -361,22 +355,12 @@ private fun AllMusic(contentPadding: PaddingValues) {
                     modifier = Modifier.weight(1f),
                 )
                 MusicActionButton(
-                    text = tr("Обновить каталог"), icon = Icons.Filled.Refresh, tonal = true,
-                    enabled = !catalogLoading, onClick = { reload++ }, modifier = Modifier.weight(1f),
+                    text = tr("Обновить"), icon = Icons.Filled.Refresh, tonal = true,
+                    enabled = !listLoading, onClick = { MusicPlayer.reloadStore() }, modifier = Modifier.weight(1f),
                 )
             }
         }
-        catalogError?.let { message ->
-            item("catalog-error") {
-                Text(
-                    message,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).animateItem(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-        if (listLoading || busy || catalogLoading) {
+        if (listLoading || busy) {
             item("loading") {
                 Box(Modifier.fillMaxWidth().padding(12.dp).animateItem(), contentAlignment = Alignment.Center) {
                     LoadingIndicator(Modifier.size(48.dp))
@@ -384,10 +368,10 @@ private fun AllMusic(contentPadding: PaddingValues) {
             }
         }
         if (visible.isEmpty()) {
-            if (!listLoading && !catalogLoading) {
+            if (!listLoading && !busy) {
                 item("empty") {
                     Box(Modifier.animateItem()) {
-                        EmptyStore(tr(if (home.isEmpty()) "Пока нет музыки" else "Ничего не найдено"), Icons.Filled.MusicNote)
+                        EmptyStore(tr(if (home.isEmpty()) "Музыки пока нет. Потяните «Обновить» или добавьте файлы на вкладке «Файлы»" else "Ничего не найдено"), Icons.Filled.MusicNote)
                     }
                 }
             }
@@ -400,7 +384,7 @@ private fun AllMusic(contentPadding: PaddingValues) {
                     shape = segmentShape(i, visible.size),
                     active = active,
                     playing = playing,
-                    onClick = { MusicPlayer.playFrom(visible, t.id) },
+                    onClick = { if (active) MusicPlayer.toggle() else MusicPlayer.playFrom(visible, t.id) },
                     onMore = { menu = t },
                     modifier = Modifier.lazyItemAppear(listState, "t:" + t.id).animateItem(),
                 )

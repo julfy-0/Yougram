@@ -5,9 +5,20 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.runtime.mutableFloatStateOf
 import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
+import android.graphics.Outline
+import android.view.View
+import android.view.ViewOutlineProvider
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDpAsState
@@ -15,6 +26,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.toShape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,14 +48,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import app.yougram.core.ui.component.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import app.yougram.core.i18n.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,7 +85,7 @@ import kotlinx.coroutines.flow.flowOf
 
 /** Голосовые и кружки меньше этого размера скачиваются сами, как в официальном клиенте. */
 private const val AutoDownloadLimit = 8L shl 20
-private const val WaveBars = 36
+private const val WaveBars = 28
 
 private fun formatDuration(seconds: Int): String = "%d:%02d".format(seconds / 60, seconds % 60)
 
@@ -96,7 +112,9 @@ private fun decodeWaveform(data: ByteArray?, bars: Int): FloatArray {
 
 /** Голосовое сообщение: кнопка, волна с прогрессом, длительность. */
 @Composable
-fun VoiceNoteRow(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
+fun VoiceNoteRow(
+    media: MediaItem, viewModel: ChatViewModel, full: FileState, mine: Boolean, meta: @Composable () -> Unit,
+) {
     val current by AudioPlayback.current.collectAsState()
     val playing by AudioPlayback.playing.collectAsState()
     val progress by AudioPlayback.progress.collectAsState()
@@ -116,32 +134,42 @@ fun VoiceNoteRow(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
     val bars = remember(media.waveform) { decodeWaveform(media.waveform, WaveBars) }
     val lowTier = rememberDeviceTier() == DeviceTier.Low
     val motion = MaterialTheme.motionScheme
-    val cornerSpec: FiniteAnimationSpec<Dp> = if (lowTier) snap() else motion.fastSpatialSpec()
     val iconFadeSpec: FiniteAnimationSpec<Float> = if (lowTier) tween(100) else motion.defaultEffectsSpec()
-    val buttonCorner by animateDpAsState(if (active) 22.dp else 14.dp, cornerSpec, label = "voiceButtonCorner")
-    val played = MaterialTheme.colorScheme.primary
-    val rest = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    val ink = androidx.compose.material3.LocalContentColor.current
+    val button = if (mine) ink else MaterialTheme.colorScheme.primary
+    val rest = ink.copy(alpha = .6f)
+    val sunny = MaterialShapes.Sunny.toShape()
+    var drag by remember(media.fileId) { mutableStateOf<Float?>(null) }
+    var pending by remember(media.fileId) { mutableStateOf<Float?>(null) }
+    fun seek(fraction: Float) {
+        val path = full.path
+        if (path == null) {
+            pending = fraction
+            if (!full.active) viewModel.download(media.fileId, 16)
+        } else AudioPlayback.seek(media.fileId, path, fraction, viewModel.chatId)
+    }
+    LaunchedEffect(full.path) {
+        val path = full.path ?: return@LaunchedEffect
+        pending?.let { AudioPlayback.seek(media.fileId, path, it, viewModel.chatId) }
+        pending = null
+    }
 
     Row(
-        Modifier.width(240.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+        Modifier.padding(horizontal = 8.dp, vertical = 6.dp).width(230.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Кнопка воспроизведения: в покое — «квадрат со скруглением», при воспроизведении — круг.
         Box(
-            Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(buttonCorner.coerceAtLeast(0.dp)))
-                .background(MaterialTheme.colorScheme.primary)
+            Modifier.size(42.dp).clip(sunny).background(button)
                 .clickable(role = Role.Button) {
                     val path = full.path
                     when {
-                        path != null -> AudioPlayback.toggle(media.fileId, path)
+                        path != null -> AudioPlayback.toggle(media.fileId, path, viewModel.chatId)
                         !full.active -> viewModel.download(media.fileId, 16)
                     }
                 },
             contentAlignment = Alignment.Center,
         ) {
-            val tint = MaterialTheme.colorScheme.onPrimary
+            val tint = if (mine) app.yougram.core.ui.theme.messageColors(true).background.copy(alpha = 1f) else MaterialTheme.colorScheme.onPrimary
             val state = when {
                 full.active -> 0
                 full.path == null -> 1
@@ -152,32 +180,47 @@ fun VoiceNoteRow(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
                 when (st) {
                     0 -> LoadingIndicator(Modifier.size(28.dp), color = tint)
                     1 -> Icon(Icons.Filled.Download, tr("Скачать"), tint = tint)
-                    2 -> Icon(Icons.Filled.Pause, tr("Пауза"), tint = tint)
-                    else -> Icon(Icons.Filled.PlayArrow, tr("Воспроизвести"), tint = tint)
+                    2 -> Icon(Icons.Rounded.Pause, tr("Пауза"), Modifier.size(19.dp), tint = tint)
+                    else -> Icon(Icons.Rounded.PlayArrow, tr("Воспроизвести"), Modifier.size(19.dp), tint = tint)
                 }
             }
         }
         Spacer(Modifier.width(10.dp))
-        Column {
-            Canvas(Modifier.width(150.dp).height(28.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)) {
+            val shown = drag ?: if (isCurrent) progress else 0f
+            Canvas(Modifier.fillMaxWidth().height(28.dp)
+                .pointerInput(media.fileId, full.path) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { drag = (it.x / size.width).coerceIn(0f, 1f) },
+                        onDragCancel = { drag = null },
+                        onDragEnd = { drag?.let { seek(it) }; drag = null },
+                    ) { change, _ ->
+                        change.consume()
+                        drag = (change.position.x / size.width).coerceIn(0f, 1f)
+                    }
+                }
+                .pointerInput(media.fileId, full.path) {
+                    detectTapGestures { seek((it.x / size.width).coerceIn(0f, 1f)) }
+                }) {
                 val step = size.width / WaveBars
-                val barWidth = step * 0.6f
-                val shown = if (isCurrent) progress else 0f
+                val width = (step - 2.dp.toPx()).coerceAtLeast(1f)
                 bars.forEachIndexed { i, level ->
-                    val h = size.height * level
+                    val h = size.height * level.coerceIn(.18f, 1f)
+                    val fill = (shown * WaveBars - i).coerceIn(0f, 1f)
                     drawRoundRect(
-                        color = if ((i + 0.5f) / WaveBars <= shown) played else rest,
+                        color = androidx.compose.ui.graphics.lerp(rest, ink, fill),
                         topLeft = Offset(i * step, (size.height - h) / 2f),
-                        size = Size(barWidth, h),
-                        cornerRadius = CornerRadius(barWidth / 2f),
+                        size = Size(width, h), cornerRadius = CornerRadius(width / 2f),
                     )
                 }
             }
-            Text(
-                formatDuration(media.duration),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val seconds = if (isCurrent || drag != null) (media.duration * shown).toInt() else media.duration
+                Text("%02d:%02d".format(seconds / 60, seconds % 60), style = MaterialTheme.typography.labelSmall,
+                    color = ink.copy(alpha = .6f), maxLines = 1)
+                Spacer(Modifier.weight(1f))
+                meta()
+            }
         }
     }
 }
@@ -189,7 +232,7 @@ fun VideoNoteView(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
         media.previewFileId?.let(viewModel::fileState) ?: flowOf(FileState())
     }.collectAsState(FileState())
     LaunchedEffect(media.previewFileId) {
-        media.previewFileId?.let { viewModel.download(it, 16) }
+        media.previewFileId?.let { viewModel.autoDownload(it, 16) }
     }
     LaunchedEffect(media.fileId) {
         if (media.size in 1..AutoDownloadLimit) viewModel.autoDownload(media.fileId, 8, media.size)
@@ -198,10 +241,19 @@ fun VideoNoteView(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
         media.miniThumb?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
     }
     val previewBitmap = rememberFileBitmap(preview.path, 512)
-    var playing by remember { mutableStateOf(false) }
+    val current by AudioPlayback.current.collectAsState()
+    val audioPlaying by AudioPlayback.playing.collectAsState()
+    val progress by AudioPlayback.progress.collectAsState()
+    val isCurrent = current == media.fileId
+    val playing = isCurrent && audioPlaying
+    LaunchedEffect(playing) {
+        while (playing) {
+            AudioPlayback.tick()
+            delay(50)
+        }
+    }
     // Прогресс воспроизведения 0..1 для кольца вокруг кружка.
-    var playProgress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(playing) { if (!playing) playProgress = 0f }
+    val playProgress = if (isCurrent) progress else 0f
     val shownPlayProgress by animateFloatAsState(playProgress, tween(120, easing = LinearEasing), label = "roundPlayProgress")
 
     val lowTier = rememberDeviceTier() == DeviceTier.Low
@@ -212,16 +264,31 @@ fun VideoNoteView(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
     val buttonCorner by animateDpAsState(if (playing) 24.dp else 12.dp, cornerSpec, label = "roundButtonCorner")
     val overlayAlpha by animateFloatAsState(if (playing) 0f else 1f, fadeSpec, label = "roundOverlayAlpha")
 
-    Box(contentAlignment = Alignment.Center) {
-        if (playing || full.active) {
+    // Во всю ширину строки (отступы слева и справа одинаковые). На широких и низких экранах ограничиваем по высоте.
+    val maxSide = minOf(480f, LocalConfiguration.current.screenHeightDp * 0.6f).dp
+    // В покое кружок компактный, на всю ширину вырастает только во время воспроизведения.
+    val side by animateDpAsState(
+        if (playing) maxSide else minOf(220.dp, maxSide),
+        if (lowTier) snap() else motion.defaultSpatialSpec(),
+        label = "roundSide",
+    )
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .widthIn(max = side.coerceAtLeast(0.dp))
+            .fillMaxWidth()
+            .aspectRatio(1f),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isCurrent || full.active) {
             // Кольцо = прогресс: при воспроизведении — сколько проиграно, при загрузке — сколько скачано.
             // Пройденная часть волнистая, оставшаяся — ровная дорожка.
             app.yougram.core.ui.component.CircularWavyProgressIndicator(
                 progress = {
-                    if (playing) shownPlayProgress
+                    if (isCurrent) shownPlayProgress
                     else if (full.total > 0) full.downloaded.toFloat() / full.total else 0f
                 },
-                modifier = Modifier.size(214.dp),
+                modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.primary,
                 strokeWidth = 4.dp,
                 wavelength = 40.dp,
@@ -229,17 +296,14 @@ fun VideoNoteView(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
         }
         Box(
             Modifier
-                .size(200.dp)
+                .fillMaxSize()
+                .padding(7.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 .clickable {
                     val path = full.path
                     when {
-                        playing -> playing = false
-                        path != null -> {
-                            AudioPlayback.stop()
-                            playing = true
-                        }
+                        path != null -> AudioPlayback.toggle(media.fileId, path, viewModel.chatId, video = true)
                         !full.active -> viewModel.download(media.fileId, 16)
                     }
                 },
@@ -247,10 +311,7 @@ fun VideoNoteView(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
         ) {
             mini?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             previewBitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-            val path = full.path
-            if (playing && path != null) {
-                RoundVideoPlayer(path = path, onProgress = { playProgress = it }, onEnded = { playing = false })
-            }
+            if (isCurrent) androidx.compose.runtime.key(media.fileId) { RoundVideoSurface(media.fileId) }
             Box(
                 Modifier
                     .size(48.dp)
@@ -272,8 +333,8 @@ fun VideoNoteView(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
                 Crossfade(targetState = st, animationSpec = fadeSpec, label = "roundIcon") { s ->
                     when (s) {
                         0 -> LoadingIndicator(Modifier.size(36.dp), color = Color.White)
-                        1 -> Icon(Icons.Filled.Pause, null, tint = Color.White, modifier = Modifier.size(28.dp))
-                        else -> Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(32.dp))
+                        1 -> Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        else -> Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(32.dp))
                     }
                 }
             }
@@ -291,53 +352,50 @@ fun VideoNoteView(media: MediaItem, viewModel: ChatViewModel, full: FileState) {
             )
         }
     }
+    }
 }
 
+/** Окно в общий плеер: сам плеер живёт в [AudioPlayback] и не умирает вместе с этим view. */
 @Composable
-private fun RoundVideoPlayer(path: String, onProgress: (Float) -> Unit, onEnded: () -> Unit) {
-    val player = remember(path) { MediaPlayer() }
-    var released by remember(player) { mutableStateOf(false) }
-    DisposableEffect(player) {
-        onDispose {
-            released = true
-            runCatching { player.release() }
-        }
-    }
-    // Опрашиваем позицию воспроизведения для кольца вокруг кружка.
-    LaunchedEffect(player) {
-        while (true) {
-            kotlinx.coroutines.delay(50)
-            if (released) break
-            runCatching {
-                if (player.isPlaying && player.duration > 0) {
-                    onProgress((player.currentPosition.toFloat() / player.duration).coerceIn(0f, 1f))
-                }
-            }
-        }
-    }
+private fun RoundVideoSurface(fileId: Int) {
     AndroidView(
-        modifier = Modifier.fillMaxSize(),
+        // Compose-clip не всегда обрезает TextureView: всё, что вне круга, стираем из его слоя.
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val outside = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(size.toRect())
+                    addOval(size.toRect())
+                }
+                drawPath(outside, Color.Black, blendMode = BlendMode.Clear)
+            },
         factory = { context ->
             TextureView(context).apply {
+                // До первого кадра видно превью, а не чёрный прямоугольник.
+                isOpaque = false
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height)
+                }
+                clipToOutline = true
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    private var surface: Surface? = null
+
                     override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                        try {
-                            player.setSurface(Surface(texture))
-                            player.setDataSource(path)
-                            player.setOnPreparedListener { it.start() }
-                            player.setOnCompletionListener { onEnded() }
-                            player.setOnErrorListener { _, _, _ ->
-                                onEnded()
-                                true
-                            }
-                            player.prepareAsync()
-                        } catch (e: Exception) {
-                            onEnded()
-                        }
+                        surface = Surface(texture).also { AudioPlayback.attach(fileId, it) }
                     }
 
                     override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = Unit
-                    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean = true
+                    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                        surface?.let {
+                            AudioPlayback.detach(it)
+                            it.release()
+                        }
+                        surface = null
+                        return true
+                    }
                     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) = Unit
                 }
             }

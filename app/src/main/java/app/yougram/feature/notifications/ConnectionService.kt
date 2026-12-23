@@ -51,6 +51,11 @@ class ConnectionService : Service() {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // «Закрыть» из уведомления: полностью останавливаем приложение, без перезапуска.
+        if (intent?.action == ACTION_QUIT) {
+            quitApp()
+            return START_NOT_STICKY
+        }
         // startForeground нужно вызвать сразу, иначе система убьёт процесс.
         if (!promote()) {
             stopSelf()
@@ -81,10 +86,15 @@ class ConnectionService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val quit = PendingIntent.getService(
+            this, 1,
+            Intent(this, ConnectionService::class.java).setAction(ACTION_QUIT),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val notification = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Yougram")
-            .setContentText(tr("Соединение с Telegram"))
+            .setContentTitle(tr("Yougram работает"))
+            .addAction(0, tr("Закрыть"), quit)
             .setOngoing(false) // с Android 14 такое уведомление можно смахнуть, служба продолжит работать
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -107,6 +117,23 @@ class ConnectionService : Service() {
         false
     }
 
+    /**
+     * Полное закрытие: убираем уведомление, останавливаем службу, закрываем все окна приложения
+     * и завершаем процесс. Служба останавливается до этого, поэтому система её не перезапускает.
+     */
+    private fun quitApp() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { getSystemService(NotificationManager::class.java).cancelAll() }
+        runCatching {
+            getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { it.finishAndRemoveTask() }
+        }
+        stopSelf()
+        // Небольшая пауза, чтобы окна и уведомление успели закрыться.
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }, 300L)
+    }
+
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
@@ -116,6 +143,7 @@ class ConnectionService : Service() {
         private const val TAG = "ConnectionService"
         private const val NOTIFICATION_ID = 4102
         private const val CHANNEL = "connection_min"
+        private const val ACTION_QUIT = "app.yougram.action.QUIT"
 
         fun start(context: Context) {
             try {

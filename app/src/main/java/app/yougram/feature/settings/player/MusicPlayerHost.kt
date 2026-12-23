@@ -87,8 +87,6 @@ import app.yougram.core.settings.GlassSettings
 import app.yougram.core.ui.glass.BackdropState
 import app.yougram.core.ui.glass.glass
 import app.yougram.core.ui.rememberReduceMotion
-import app.yougram.feature.main.ui.BottomBarHeight
-import app.yougram.feature.main.ui.BottomBarMargin
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -112,8 +110,7 @@ private enum class Slot {
  *
  * Общий для всех экранов раздела «Музыка». Вставляется поверх содержимого и под всплывающими панелями.
  * [sectionVisible] — открыта ли страница раздела; если нет (или трека нет), плеер сворачивается и не рисуется.
- * [bottomOffset] — нижний системный отступ; над ним Host сам оставляет место под панель раздела
- * ([BottomBarMargin] + [BottomBarHeight]) и [MiniPlayerGap].
+ * [bottomOffset] — суммарная высота системного отступа и нижней навигации.
  * [origin] — если задан, плеер раскрывается не из мини-плеера, а из этого прямоугольника (в координатах хоста),
  * например из кнопки в верхней панели: контейнер растёт из кнопки и сворачивается обратно в неё.
  */
@@ -418,7 +415,7 @@ private fun MusicPlayerLayer(
                 density = density,
                 collapsedMaxWidth = if (collapsedMaxWidth == Dp.Unspecified) Float.MAX_VALUE else collapsedMaxWidth.toPx(),
                 horizontalMargin = horizontalMargin.toPx(),
-                miniBottom = (bottomOffset + BottomBarMargin + BottomBarHeight + MiniPlayerGap).toPx(),
+                miniBottom = (bottomOffset + MiniPlayerGap).toPx(),
             ),
         )
 

@@ -2,25 +2,29 @@ package app.yougram.feature.calls.ui
 
 import app.yougram.core.i18n.tr
 import android.Manifest
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import app.yougram.core.ui.component.avatarBaseColor
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -58,16 +62,11 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
-import app.yougram.core.ui.component.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.toShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.Surface
 import app.yougram.core.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,9 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -91,11 +88,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import app.yougram.core.settings.GlassSettings
 import app.yougram.core.ui.component.FileAvatar
-import app.yougram.core.ui.glass.BackdropState
-import app.yougram.core.ui.glass.LocalGlass
-import app.yougram.core.ui.glass.glass
 import app.yougram.feature.calls.data.ActiveCall
 import app.yougram.feature.calls.data.AudioRoute
 import app.yougram.feature.calls.data.CallManager
@@ -110,7 +103,7 @@ import kotlin.math.roundToInt
 /** Полноэкранный экран видео/аудио звонка: кнопки с подписями и анимации появления, нажатий и смены состояний. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun CallOverlay(manager: CallManager, chats: ChatRepository, backdrop: BackdropState) {
+fun CallOverlay(manager: CallManager, chats: ChatRepository, onWrite: (Long) -> Unit) {
     val context = LocalContext.current
     val call by manager.call.collectAsState()
     val route by manager.route.collectAsState()
@@ -119,8 +112,12 @@ fun CallOverlay(manager: CallManager, chats: ChatRepository, backdrop: BackdropS
         ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
     // Какой ответ выбрал пользователь, пока шёл запрос разрешений («Видео» или «Голос»).
-    var pendingVideo by remember { mutableStateOf(false) }
+    var pendingVideo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var pendingCallId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
     val acceptPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val id = pendingCallId
+        pendingCallId = null
+        if (id == null || manager.call.value?.id != id) return@rememberLauncherForActivityResult
         if (has(Manifest.permission.RECORD_AUDIO)) {
             // Без разрешения на камеру принимаем звонок без видео, а не роняем его.
             manager.accept(withVideo = pendingVideo && has(Manifest.permission.CAMERA))
@@ -139,9 +136,10 @@ fun CallOverlay(manager: CallManager, chats: ChatRepository, backdrop: BackdropS
         if (required.all(::has)) {
             manager.accept(withVideo = withVideo)
         } else {
+            pendingCallId = call?.id
             pendingVideo = withVideo
             val ask = required.filterNot(::has) +
-                    listOfNotNull(Manifest.permission.BLUETOOTH_CONNECT.takeUnless(::has))
+                    listOfNotNull(Manifest.permission.BLUETOOTH_CONNECT.takeIf { android.os.Build.VERSION.SDK_INT >= 31 && !has(it) })
             acceptPermissions.launch(ask.toTypedArray())
         }
     }
@@ -159,9 +157,15 @@ fun CallOverlay(manager: CallManager, chats: ChatRepository, backdrop: BackdropS
     var lastCall by remember { mutableStateOf<ActiveCall?>(null) }
     if (call != null) lastCall = call
 
-    val base = LocalGlass.current
-    val overlayGlass = remember(base) {
-        GlassSettings(blurRadius = maxOf(base.blurRadius, 40f), opacity = 0.55f)
+    var cameraCallId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val id = cameraCallId
+        cameraCallId = null
+        val current = manager.call.value
+        if (current != null && current.id == id && current.phase == CallPhase.ACTIVE) {
+            if (granted) manager.toggleCamera(true)
+            else Toast.makeText(context, tr("Нужен доступ к камере"), Toast.LENGTH_SHORT).show()
+        }
     }
 
     MaterialExpressiveTheme(motionScheme = MotionScheme.expressive()) {
@@ -175,8 +179,19 @@ fun CallOverlay(manager: CallManager, chats: ChatRepository, backdrop: BackdropS
                 c = c,
                 manager = manager,
                 chats = chats,
-                backdrop = backdrop,
-                glass = overlayGlass,
+                onWrite = {
+                    if (manager.call.value?.id == c.id && manager.call.value?.phase == CallPhase.RINGING) {
+                        manager.hangUp()
+                        onWrite(c.userId)
+                    }
+                },
+                onCamera = {
+                    if (c.isVideo || has(Manifest.permission.CAMERA)) manager.toggleCamera(!c.isVideo)
+                    else {
+                        cameraCallId = c.id
+                        cameraPermission.launch(Manifest.permission.CAMERA)
+                    }
+                },
                 route = route,
                 remoteVideo = remoteVideo,
                 frontCamera = frontCamera,
@@ -191,14 +206,22 @@ private fun CallContent(
     c: ActiveCall,
     manager: CallManager,
     chats: ChatRepository,
-    backdrop: BackdropState,
-    glass: GlassSettings,
+    onWrite: () -> Unit,
+    onCamera: () -> Unit,
     route: AudioRoute,
     remoteVideo: Boolean,
     frontCamera: Boolean,
     onAccept: (Boolean) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val config = LocalConfiguration.current
+    val landscape = config.screenWidthDp > config.screenHeightDp
+    val compact = config.screenHeightDp < 640
+    val base = avatarBaseColor(c.userId.toString())
+    val tone = remember(base) {
+        var t = 0.14f
+        while (lerp(base, Color.Black, t).luminance() > 0.26f && t < 0.7f) t += 0.06f
+        lerp(base, Color.Black, t)
+    }
     var elapsed by remember(c.startedAtMillis) { mutableStateOf(0) }
     LaunchedEffect(c.startedAtMillis, c.phase) {
         val start = c.startedAtMillis ?: return@LaunchedEffect
@@ -213,22 +236,26 @@ private fun CallContent(
         c.phase == CallPhase.RINGING && !c.isOutgoing -> if (c.isVideo) "Входящий видеозвонок" else "Входящий звонок"
         else -> c.message ?: ""
     }
-    // Ключ смены текста: таймер не перерисовывается каждую секунду, анимируется только смена этапа.
-    val statusKey = if (c.phase == CallPhase.ACTIVE) "timer" else status
-
     Box(
         Modifier
             .fillMaxSize()
-            .glass(backdrop, glass, RectangleShape, scheme.surfaceContainerLowest)
+            .background(Brush.verticalGradient(listOf(tone, lerp(tone, Color.Black, 0.38f))))
+            .drawBehind {
+                drawRect(Brush.radialGradient(
+                    listOf(lerp(base, Color.White, 0.4f).copy(alpha = 0.32f), Color.Transparent),
+                    center = Offset(size.width / 2f, size.height * 0.3f), radius = size.minDimension * 0.8f,
+                ))
+            }
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
     ) {
         // 1. Удалённый видеопоток. Флаг «собеседник шлёт видео» приходит раньше кадров (а иногда кадры не
         // приходят вовсе), поэтому аватар прячем только после первого реально отрисованного кадра.
-        val wantRemote = c.phase == CallPhase.ACTIVE && remoteVideo
+        // В видеозвонке поверхность готова заранее: кадры могут прийти раньше флага, а у части версий движка флага нет.
+        val wantSurface = c.phase == CallPhase.ACTIVE && (c.isVideo || remoteVideo)
         var remoteFrameShown by remember(c.id) { mutableStateOf(false) }
-        LaunchedEffect(wantRemote) { if (!wantRemote) remoteFrameShown = false }
-        val showRemote = wantRemote && remoteFrameShown
-        if (wantRemote) {
+        LaunchedEffect(wantSurface) { if (!wantSurface) remoteFrameShown = false }
+        val showRemote = wantSurface && remoteVideo && remoteFrameShown
+        if (wantSurface) {
             VideoSurface(
                 videoSinkSetter = { sink -> (manager.engine as? TgCallsEngine)?.remoteVideoSink = sink },
                 modifier = Modifier.fillMaxSize(),
@@ -237,72 +264,44 @@ private fun CallContent(
         }
 
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            // 2. Аватар, имя и статус: при видео плавно уходят, пока нет кадра — на экране.
-            AnimatedVisibility(
-                visible = !showRemote,
-                enter = fadeIn(tween(250)) + scaleIn(initialScale = 0.92f, animationSpec = tween(250)),
-                exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.92f, animationSpec = tween(200)),
-                modifier = Modifier.align(Alignment.TopCenter),
-            ) {
+            if (showRemote) {
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.4f), Color.Transparent, Color.Black.copy(alpha = 0.6f)),
+                )))
+            }
+            if (!showRemote) {
                 Column(
-                    Modifier.padding(top = 56.dp, start = 24.dp, end = 24.dp),
+                    Modifier.align(if (landscape) Alignment.CenterStart else Alignment.TopCenter)
+                        .fillMaxWidth(if (landscape) 0.46f else 1f)
+                        .padding(top = if (compact) 8.dp else 72.dp, start = 16.dp, end = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    CallAvatar(c, chats)
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        c.title.ifEmpty { "Звонок" },
-                        style = MaterialTheme.typography.headlineLargeEmphasized,
-                        textAlign = TextAlign.Center,
-                    )
+                    CallAvatar(c, chats, compact)
                     Spacer(Modifier.height(12.dp))
-                    AnimatedContent(
-                        targetState = statusKey,
-                        transitionSpec = { fadeIn(tween(220)).togetherWith(fadeOut(tween(160))) },
-                        label = "callStatus",
-                    ) {
-                        if (status.isNotEmpty()) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (c.phase == CallPhase.ACTIVE) scheme.primaryContainer else scheme.secondaryContainer,
-                                contentColor = if (c.phase == CallPhase.ACTIVE) scheme.onPrimaryContainer else scheme.onSecondaryContainer,
-                            ) {
-                                Text(
-                                    status,
-                                    style = MaterialTheme.typography.labelLargeEmphasized,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
-                            }
-                        }
-                    }
-                    AnimatedVisibility(
-                        visible = (c.phase == CallPhase.ACTIVE || c.phase == CallPhase.CONNECTING) &&
-                                c.message == null && c.emojis.isNotEmpty(),
-                        enter = fadeIn(tween(300)) + expandVertically(tween(300)),
-                        exit = fadeOut(tween(150)) + shrinkVertically(tween(150)),
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Spacer(Modifier.height(24.dp))
-                            Surface(
-                                shape = RoundedCornerShape(28.dp),
-                                color = scheme.surfaceContainerHigh,
-                                contentColor = scheme.onSurface,
-                            ) {
-                                Column(
-                                    Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(c.emojis.joinToString("  "), fontSize = 32.sp)
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        "Сверьте эмодзи с собеседником",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = scheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    Text(
+                        c.title.ifEmpty { tr("Звонок") }, color = Color.White,
+                        fontSize = if (compact) 24.sp else 32.sp, fontWeight = FontWeight.ExtraBold,
+                        maxLines = if (compact) 1 else 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        status, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.16f))
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            if (c.emojis.isNotEmpty() && c.phase == CallPhase.ACTIVE) {
+                var expanded by remember(c.id) { mutableStateOf(false) }
+                Column(
+                    Modifier.align(if (landscape) Alignment.TopCenter else Alignment.TopStart)
+                        .padding(12.dp).clip(RoundedCornerShape(22.dp))
+                        .background(Color.Black.copy(alpha = 0.3f)).clickable { expanded = !expanded }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(c.emojis.joinToString(" "), fontSize = if (expanded) 24.sp else 18.sp)
+                    if (showRemote) Text(status, color = Color.White, fontSize = 14.sp)
+                    if (expanded) Text("Сверьте эмодзи с собеседником", color = Color.White, fontSize = 12.sp)
                 }
             }
 
@@ -320,9 +319,9 @@ private fun CallContent(
                     modifier = Modifier
                         .offset { IntOffset(offsetX.value.roundToInt(), offsetY.value.roundToInt()) }
                         .padding(16.dp)
-                        .size(110.dp, 160.dp)
+                        .size(if (landscape) 150.dp else 108.dp, if (landscape) 100.dp else 162.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .border(2.dp, scheme.surfaceContainerHighest, RoundedCornerShape(28.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(28.dp))
                         .pointerInput(Unit) {
                             detectDragGestures(
                                 onDragEnd = {
@@ -348,141 +347,95 @@ private fun CallContent(
                 }
             }
 
-            // 4. Кнопки (M3 Expressive): входящий — связанная группа сегментов, активный — панель переключателей и широкая «Завершить».
-            val incoming = !c.isOutgoing && c.phase == CallPhase.RINGING
-            val green = Color(0xFF2EB85C)
-            Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                AnimatedContent(
-                    targetState = incoming,
-                    transitionSpec = {
-                        (fadeIn(tween(220)) + slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { it / 4 })
-                            .togetherWith(fadeOut(tween(150)))
-                    },
-                    label = "callControls",
-                ) { isIncoming ->
-                    if (isIncoming) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CallSegmentButton(
-                                icon = Icons.Filled.CallEnd,
-                                label = "Отклонить",
-                                onClick = { manager.hangUp() },
-                                container = scheme.error,
-                                content = scheme.onError,
-                                modifier = Modifier.weight(1f),
-                                leftEdge = true,
-                            )
-                            CallSegmentButton(
-                                icon = Icons.Filled.Call,
-                                label = "Голос",
-                                onClick = { onAccept(false) },
-                                container = green,
-                                content = Color.White,
-                                modifier = Modifier.weight(1f),
-                            )
-                            CallSegmentButton(
-                                icon = Icons.Filled.Videocam,
-                                label = "Видео",
-                                onClick = { onAccept(true) },
-                                container = green,
-                                content = Color.White,
-                                modifier = Modifier.weight(1f),
-                                rightEdge = true,
-                            )
-                        }
-                    } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Surface(
-                                shape = RoundedCornerShape(36.dp),
-                                color = scheme.surfaceContainer.copy(alpha = 0.92f),
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    CallActionButton(
-                                        icon = if (c.muted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                                        label = if (c.muted) "Включить" else "Микрофон",
-                                        onClick = { manager.setMuted(!c.muted) },
-                                        active = c.muted,
-                                    )
-                                    CallActionButton(
-                                        icon = if (c.isVideo) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
-                                        label = "Камера",
-                                        onClick = { manager.toggleCamera(!c.isVideo) },
-                                        active = c.isVideo,
-                                    )
-                                    AnimatedVisibility(
-                                        visible = c.phase == CallPhase.ACTIVE,
-                                        enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.6f) + expandHorizontally(),
-                                        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.6f) + shrinkHorizontally(),
-                                    ) {
-                                        val (routeIcon, routeLabel) = when (route) {
-                                            AudioRoute.SPEAKER -> Icons.AutoMirrored.Filled.VolumeUp to "Динамик"
-                                            AudioRoute.BLUETOOTH -> Icons.Filled.Bluetooth to "Bluetooth"
-                                            AudioRoute.EARPIECE -> Icons.Filled.PhoneInTalk to "Разговор"
-                                        }
-                                        CallActionButton(
-                                            icon = routeIcon,
-                                            label = routeLabel,
-                                            onClick = { manager.cycleRoute() },
-                                            active = route != AudioRoute.EARPIECE,
-                                        )
-                                    }
-                                    AnimatedVisibility(
-                                        visible = c.isVideo,
-                                        enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.6f) + expandHorizontally(),
-                                        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.6f) + shrinkHorizontally(),
-                                    ) {
-                                        CallActionButton(
-                                            icon = Icons.Filled.Cameraswitch,
-                                            label = "Перевернуть",
-                                            onClick = { manager.switchCamera() },
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            CallWideButton(
-                                icon = Icons.Filled.CallEnd,
-                                label = "Завершить",
-                                onClick = { manager.hangUp() },
-                                container = scheme.error,
-                                content = scheme.onError,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                }
+            if (c.phase != CallPhase.ENDED) {
+                CallControls(
+                    c, route, manager.engine.supportsVideo, onWrite, onAccept, onCamera,
+                    onHangUp = { manager.hangUp() }, onMute = { manager.setMuted(!c.muted) },
+                    onRoute = manager::cycleRoute, onSwitch = manager::switchCamera,
+                    modifier = Modifier.align(if (landscape) Alignment.BottomEnd else Alignment.BottomCenter)
+                        .fillMaxWidth(if (landscape && !showRemote) 0.54f else 1f)
+                        .padding(horizontal = 12.dp, vertical = if (compact) 12.dp else 36.dp),
+                )
             }
         }
     }
 }
 
-/** Аватар в форме Cookie на «солнечном» фоне M3 Expressive; ничего не пульсирует и не крутится. */
 @Composable
-private fun CallAvatar(c: ActiveCall, chats: ChatRepository) {
-    val scheme = MaterialTheme.colorScheme
-    Box(Modifier.size(232.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .size(232.dp)
-                .clip(MaterialShapes.Sunny.toShape())
-                .background(scheme.secondaryContainer),
-        )
+internal fun CallControls(
+    c: ActiveCall, route: AudioRoute, supportsVideo: Boolean,
+    onWrite: () -> Unit, onAccept: (Boolean) -> Unit, onCamera: () -> Unit,
+    onHangUp: () -> Unit, onMute: () -> Unit, onRoute: () -> Unit, onSwitch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val incoming = !c.isOutgoing && c.phase == CallPhase.RINGING
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        if (incoming) {
+            Text("Отклонить и написать", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.14f))
+                    .clickable(onClick = onWrite).padding(horizontal = 16.dp, vertical = 12.dp))
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                CallActionButton(Icons.Filled.CallEnd, "Отклонить", color = CallRed, side = 76.dp, onClick = onHangUp)
+                val video = c.isVideo && supportsVideo
+                if (video) {
+                    CallActionButton(Icons.Filled.Call, "Голос", color = Color.White.copy(alpha = 0.2f), side = 76.dp) { onAccept(false) }
+                }
+                CallActionButton(if (video) Icons.Filled.Videocam else Icons.Filled.Call, "Ответить",
+                    color = CallGreen, side = 76.dp) { onAccept(video) }
+            }
+        } else {
+            val active = c.phase == CallPhase.ACTIVE
+            val dense = LocalConfiguration.current.screenWidthDp < 380 || LocalConfiguration.current.screenHeightDp < 500
+            val side = if (dense) 48.dp else 62.dp
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                val cell = Modifier.weight(1f)
+                if (active) {
+                    CallActionButton(if (c.muted) Icons.Filled.MicOff else Icons.Filled.Mic, "Микрофон",
+                        cell, active = c.muted, side = side, showLabel = !dense, onClick = onMute)
+                    if (supportsVideo) {
+                        CallActionButton(if (c.isVideo) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                            "Камера", cell, active = c.isVideo, side = side, showLabel = !dense, onClick = onCamera)
+                    }
+                    val (icon, label) = when (route) {
+                        AudioRoute.SPEAKER -> Icons.AutoMirrored.Filled.VolumeUp to "Динамик"
+                        AudioRoute.BLUETOOTH -> Icons.Filled.Bluetooth to "Bluetooth"
+                        AudioRoute.EARPIECE -> Icons.Filled.PhoneInTalk to "Телефон"
+                    }
+                    CallActionButton(icon, label, cell, active = route != AudioRoute.EARPIECE,
+                        side = side, showLabel = !dense, onClick = onRoute)
+                    if (c.isVideo) CallActionButton(Icons.Filled.Cameraswitch, "Поворот", cell,
+                        side = side, showLabel = !dense, onClick = onSwitch)
+                }
+                CallActionButton(Icons.Filled.CallEnd, "Завершить", cell, color = CallRed,
+                    side = if (active) side else 76.dp, showLabel = !dense || !active, onClick = onHangUp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallAvatar(c: ActiveCall, chats: ChatRepository, compact: Boolean) {
+    val sun = MaterialShapes.Sunny.toShape()
+    val side = if (compact) 144.dp else 280.dp
+    Box(Modifier.size(side), contentAlignment = Alignment.Center) {
+        if (c.phase == CallPhase.RINGING && !app.yougram.core.ui.rememberReduceMotion()) {
+            val waves = rememberInfiniteTransition(label = "ring")
+            val pulse by waves.animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), label = "pulse")
+            repeat(2) { index ->
+                Box(Modifier.size(side * 0.75f).graphicsLayer {
+                    val p = (pulse + index * 0.5f) % 1f
+                    scaleX = 1f + p * 0.4f
+                    scaleY = scaleX
+                    rotationZ = p * 36f
+                    alpha = (1f - p) * 0.28f
+                }.clip(sun).background(Color.White))
+            }
+        }
+        Box(Modifier.size(side * (232f / 280f)).clip(sun).background(Color.White.copy(alpha = 0.16f)))
         FileAvatar(
-            title = c.title,
-            fileId = c.avatarFileId,
-            fileState = { id -> chats.fileState(id) },
-            size = 168.dp,
-            shape = MaterialShapes.Cookie9Sided.toShape(),
+            title = c.title, fileId = c.avatarFileId, fileState = chats::fileState,
+            size = side * 0.6f, shape = MaterialShapes.Cookie9Sided.toShape(),
         )
     }
 }

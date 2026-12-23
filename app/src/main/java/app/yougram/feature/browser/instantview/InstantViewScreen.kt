@@ -391,7 +391,7 @@ private fun IvBlockView(
 private fun IvPhoto(block: IvBlock.Photo, container: AppContainer, onOpen: (String) -> Unit) {
     val repo = container.chatRepository
     val state by repo.fileState(block.fileId).collectAsState(initial = FileState())
-    LaunchedEffect(block.fileId) { repo.download(block.fileId) }
+    LaunchedEffect(block.fileId) { repo.autoDownload(block.fileId) }
     val bitmap = rememberFileBitmap(state.path, 1600)
     val ratio = if (block.width > 0 && block.height > 0) block.width.toFloat() / block.height else 1.5f
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -420,8 +420,8 @@ private fun IvVideo(block: IvBlock.Video, container: AppContainer, onOpen: (Stri
     val thumb by thumbFlow.collectAsState(initial = FileState())
     val videoState by remember(block.fileId) { repo.fileState(block.fileId) }.collectAsState(initial = FileState())
     var play by remember(block.fileId) { mutableStateOf(false) }
-    LaunchedEffect(block.thumbFileId) { if (block.thumbFileId != 0) repo.download(block.thumbFileId) }
-    LaunchedEffect(block.fileId, play) { if (block.animated || play) repo.download(block.fileId) }
+    LaunchedEffect(block.thumbFileId) { if (block.thumbFileId != 0) repo.autoDownload(block.thumbFileId) }
+    LaunchedEffect(block.fileId, play) { if (play) repo.download(block.fileId) else if (block.animated) repo.autoDownload(block.fileId) }
     val poster = rememberFileBitmap(thumb.path, 1200)
     val ratio = if (block.width > 0 && block.height > 0) block.width.toFloat() / block.height else 16f / 9f
     val path = videoState.path
@@ -517,7 +517,7 @@ private fun IvEmbed(
     val repo = container.chatRepository
     val posterFlow = remember(block.posterFileId) { if (block.posterFileId != 0) repo.fileState(block.posterFileId) else emptyFlow() }
     val poster by posterFlow.collectAsState(initial = FileState())
-    LaunchedEffect(block.posterFileId) { if (block.posterFileId != 0) repo.download(block.posterFileId) }
+    LaunchedEffect(block.posterFileId) { if (block.posterFileId != 0) repo.autoDownload(block.posterFileId) }
     val bitmap = rememberFileBitmap(poster.path, 1200)
     val cs = MaterialTheme.colorScheme
     val ratio = if (block.width > 0 && block.height > 0) block.width.toFloat() / block.height else 16f / 9f

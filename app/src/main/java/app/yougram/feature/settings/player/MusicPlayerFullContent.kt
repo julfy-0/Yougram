@@ -2,6 +2,8 @@
 
 package app.yougram.feature.settings.player
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -187,6 +189,10 @@ internal fun PlayerShuffleButton(modifier: Modifier = Modifier) {
     // Включённый «Перемешать» — скруглённый квадрат, выключенный — круг; при нажатии форма сжимается.
     val press = rememberPressMorph(source, if (shuffle) 30 else 50, 22)
     FilledTonalIconToggleButton(
+        colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconToggleButtonColors(
+            checkedContainerColor = MaterialTheme.colorScheme.selectionFill,
+            checkedContentColor = MaterialTheme.colorScheme.selectionInk,
+        ),
         checked = shuffle,
         onCheckedChange = { MusicPlayer.toggleShuffle() },
         modifier = modifier.then(press.modifier),
@@ -204,6 +210,10 @@ internal fun PlayerRepeatButton(modifier: Modifier = Modifier) {
     val source = remember { MutableInteractionSource() }
     val press = rememberPressMorph(source, if (repeat != RepeatMode.OFF) 30 else 50, 22)
     FilledTonalIconToggleButton(
+        colors = androidx.compose.material3.IconButtonDefaults.filledTonalIconToggleButtonColors(
+            checkedContainerColor = MaterialTheme.colorScheme.selectionFill,
+            checkedContentColor = MaterialTheme.colorScheme.selectionInk,
+        ),
         checked = repeat != RepeatMode.OFF,
         onCheckedChange = { MusicPlayer.cycleRepeat() },
         modifier = modifier.then(press.modifier),

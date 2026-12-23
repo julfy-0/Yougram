@@ -19,6 +19,7 @@ import android.content.Intent;
 import android.util.DisplayMetrics;
 import org.webrtc.SurfaceTextureHelper;
 import org.webrtc.VideoCapturer;
+import org.webrtc.VideoFrame;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -48,7 +49,24 @@ public class VideoCapturerDevice {
     private Handler handler;
     private boolean destroyed;
     private long nativePtr;
-    private String deviceName = "front";
+    private CapturerObserver session;
+    private boolean retryPending;
+
+    // JNI передаёт адрес C++ объекта только на время init. Отложенная подготовка
+    // камеры и повторные попытки работают исключительно с Java-наблюдателем.
+    private final class SessionObserver implements CapturerObserver {
+        private final CapturerObserver target;
+        SessionObserver(CapturerObserver target) { this.target = target; }
+        @Override public void onCapturerStarted(boolean ok) {
+            synchronized (lock) { if (session == this) target.onCapturerStarted(ok); }
+        }
+        @Override public void onCapturerStopped() {
+            synchronized (lock) { if (session == this) target.onCapturerStopped(); }
+        }
+        @Override public void onFrameCaptured(VideoFrame frame) {
+            synchronized (lock) { if (session == this && wantActive) target.onFrameCaptured(frame); }
+        }
+    }
     private boolean wantActive;
 
     // Только с потока handler.
@@ -98,22 +116,25 @@ public class VideoCapturerDevice {
     // ---- вызываются из C++ по именам ----
 
     private void init(long ptr, String name) {
-        Handler h;
         synchronized (lock) {
-            if (destroyed) return;
+            if (destroyed || ptr == 0) return;
+            CapturerObserver target = nativeGetJavaVideoCapturerObserver(ptr);
+            if (target == null) return;
+            CapturerObserver observer = new SessionObserver(target);
             nativePtr = ptr;
-            deviceName = name == null ? "front" : name;
+            session = observer;
             retries = 0;
-            h = ensureThread();
+            retryPending = false;
+            Handler h = ensureThread();
+            if (screencast) h.post(() -> setupScreen(observer));
+            else h.post(() -> setup(observer, name));
         }
-        if (screencast) h.post(() -> setupScreen(ptr));
-        else h.post(() -> setup(ptr));
     }
 
     private void onStateChanged(long ptr, int state) {
         Handler h;
         synchronized (lock) {
-            if (destroyed) return;
+            if (destroyed || session == null || nativePtr != ptr) return;
             wantActive = state == STATE_ACTIVE;
             h = handler;
         }
@@ -128,6 +149,7 @@ public class VideoCapturerDevice {
         synchronized (lock) {
             destroyed = true;
             nativePtr = 0;
+            session = null;
             wantActive = false;
             h = handler;
             t = thread;
@@ -162,11 +184,10 @@ public class VideoCapturerDevice {
         return c != null ? c : ApplicationLoader.applicationContext;
     }
 
-    private void setup(long ptr) {
-        final String name;
+    private void setup(CapturerObserver observer, String name) {
         synchronized (lock) {
-            if (destroyed || nativePtr != ptr) return;
-            name = deviceName;
+            if (session != observer) return;
+            retryPending = false;
         }
         disposeCapturer();
         Context ctx = appContext();
@@ -181,7 +202,7 @@ public class VideoCapturerDevice {
         try {
             Camera2Enumerator enumerator = new Camera2Enumerator(ctx);
             String[] names = enumerator.getDeviceNames();
-            final boolean front = "front".equals(name);
+            final boolean front = name == null || "front".equals(name);
             String selected = null;
             for (String n : names) {
                 if (enumerator.isFrontFacing(n) == front) { selected = n; break; }
@@ -192,30 +213,25 @@ public class VideoCapturerDevice {
                 return;
             }
             VideoCapturer capturer = enumerator.createCapturer(selected, new CameraVideoCapturer.CameraEventsHandler() {
-                @Override public void onCameraError(String d) { Log.w(TAG, "camera error: " + d); retryLater(ptr); }
-                @Override public void onCameraDisconnected() { Log.w(TAG, "camera disconnected"); retryLater(ptr); }
-                @Override public void onCameraFreezed(String d) { Log.w(TAG, "camera froze: " + d); retryLater(ptr); }
+                @Override public void onCameraError(String d) { Log.w(TAG, "camera error: " + d); retryLater(observer, name); }
+                @Override public void onCameraDisconnected() { Log.w(TAG, "camera disconnected"); retryLater(observer, name); }
+                @Override public void onCameraFreezed(String d) { Log.w(TAG, "camera froze: " + d); retryLater(observer, name); }
                 @Override public void onCameraOpening(String d) { }
-                @Override public void onFirstFrameAvailable() { retries = 0; }
+                @Override public void onFirstFrameAvailable() { synchronized (lock) { if (session == observer) retries = 0; } }
                 @Override public void onCameraClosed() { }
             });
             if (capturer == null) return;
 
-            SurfaceTextureHelper helper = SurfaceTextureHelper.create("VideoCapturerThread", getSharedEGLContext());
-            CapturerObserver observer;
-            synchronized (lock) {
-                // Нативный capturer мог быть уничтожен или заменён (переключение камеры) пока шла подготовка.
-                if (destroyed || nativePtr != ptr) {
-                    helper.dispose();
-                    capturer.dispose();
-                    return;
-                }
-                observer = nativeGetJavaVideoCapturerObserver(ptr);
-            }
-            capturer.initialize(helper, ctx, observer);
             videoCapturer = capturer;
-            surfaceTextureHelper = helper;
-            capturing = false;
+            surfaceTextureHelper = SurfaceTextureHelper.create("VideoCapturerThread", getSharedEGLContext());
+            if (surfaceTextureHelper == null) throw new IllegalStateException("EGL unavailable");
+            boolean current;
+            synchronized (lock) { current = session == observer; }
+            if (!current) {
+                disposeCapturer();
+                return;
+            }
+            capturer.initialize(surfaceTextureHelper, ctx, observer);
             applyState();
         } catch (Throwable e) {
             Log.e(TAG, "setup failed", e);
@@ -224,9 +240,9 @@ public class VideoCapturerDevice {
     }
 
     /** Захват экрана: нужен результат системного запроса ([setScreenSession]) и служба типа mediaProjection. */
-    private void setupScreen(long ptr) {
+    private void setupScreen(CapturerObserver observer) {
         synchronized (lock) {
-            if (destroyed || nativePtr != ptr) return;
+            if (session != observer) return;
         }
         disposeCapturer();
         Context ctx = appContext();
@@ -242,20 +258,16 @@ public class VideoCapturerDevice {
                     if (r != null) r.run();
                 }
             });
-            SurfaceTextureHelper helper = SurfaceTextureHelper.create("ScreenCapturerThread", getSharedEGLContext());
-            CapturerObserver observer;
-            synchronized (lock) {
-                if (destroyed || nativePtr != ptr) {
-                    helper.dispose();
-                    capturer.dispose();
-                    return;
-                }
-                observer = nativeGetJavaVideoCapturerObserver(ptr);
-            }
-            capturer.initialize(helper, ctx, observer);
             videoCapturer = capturer;
-            surfaceTextureHelper = helper;
-            capturing = false;
+            surfaceTextureHelper = SurfaceTextureHelper.create("ScreenCapturerThread", getSharedEGLContext());
+            if (surfaceTextureHelper == null) throw new IllegalStateException("EGL unavailable");
+            boolean current;
+            synchronized (lock) { current = session == observer; }
+            if (!current) {
+                disposeCapturer();
+                return;
+            }
+            capturer.initialize(surfaceTextureHelper, ctx, observer);
             applyState();
         } catch (Throwable e) {
             Log.e(TAG, "setupScreen failed", e);
@@ -302,17 +314,18 @@ public class VideoCapturerDevice {
         }
     }
 
-    private void retryLater(long ptr) {
+    private void retryLater(CapturerObserver observer, String name) {
         Handler h;
         int attempt;
         synchronized (lock) {
-            if (destroyed || nativePtr != ptr || !wantActive) return;
+            if (session != observer || retryPending || !wantActive) return;
             h = handler;
             attempt = retries;
             if (attempt >= MAX_RETRIES) return;
+            retryPending = true;
             retries = attempt + 1;
         }
-        if (h != null) h.postDelayed(() -> setup(ptr), 800L * (attempt + 1));
+        if (h != null) h.postDelayed(() -> setup(observer, name), 800L * (attempt + 1));
     }
 
     /** Только с потока handler. */
@@ -340,6 +353,7 @@ public class VideoCapturerDevice {
         synchronized (lock) {
             wantActive = false;
             nativePtr = 0;
+            session = null;
             h = handler;
         }
         if (h == null) return;

@@ -44,6 +44,9 @@ private const val EDGE_FADE_MIN = 0.55f
 private const val EDGE_FADE_GAIN = 0.40f
 private const val EDGE_FADE_MAX = 0.95f
 
+/** Непрозрачность фона у самого нижнего края экрана (под жестовой полосой): контент там не должен быть виден. */
+private const val BOTTOM_EDGE_ALPHA = 1f
+
 /** Во сколько раз уменьшаем копию экрана перед размытием. */
 private const val DOWN = 4f
 
@@ -66,15 +69,51 @@ fun SystemBarBlur(
     modifier: Modifier = Modifier,
     /** Цвет, в который растворяется контент у края экрана (по умолчанию — фон темы). */
     tint: Color = MaterialTheme.colorScheme.background,
+    /** Высота зоны плавного нарастания над [inset]: у нижнего бара растягивается на панель навигации и мини-плеер. */
+    fade: Dp = FADE,
 ) {
     val lowTier = rememberDeviceTier() == DeviceTier.Low
-    val liquid = LocalGlass.current.liquid && !lowTier && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val shaders = !lowTier && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    if (!atTop) {
+        // Нижний бар: плоского размытия нет, вместо него прогрессивное (σ растёт к краю экрана),
+        // отдельная сила в настройках. Без шейдеров (Android < 13, слабое железо) — только плавное затемнение.
+        val bottomBlur = settings.bottomBarBlur
+        if (bottomBlur <= 0.5f) return
+        if (shaders) ProgressiveBar(backdrop, settings.copy(blurRadius = bottomBlur), false, inset, tint, fade, modifier)
+        else FadeOnlyBar(settings, inset, tint, fade, modifier)
+        return
+    }
+    val liquid = LocalGlass.current.liquid && shaders
     if (!liquid) {
         Box(modifier.fillMaxWidth().height(inset).glass(backdrop, settings, RectangleShape))
         return
     }
     if (settings.blurRadius <= 0.5f) return
-    ProgressiveBar(backdrop, settings, atTop, inset, tint, modifier)
+    ProgressiveBar(backdrop, settings, atTop, inset, tint, fade, modifier)
+}
+
+/** Запасной вариант нижнего бара без шейдеров: контент плавно растворяется в цвет фона, без размытия. */
+@Composable
+private fun FadeOnlyBar(settings: GlassSettings, inset: Dp, tint: Color, fade: Dp, modifier: Modifier) {
+    // Нижний край (жестовая полоса) закрыт фоном полностью: контент сквозь него не просвечивает.
+    val edgeAlpha = BOTTOM_EDGE_ALPHA
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(inset + fade)
+            .drawBehind {
+                val insetPx = inset.toPx()
+                val fadePx = fade.toPx()
+                val n = 12
+                val stops = Array(n + 1) { i ->
+                    val f = i / n.toFloat()
+                    val dist = (1f - f) * size.height
+                    val t = 1f - ((dist - insetPx) / fadePx).coerceIn(0f, 1f)
+                    f to tint.copy(alpha = edgeAlpha * t * t * (3f - 2f * t))
+                }
+                drawRect(Brush.verticalGradient(colorStops = stops))
+            },
+    )
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -85,6 +124,7 @@ private fun ProgressiveBar(
     atTop: Boolean,
     inset: Dp,
     tint: Color,
+    fade: Dp,
     modifier: Modifier,
 ) {
     val small = rememberGraphicsLayer()
@@ -92,12 +132,13 @@ private fun ProgressiveBar(
     var myOffset by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current
     val maxBlur = settings.blurRadius.coerceIn(1f, 40f)
-    val edgeAlpha = (EDGE_FADE_MIN + EDGE_FADE_GAIN * settings.opacity).coerceIn(0f, EDGE_FADE_MAX)
+    val edgeAlpha = if (atTop) (EDGE_FADE_MIN + EDGE_FADE_GAIN * settings.opacity).coerceIn(0f, EDGE_FADE_MAX)
+    else BOTTOM_EDGE_ALPHA
 
     Box(
         modifier
             .fillMaxWidth()
-            .height(inset + FADE)
+            .height(inset + fade)
             .onGloballyPositioned { myOffset = it.positionInRoot() }
             .drawBehind {
                 val src = backdrop.layer
@@ -110,7 +151,7 @@ private fun ProgressiveBar(
                         w = sw.toFloat(),
                         h = sh.toFloat(),
                         solid = inset.toPx() / DOWN,
-                        fade = FADE.toPx() / DOWN,
+                        fade = fade.toPx() / DOWN,
                         maxR = maxBlur.dp.toPx() / DOWN,
                         atTop = atTop,
                     )
@@ -126,7 +167,7 @@ private fun ProgressiveBar(
                 // от края экрана к верхней границе зоны), поэтому у края остаётся почти чистый фон.
                 val totalH = size.height
                 val insetPx = inset.toPx()
-                val fadePx = FADE.toPx()
+                val fadePx = fade.toPx()
                 val n = 12
                 val stops = Array(n + 1) { i ->
                     val f = i / n.toFloat()

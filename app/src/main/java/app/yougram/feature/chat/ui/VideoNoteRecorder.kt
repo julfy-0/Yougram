@@ -20,6 +20,8 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,10 +97,9 @@ fun VideoNoteRecorderDialog(
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { ContextCompat.getMainExecutor(context) }
 
-    val advanced = camera.advanced
     var front by remember {
         mutableStateOf(
-            if (advanced && camera.rememberLast) camera.lastFront else camera.videoCamera == VideoCameraChoice.Main,
+            if (camera.rememberLast) camera.lastFront else camera.videoCamera == VideoCameraChoice.Main,
         )
     }
     var zoom by remember { mutableStateOf(0f) }
@@ -265,7 +266,16 @@ fun VideoNoteRecorderDialog(
         // Всё за окном записи размывается (как под меню сообщения); на слабых устройствах — плотное затемнение вместо блюра.
         val lowTier = rememberDeviceTier() == DeviceTier.Low
         DialogWindowBlur(radius = if (lowTier) 0.dp else 28.dp, dim = if (lowTier) 0.45f else 0.30f)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (lowTier) 0.85f else 0.15f))) {
+        Box(
+            Modifier.fillMaxSize()
+                .background(Color.Black.copy(alpha = if (lowTier) 0.85f else 0.15f))
+                // Щипок двумя пальцами в любом месте. Уровень остаётся после того, как пальцы убраны.
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, _, scale, _ ->
+                        zoom = (zoom + (scale - 1f) * 0.6f).coerceIn(0f, 1f)
+                    }
+                },
+        ) {
             Column(
                 Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -288,12 +298,11 @@ fun VideoNoteRecorderDialog(
                         )
                     }
                 }
-                if (advanced && camera.zoomSlider) {
+                if (camera.zoomSlider) {
                     Spacer(Modifier.height(12.dp))
                     Slider(
                         value = zoom,
                         onValueChange = { zoom = it },
-                        onValueChangeFinished = { if (!camera.staticZoom) zoom = 0f },
                         modifier = Modifier.width(220.dp),
                     )
                 }

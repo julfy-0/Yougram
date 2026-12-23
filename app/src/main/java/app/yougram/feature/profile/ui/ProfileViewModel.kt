@@ -20,16 +20,29 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+internal fun mergeDocuments(current: List<MessageItem>, page: List<MessageItem>) =
+    (current + page).distinctBy { it.id }.sortedByDescending { it.id }
+
+data class DocumentsState(
+    val query: String = "",
+    val files: List<MessageItem> = emptyList(),
+    val next: Long? = null,
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+)
 
 data class ProfileUiState(
     val loading: Boolean = true,
     val details: ProfileDetails? = null,
     /** Последние сообщения чата, из них собираются вкладки «Медиа», «Файлы», «Ссылки». */
     val shared: List<MessageItem> = emptyList(),
-    /** Все файлы и ссылки чата (серверный поиск), чтобы вкладки не зависели от последних 200 сообщений. */
-    val sharedFiles: List<MessageItem> = emptyList(),
+    val documents: DocumentsState = DocumentsState(),
     val sharedLinks: List<MessageItem> = emptyList(),
     /** Треки из профиля пользователя (без аудио из переписки). */
     val profileMusic: List<MediaItem> = emptyList(),
@@ -38,6 +51,7 @@ data class ProfileUiState(
     /** Все аватарки профиля (от новых к старым) для просмотра и скачивания. */
     val avatars: List<MediaItem> = emptyList(),
     /** Подарки, выставленные в профиле (пусто — блок не показывается). */
+    val giftLoadFailed: Boolean = false,
     val gifts: ProfileGifts = ProfileGifts(0, emptyList()),
     /** Участники группы для просмотра. */
     val members: List<GroupMemberItem> = emptyList(),
@@ -47,12 +61,35 @@ data class ProfileUiState(
 )
 
 class ProfileViewModel(
-    private val repository: ChatRepository,
+    internal val repository: ChatRepository,
     private val chatId: Long,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ProfileUiState())
     val state: StateFlow<ProfileUiState> = _state.asStateFlow()
+
+    internal val giftRepository get() = repository
+    private var loadingGifts = false
+
+    fun loadMoreGifts() {
+        val current = _state.value.gifts
+        if (loadingGifts || current.next.isBlank()) return
+        loadingGifts = true
+        viewModelScope.launch {
+            try {
+                val page = repository.profileGifts(chatId, offset = current.next)
+                val known = current.items.mapNotNull { it.id.takeIf(String::isNotEmpty) }.toSet()
+                val items = current.items + page.items.filterNot { it.id in known }
+                _state.update { it.copy(gifts = page.copy(items = items), giftLoadFailed = false) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(giftLoadFailed = true) }
+            } finally {
+                loadingGifts = false
+            }
+        }
+    }
 
     init {
         reload()
@@ -73,12 +110,45 @@ class ProfileViewModel(
             _state.update { it.copy(profileMusic = music) }
         }
         viewModelScope.launch {
-            val recent = async { runCatching { repository.sharedMessages(chatId) }.getOrDefault(emptyList()) }
-            val files = async { runCatching { repository.sharedFiles(chatId) }.getOrDefault(emptyList()) }
-            val links = async { runCatching { repository.sharedLinks(chatId) }.getOrDefault(emptyList()) }
-            _state.update { it.copy(shared = recent.await(), sharedFiles = files.await(), sharedLinks = links.await(), sharedLoading = false) }
+            val recent = runCatching { repository.sharedMessages(chatId) }.getOrDefault(emptyList())
+            _state.update { it.copy(shared = recent, sharedLoading = false) }
+        }
+        viewModelScope.launch {
+            val links = runCatching { repository.sharedLinks(chatId) }.getOrDefault(emptyList())
+            _state.update { it.copy(sharedLinks = links) }
         }
     }
+
+    private var documentJob: Job? = null
+
+    fun searchDocuments(query: String) {
+        documentJob?.cancel()
+        _state.update { it.copy(documents = DocumentsState(query = query)) }
+        loadDocuments()
+    }
+
+    fun loadDocuments() {
+        val previous = state.value.documents
+        if (previous.loading || previous.next == 0L) return
+        _state.update { it.copy(documents = previous.copy(loading = true, failed = false)) }
+        documentJob = viewModelScope.launch {
+            try {
+                if (previous.next == null && previous.query.isNotBlank()) delay(300)
+                val page = repository.documents(chatId, previous.query.trim(), previous.next ?: 0L)
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val files = mergeDocuments(previous.files, page.items)
+                _state.update { it.copy(documents = previous.copy(
+                    files = files, next = page.next, failed = false,
+                )) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.update { it.copy(documents = previous.copy(failed = true)) }
+            }
+        }
+    }
+
+    suspend fun fileForOpening(fileId: Int) = repository.fileForOpening(fileId)
 
     fun reload() {
         viewModelScope.launch {
@@ -196,6 +266,7 @@ class ProfileViewModel(
 
     fun fileState(fileId: Int): Flow<FileState> = repository.fileState(fileId)
 
+    fun autoDownload(fileId: Int, priority: Int) = repository.autoDownload(fileId, priority)
     fun download(fileId: Int, priority: Int = 8) = repository.download(fileId, priority)
 
     companion object {

@@ -79,9 +79,7 @@ import app.yougram.feature.chat.data.SavedTagItem
 import app.yougram.feature.chat.data.SavedTopicItem
 import app.yougram.feature.chat.data.SavedTopicKind
 import app.yougram.feature.settings.component.segmentShape
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import app.yougram.core.ui.ChatTime
 import kotlinx.coroutines.delay
 
 private const val NONE = Long.MIN_VALUE
@@ -100,6 +98,7 @@ fun SavedMessagesHost(
     onOpenProfile: (Long) -> Unit,
     onCall: (Long, Boolean) -> Unit,
     onOpenComments: (Long, Long) -> Unit,
+    onOpenMessage: (Long, Long) -> Unit,
     showBack: Boolean,
 ) {
     var selected by rememberSaveable { mutableStateOf(NONE) }
@@ -146,6 +145,7 @@ fun SavedMessagesHost(
                 onOpenProfile = onOpenProfile,
                 onCall = onCall,
                 onOpenComments = onOpenComments,
+                onOpenMessage = onOpenMessage,
                 showBack = true,
             )
         }
@@ -312,7 +312,7 @@ private fun SavedTopicsScreen(
                                 SavedTopicKind.CHAT -> topic.title.ifEmpty { tr("Чат") }
                             },
                             preview = topic.lastText,
-                            time = formatSavedTime(topic.lastDate),
+                            time = ChatTime.preview(topic.lastDate, rollingDay = true),
                             pinned = topic.isPinned,
                             onClick = { onOpenTopic(topic.id, "") },
                             // Долгое нажатие закрепляет или открепляет тему.
@@ -434,12 +434,4 @@ private fun SavedRow(
             }
         }
     }
-}
-
-private fun formatSavedTime(date: Int): String {
-    if (date == 0) return ""
-    val ms = date * 1000L
-    val dayMs = 24L * 60 * 60 * 1000
-    val pattern = if (System.currentTimeMillis() - ms < dayMs) "HH:mm" else "dd.MM"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
 }

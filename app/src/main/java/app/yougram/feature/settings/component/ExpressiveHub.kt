@@ -2,6 +2,8 @@
 
 package app.yougram.feature.settings.component
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -72,7 +74,7 @@ private fun tileTone(tone: Int): Pair<Color, Color> {
     }
 }
 
-/** Фигура-значок. [active] — залита цветом primary; [rotation] поворачивает только фигуру, иконка остаётся прямой. */
+/** Фигура-значок. [active] — подсвечена цветом темы; [rotation] поворачивает только фигуру, иконка остаётся прямой. */
 @Composable
 fun PolygonBadge(
     polygon: RoundedPolygon,
@@ -85,8 +87,8 @@ fun PolygonBadge(
 ) {
     val scheme = MaterialTheme.colorScheme
     val (toneContainer, toneContent) = tileTone(tone)
-    val container = if (active) scheme.primary else toneContainer
-    val content = if (active) scheme.onPrimary else toneContent
+    val container = if (active) scheme.selectionFill else toneContainer
+    val content = if (active) scheme.selectionInk else toneContent
     val shape = polygon.toShape()
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
@@ -105,8 +107,8 @@ private fun StatusPill(text: String, active: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = CircleShape,
-        color = if (active) scheme.primary else scheme.surfaceContainerHighest,
-        contentColor = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
+        color = if (active) scheme.selectionFill else scheme.surfaceContainerHighest,
+        contentColor = if (active) scheme.selectionInk else scheme.onSurfaceVariant,
     ) {
         Text(
             text,
@@ -120,22 +122,33 @@ private fun StatusPill(text: String, active: Boolean) {
 
 /** Плитки по две в ряд; последняя при нечётном числе занимает всю ширину. */
 @Composable
-fun HubTileGrid(tiles: List<HubTile>) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+fun HubTileGrid(tiles: List<HubTile>, connected: Boolean = false) {
+    val gap = if (connected) 2.dp else 8.dp
+    val lastRow = (tiles.size - 1) / 2
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
         tiles.chunked(2).forEachIndexed { rowIndex, pair ->
+            // В соединённой группе крупными остаются только внешние углы всей сетки.
+            val top = !connected || rowIndex == 0
+            val bottom = !connected || rowIndex == lastRow
             if (pair.size == 1) {
-                HubTileCard(pair[0], tone = rowIndex * 2, wide = true, modifier = Modifier.fillMaxWidth())
+                HubTileCard(
+                    pair[0], tone = rowIndex * 2, wide = true, modifier = Modifier.fillMaxWidth(),
+                    corners = TileCorners(top, top, bottom, bottom),
+                )
             } else {
                 Row(
                     Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                 ) {
                     pair.forEachIndexed { col, tile ->
+                        val start = !connected || col == 0
+                        val end = !connected || col == 1
                         HubTileCard(
                             tile,
                             tone = rowIndex * 2 + col,
                             wide = false,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
+                            corners = TileCorners(top && start, top && end, bottom && end, bottom && start),
                         )
                     }
                 }
@@ -144,8 +157,11 @@ fun HubTileGrid(tiles: List<HubTile>) {
     }
 }
 
+/** Какие углы плитки внешние (крупные). */
+private class TileCorners(val topStart: Boolean, val topEnd: Boolean, val bottomEnd: Boolean, val bottomStart: Boolean)
+
 @Composable
-private fun HubTileCard(tile: HubTile, tone: Int, wide: Boolean, modifier: Modifier) {
+private fun HubTileCard(tile: HubTile, tone: Int, wide: Boolean, modifier: Modifier, corners: TileCorners) {
     val scheme = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -168,7 +184,16 @@ private fun HubTileCard(tile: HubTile, tone: Int, wide: Boolean, modifier: Modif
     Surface(
         onClick = tile.onClick,
         modifier = modifier.columnItemAppear(),
-        shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
+        shape = run {
+            // Внешний угол — обычный радиус, внутренний (на стыке плиток) — маленький.
+            fun radius(outer: Boolean) = (if (outer) corner else if (pressed) 16.dp else 6.dp).coerceAtLeast(0.dp)
+            RoundedCornerShape(
+                topStart = radius(corners.topStart),
+                topEnd = radius(corners.topEnd),
+                bottomEnd = radius(corners.bottomEnd),
+                bottomStart = radius(corners.bottomStart),
+            )
+        },
         color = container,
         interactionSource = source,
     ) {
@@ -249,7 +274,7 @@ fun HubToggleCard(
     )
     val idle = plateColor(PlateArea.Settings)
     val container by animateColorAsState(
-        targetValue = if (checked) scheme.primaryContainer else idle,
+        targetValue = if (checked) scheme.selectionFill else idle,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "toggleColor",
     )
@@ -274,11 +299,12 @@ fun HubToggleCard(
         ) {
             PolygonBadge(polygon, icon, tone = 0, size = 64.dp, iconSize = 30.dp, active = checked, rotation = { spin })
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleLargeEmphasized)
+                Text(title, style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = if (checked) scheme.selectionInk else scheme.onSurface)
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (checked) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                 )
             }
             CheckSwitch(checked, null)
@@ -315,8 +341,8 @@ fun HubSummaryCard(
                 chips.forEach { (label, on) ->
                     Surface(
                         shape = CircleShape,
-                        color = if (on) scheme.primary else scheme.surface.copy(alpha = 0.6f),
-                        contentColor = if (on) scheme.onPrimary else scheme.onSurfaceVariant,
+                        color = if (on) scheme.selectionFill else scheme.surface.copy(alpha = 0.6f),
+                        contentColor = if (on) scheme.selectionInk else scheme.onSurfaceVariant,
                     ) {
                         Text(
                             label,

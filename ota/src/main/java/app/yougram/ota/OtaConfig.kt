@@ -18,8 +18,21 @@ data class OtaConfig(
     val fileProviderAuthority: String? = null,
     /** Перевод строки интерфейса (ключ — русский оригинал). По умолчанию строки не переводятся. */
     val translate: (String) -> String = { it },
+    val slimChatDistribution: Boolean = false,
 ) {
-    private val base get() = "https://github.com/${githubRepo.trim()}/releases/latest/download"
+    private val base get() = if (slimChatDistribution) {
+        SLIMCHAT_BASE
+    } else {
+        "https://github.com/${githubRepo.trim()}/releases/latest/download"
+    }
+
+    internal fun acceptsFile(url: String): Boolean {
+        val uri = java.net.URI(url)
+        if (uri.scheme != "https" || uri.rawUserInfo != null || uri.port != -1) return false
+        if (!slimChatDistribution) return uri.host == "github.com"
+        val file = url.removePrefix("$SLIMCHAT_BASE/")
+        return file != url && file.matches(Regex("[A-Za-z0-9_-][A-Za-z0-9._-]*"))
+    }
 
     /** Постоянная ссылка на update.json последнего релиза: не расходует лимит GitHub API. */
     val manifestUrl: String get() = "$base/$MANIFEST_NAME"
@@ -28,6 +41,7 @@ data class OtaConfig(
     val defaultApkUrl: String get() = "$base/$APK_NAME"
 
     companion object {
+        private const val SLIMCHAT_BASE = "https://slimchat.me/you/app/yougram"
         const val MANIFEST_NAME = "update.json"
         const val APK_NAME = "app-release.apk"
     }

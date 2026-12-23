@@ -20,7 +20,6 @@ import androidx.navigation.navArgument
 import app.yougram.core.di.AppContainer
 import app.yougram.feature.chat.ui.ChatScreen
 import app.yougram.feature.chat.ui.ChatViewModel
-import app.yougram.navigation.LocalOpenProfile
 
 const val COMMENTS_ROUTE = "comments/{chatId}/{postId}"
 
@@ -60,7 +59,9 @@ fun NavGraphBuilder.commentsRoute(navController: NavHostController, container: A
             }
 
             else -> {
-                val openProfile = LocalOpenProfile.current
+                val openProfile: (Long) -> Unit = { id ->
+                    navController.navigate("profile/$id") { launchSingleTop = true }
+                }
                 val discussionChatId = resolved.first
                 val threadId = resolved.second
                 val vm: ChatViewModel = viewModel(
@@ -80,7 +81,8 @@ fun NavGraphBuilder.commentsRoute(navController: NavHostController, container: A
                     settings = container.settings,
                     onBack = { navController.popBackStack() },
                     onOpenChatProfile = { openProfile(channelId) },
-                    onOpenProfile = { id -> openProfile(id) },
+                    onOpenMessage = { c, m -> navController.navigate("chat/$c?messageId=$m") },
+                    onOpenProfile = openProfile,
                     titleOverride = "Комментарии",
                     subtitleOverride = channelTitle,
                     threadMode = true,

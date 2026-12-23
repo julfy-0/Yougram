@@ -39,9 +39,15 @@ data class GlassSettings(
     val liquid: Boolean = false,
     /** Размытие фона внутри жидкого стекла, dp. 0 — чистое преломление без размытия. */
     val liquidBlur: Float = DEFAULT_LIQUID_BLUR,
+    /** Прогрессивное размытие под нижним системным баром, dp (σ у самого края). 0 — выключено. */
+    val bottomBarBlur: Float = DEFAULT_BOTTOM_BAR_BLUR,
 ) {
+    override fun toString(): String = "[redacted]"
+
     companion object {
         const val DEFAULT_LIQUID_BLUR = 3f
+        const val DEFAULT_BOTTOM_BAR_BLUR = 18f
+        const val MAX_BOTTOM_BAR_BLUR = 40f
         const val MAX_LIQUID_BLUR = 30f
         const val DEFAULT_BLUR = 24f
         const val DEFAULT_OPACITY = 0.45f
@@ -75,7 +81,9 @@ data class ThemeSettings(
     val fontRoundness: Int = 0,
     /** Отдельные шрифты элементов экрана; отсутствующий ключ — как у всего приложения. */
     val roleFonts: Map<app.yougram.core.ui.theme.FontRole, app.yougram.core.ui.theme.RoleFont> = emptyMap(),
-)
+) {
+    override fun toString(): String = "[redacted]"
+}
 
 /** Локальные настройки уведомлений (применятся, когда появятся push-уведомления). */
 data class NotificationPrefs(
@@ -103,7 +111,7 @@ data class NotificationPrefs(
 
 enum class SwipeAction(val label: String) {
     Delete("Удалить"),
-    /** Устаревший вариант: в выборе не показывается, работает как [Delete]. Порядок значений не менять — по нему хранится выбор. */
+    /** Порядок значений хранится в настройках. */
     ChangeFolder("Сменить папку"),
     Pin("Закрепить"),
     Archive("В архив"),
@@ -145,15 +153,13 @@ data class ChatPrefs(
     /** Размер текста сообщений, sp. */
     val textSize: Int = 16,
     /** Внешний радиус углов пузырей, dp. */
-    val bubbleRadius: Int = 24,
+    val bubbleRadius: Int = 20,
     /** Индекс цвета имени в палитре экрана настроек чатов. */
     val nameColor: Int = 3,
     /** 0 — обоев нет; иначе метка версии файла обоев. */
     val wallpaper: Long = 0L,
     /** 2 или 3 строки в строке списка чатов. */
     val listLines: Int = 2,
-    /** true — кнопка поиска в верхней панели, false — рядом с нижней панелью вкладок. */
-    val searchOnTop: Boolean = false,
     /** true — полоса историй над списком чатов скрыта. */
     val hideStories: Boolean = false,
     /** true — новое входящее сообщение прокручивает чат вниз, если вы у самого низа. */
@@ -216,7 +222,9 @@ data class DataPrefs(
     val storageWarnBytes: Long = 5L shl 30,
     /** Лимит памяти приложения, байт: при превышении ничего не скачивается автоматически; 0 — без лимита. */
     val autoDownloadCapBytes: Long = 10L shl 30,
-    /** Автоочистка кэша: удалять файлы, которые не открывали столько дней; 0 — выключено. */
+    /** Размер кэша медиа аккаунта в байтах. Ноль отключает ограничение объёма. */
+    val cacheLimitBytes: Long = 2L shl 30,
+    /** Через сколько дней удалять неиспользуемые файлы. Ноль отключает срок. */
     val cacheTtlDays: Int = 0,
     /** Не хранить сообщения в базе TDLib (она сильно растёт). Применяется после перезапуска. */
     val lightDatabase: Boolean = false,
@@ -235,7 +243,9 @@ data class DataPrefs(
     val proxyPass: String = "",
     /** "socks5" | "http" | "mtproto". */
     val proxyType: String = "socks5",
-)
+) {
+    override fun toString(): String = "[redacted]"
+}
 
 /** Сохранённый прокси-сервер. [pass] — пароль для SOCKS5/HTTP или секрет для MTProto. */
 data class ProxyEntry(
@@ -247,6 +257,8 @@ data class ProxyEntry(
     val user: String = "",
     val pass: String = "",
 ) {
+    override fun toString(): String = "[redacted]"
+
     val title: String get() = "$server:$port"
     val typeLabel: String
         get() = when (type) {
@@ -265,12 +277,12 @@ data class GhostPrefs(
 
 /** Режим шпиона: что сохранять локально. */
 data class SpyPrefs(
-    val saveDeleted: Boolean = true,
-    val saveEdits: Boolean = true,
-    val saveInBots: Boolean = true,
+    val saveDeleted: Boolean = false,
+    val saveEdits: Boolean = false,
+    val saveInBots: Boolean = false,
     val saveReadDate: Boolean = false,
     val saveLastOnline: Boolean = false,
-    val saveAttachments: Boolean = true,
+    val saveAttachments: Boolean = false,
     /** Сохранять вложения из каналов (по умолчанию выключено — их слишком много). */
     val attachmentsChannels: Boolean = false,
     val folderName: String = DEFAULT_FOLDER,
@@ -322,6 +334,7 @@ class SettingsRepository(private val context: Context) {
             blurType = BlurType.fromKey(prefs.getString(KEY_BLUR_TYPE, null)),
             liquid = prefs.getBoolean(KEY_GLASS_LIQUID, false),
             liquidBlur = prefs.getFloat(KEY_GLASS_LIQUID_BLUR, GlassSettings.DEFAULT_LIQUID_BLUR),
+            bottomBarBlur = prefs.getFloat(KEY_GLASS_BOTTOM_BLUR, GlassSettings.DEFAULT_BOTTOM_BAR_BLUR),
         )
     )
     val glass: StateFlow<GlassSettings> = _glass.asStateFlow()
@@ -345,6 +358,12 @@ class SettingsRepository(private val context: Context) {
         val v = value.coerceIn(0f, GlassSettings.MAX_LIQUID_BLUR)
         _glass.update { it.copy(liquidBlur = v) }
         prefs.edit().putFloat(KEY_GLASS_LIQUID_BLUR, v).apply()
+    }
+
+    fun setBottomBarBlur(value: Float) {
+        val v = value.coerceIn(0f, GlassSettings.MAX_BOTTOM_BAR_BLUR)
+        _glass.update { it.copy(bottomBarBlur = v) }
+        prefs.edit().putFloat(KEY_GLASS_BOTTOM_BLUR, v).apply()
     }
 
     fun setOpacity(value: Float) {
@@ -515,12 +534,22 @@ class SettingsRepository(private val context: Context) {
         prefs.edit().putString(KEY_NAV_STYLE, style.key).apply()
     }
 
+    /** Кнопка «Создать» рядом с навбаром. */
+    private val _showCreateButton = MutableStateFlow(prefs.getBoolean("show_create_button", true))
+    val showCreateButton: StateFlow<Boolean> = _showCreateButton.asStateFlow()
+
+    fun setShowCreateButton(value: Boolean) {
+        _showCreateButton.value = value
+        prefs.edit().putBoolean("show_create_button", value).apply()
+    }
+
     fun resetGlass() {
         setBlur(GlassSettings.DEFAULT_BLUR)
         setOpacity(GlassSettings.DEFAULT_OPACITY)
         setBlurType(BlurType.DEFAULT)
         setLiquid(false)
         setLiquidBlur(GlassSettings.DEFAULT_LIQUID_BLUR)
+        setBottomBarBlur(GlassSettings.DEFAULT_BOTTOM_BAR_BLUR)
     }
 
     // Уведомления.
@@ -601,15 +630,13 @@ class SettingsRepository(private val context: Context) {
     private val _chatPrefs = MutableStateFlow(
         ChatPrefs(
             textSize = prefs.getInt("c_text_size", 16).coerceIn(10, 40),
-            bubbleRadius = prefs.getInt("c_bubble_radius", 24).coerceIn(0, 28),
+            bubbleRadius = prefs.getInt("c_bubble_radius", 20).coerceIn(0, 28),
             nameColor = prefs.getInt("c_name_color", 3),
             wallpaper = prefs.getLong("c_wallpaper", 0L),
             listLines = prefs.getInt("c_list_lines", 2),
-            searchOnTop = prefs.getBoolean("c_search_top", false),
             hideStories = prefs.getBoolean("c_hide_stories", false),
             autoScrollNew = prefs.getBoolean("c_auto_scroll_new", false),
-            swipeAction = SwipeAction.entries.getOrElse(prefs.getInt("c_swipe", 0)) { SwipeAction.Delete }
-                .let { if (it == SwipeAction.ChangeFolder) SwipeAction.Delete else it },
+            swipeAction = SwipeAction.entries.getOrElse(prefs.getInt("c_swipe", 0)) { SwipeAction.Delete },
             nightAuto = prefs.getBoolean("c_night_auto", false),
             inAppBrowser = prefs.getBoolean("c_in_app_browser", true),
             mediaTapFlip = prefs.getBoolean("c_media_tap_flip", true),
@@ -650,7 +677,6 @@ class SettingsRepository(private val context: Context) {
             .putInt("c_name_color", c.nameColor)
             .putLong("c_wallpaper", c.wallpaper)
             .putInt("c_list_lines", c.listLines)
-            .putBoolean("c_search_top", c.searchOnTop)
             .putBoolean("c_hide_stories", c.hideStories)
             .putBoolean("c_auto_scroll_new", c.autoScrollNew)
             .putInt("c_swipe", c.swipeAction.ordinal)
@@ -714,6 +740,7 @@ class SettingsRepository(private val context: Context) {
             autoRoaming = prefs.getBoolean("d_auto_roaming", true),
             storageWarnBytes = prefs.getLong("d_storage_warn", 5L shl 30),
             autoDownloadCapBytes = prefs.getLong("d_storage_cap", 10L shl 30),
+            cacheLimitBytes = prefs.getLong("d_cache_limit", 2L shl 30),
             cacheTtlDays = prefs.getInt("d_cache_ttl", 0),
             lightDatabase = prefs.getBoolean("d_light_db", false),
             saveToGalleryPrivate = prefs.getBoolean("d_gallery_private", false),
@@ -741,6 +768,7 @@ class SettingsRepository(private val context: Context) {
             .putBoolean("d_auto_roaming", d.autoRoaming)
             .putLong("d_storage_warn", d.storageWarnBytes)
             .putLong("d_storage_cap", d.autoDownloadCapBytes)
+            .putLong("d_cache_limit", d.cacheLimitBytes)
             .putInt("d_cache_ttl", d.cacheTtlDays)
             .putBoolean("d_light_db", d.lightDatabase)
             .putBoolean("d_gallery_private", d.saveToGalleryPrivate)
@@ -948,12 +976,12 @@ class SettingsRepository(private val context: Context) {
     // Режим шпиона.
     private val _spy = MutableStateFlow(
         SpyPrefs(
-            saveDeleted = prefs.getBoolean("s_deleted", true),
-            saveEdits = prefs.getBoolean("s_edits", true),
-            saveInBots = prefs.getBoolean("s_bots", true),
+            saveDeleted = prefs.getBoolean("s_deleted", false),
+            saveEdits = prefs.getBoolean("s_edits", false),
+            saveInBots = prefs.getBoolean("s_bots", false),
             saveReadDate = prefs.getBoolean("s_read_date", false),
             saveLastOnline = prefs.getBoolean("s_last_online", false),
-            saveAttachments = prefs.getBoolean("s_attachments", true),
+            saveAttachments = prefs.getBoolean("s_attachments", false),
             attachmentsChannels = prefs.getBoolean("s_attachments_channels", false),
             folderName = prefs.getString("s_folder", SpyPrefs.DEFAULT_FOLDER).orEmpty().ifBlank { SpyPrefs.DEFAULT_FOLDER },
             maxFolderIndex = prefs.getInt("s_max_folder", SpyPrefs.MAX_FOLDER_LABELS.lastIndex)
@@ -1081,6 +1109,7 @@ class SettingsRepository(private val context: Context) {
         const val KEY_BLUR_TYPE = "glass_blur_type"
         const val KEY_GLASS_LIQUID = "glass_liquid"
         const val KEY_GLASS_LIQUID_BLUR = "glass_liquid_blur"
+        const val KEY_GLASS_BOTTOM_BLUR = "glass_bottom_blur"
         const val KEY_HOME_LAYOUT = "home_layout"
         const val KEY_NAV_ORDER = "nav_order"
         const val KEY_NAV_STYLE = "nav_style"
@@ -1102,15 +1131,6 @@ class SettingsRepository(private val context: Context) {
         const val KEY_CHAT_GUARD = "chat_guard"
         const val KEY_POWER_PREV_BLUR = "power_prev_blur"
     }
-    private val _badge = MutableStateFlow(prefs.getBoolean("yougram_badge", true))
-    /** Показывать значок Yougram и ставить метку в своём bio. */
-    val badge: StateFlow<Boolean> = _badge.asStateFlow()
-
-    fun setBadge(value: Boolean) {
-        _badge.value = value
-        prefs.edit().putBoolean("yougram_badge", value).apply()
-    }
-
     private val _badgeStyle = MutableStateFlow(prefs.getInt("yougram_badge_style", 0).coerceIn(0, 3))
     /** Вид своего значка Yougram (0 — классический, 1..3 — альтернативные); его видят другие пользователи Yougram. */
     val badgeStyle: StateFlow<Int> = _badgeStyle.asStateFlow()

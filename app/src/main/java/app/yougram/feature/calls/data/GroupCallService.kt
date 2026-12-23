@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.util.Log
 import androidx.core.content.ContextCompat
 import app.yougram.MainActivity
 import app.yougram.YougramApp
@@ -46,21 +47,30 @@ class GroupCallService : Service() {
         // Демонстрация экрана: тип mediaProjection можно объявить только после согласия пользователя, поэтому её запуск
         // делает движок уже после запроса разрешения. Тип сохраняется и при следующих запусках службы (камера и т. п.).
         val screen = !viewer && (intent?.getBooleanExtra(EXTRA_SCREEN, false) == true || engine.state.value?.screenOn == true)
-        try {
-            startForeground(
-                NOTIFICATION_ID, notification(viewer),
-                when {
-                    viewer -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                    else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                        (if (camera) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0) or
-                        (if (screen) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
-                },
-            )
-            engine.screenServiceReady.value = screen
-        } catch (_: Exception) {
+        val full = when {
+            viewer -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                (if (camera) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0) or
+                (if (screen) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0)
+        }
+        // Если система отклонила полный набор типов, пробуем базовый: остановка службы, так и не вызвавшей
+        // startForeground, роняет приложение.
+        val base = if (viewer) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        else ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        val started = listOf(full, base).distinct().firstOrNull { type ->
+            try {
+                startForeground(NOTIFICATION_ID, notification(viewer), type)
+                true
+            } catch (e: Exception) {
+                Log.w("GroupCallService", "startForeground($type) failed", e)
+                false
+            }
+        }
+        if (started == null) {
             stopSelf()
             return START_NOT_STICKY
         }
+        engine.screenServiceReady.value = screen && started == full
         if (job == null) {
             job = scope.launch {
                 engine.state.collect { s ->

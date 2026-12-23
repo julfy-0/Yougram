@@ -53,6 +53,8 @@ import java.util.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -71,6 +73,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import app.yougram.core.ui.component.alignLabel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Delete
@@ -326,23 +329,18 @@ private fun AssistantHero(title: String, subtitle: String) {
     }
 }
 
-/** Подсказка-вопрос: нажатие сразу отправляет её ассистенту. */
+/** Подсказка-вопрос квадратной плиткой: нажатие сразу отправляет её ассистенту. */
 @Composable
-private fun SuggestionTile(text: String, icon: ImageVector, tone: Int, onClick: () -> Unit) {
+private fun SuggestionTile(text: String, icon: ImageVector, tone: Int, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.heightIn(min = 160.dp),
     ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            PolygonBadge(ModelShapes[tone % ModelShapes.size], icon, tone = tone, size = 44.dp, iconSize = 22.dp)
-            Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            PolygonBadge(ModelShapes[tone % ModelShapes.size], icon, tone = tone, size = 56.dp, iconSize = 26.dp)
+            Text(text, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -363,8 +361,13 @@ private fun EmptyState(onPick: (String) -> Unit) {
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
         )
-        suggestions.forEachIndexed { i, (text, icon) ->
-            SuggestionTile(text, icon, tone = i) { onPick(text) }
+        // Сетка 2×2; плитки в одном ряду одной высоты.
+        suggestions.chunked(2).forEachIndexed { row, pair ->
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEachIndexed { column, (text, icon) ->
+                    SuggestionTile(text, icon, tone = row * 2 + column, modifier = Modifier.weight(1f).fillMaxHeight()) { onPick(text) }
+                }
+            }
         }
     }
 }
@@ -532,7 +535,7 @@ private fun ColumnScope.Chat(
                 BasicTextField(
                     value = input,
                     onValueChange = { input = it },
-                    modifier = Modifier.fillMaxWidth().dustOnClear(input),
+                    modifier = Modifier.fillMaxWidth().dustOnClear(input).alignLabel(MaterialTheme.typography.bodyLarge),
                     maxLines = 5,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = ChatBarTextColor),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),

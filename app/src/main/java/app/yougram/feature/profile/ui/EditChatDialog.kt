@@ -2,6 +2,9 @@
 
 package app.yougram.feature.profile.ui
 
+import app.yougram.core.ui.theme.selectionFill
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.feature.settings.component.CheckSwitch
 import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
 import android.widget.Toast
@@ -34,7 +37,6 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
@@ -297,13 +299,19 @@ fun EditChatDialog(
 
                     if (details.canSetUsername) {
                         SectionLabel(if (channel) "Тип канала" else "Тип группы")
+                        val visibilityColors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.selectionFill,
+                            activeContentColor = MaterialTheme.colorScheme.selectionInk,
+                        )
                         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                             SegmentedButton(
+                                colors = visibilityColors,
                                 selected = !isPublic,
                                 onClick = { isPublic = false },
                                 shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                             ) { Text("Приватный") }
                             SegmentedButton(
+                                colors = visibilityColors,
                                 selected = isPublic,
                                 onClick = { isPublic = true },
                                 shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
@@ -448,6 +456,6 @@ private fun PermRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(checked = checked, onCheckedChange = null)
+        CheckSwitch(checked = checked, onCheckedChange = null)
     }
 }

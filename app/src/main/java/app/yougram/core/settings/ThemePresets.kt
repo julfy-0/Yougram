@@ -46,7 +46,6 @@ object ThemeSnapshot {
                 put("bubbleRadius", c.bubbleRadius)
                 put("nameColor", c.nameColor)
                 put("listLines", c.listLines)
-                put("searchOnTop", c.searchOnTop)
                 put("hideStories", c.hideStories)
                 put("bubbleOpacity", c.bubbleOpacity)
                 put("bubbleBlur", c.bubbleBlur)
@@ -96,7 +95,6 @@ object ThemeSnapshot {
                     bubbleRadius = if (c.has("bubbleRadius")) c.optInt("bubbleRadius").coerceIn(0, 28) else p.bubbleRadius,
                     nameColor = if (c.has("nameColor")) c.optInt("nameColor") else p.nameColor,
                     listLines = if (c.has("listLines")) c.optInt("listLines") else p.listLines,
-                    searchOnTop = if (c.has("searchOnTop")) c.optBoolean("searchOnTop") else p.searchOnTop,
                     hideStories = if (c.has("hideStories")) c.optBoolean("hideStories") else p.hideStories,
                     bubbleOpacity = if (c.has("bubbleOpacity")) c.optInt("bubbleOpacity").coerceIn(20, 100) else p.bubbleOpacity,
                     bubbleBlur = if (c.has("bubbleBlur")) c.optBoolean("bubbleBlur") else p.bubbleBlur,

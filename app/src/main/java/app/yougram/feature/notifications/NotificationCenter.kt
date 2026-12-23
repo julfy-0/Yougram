@@ -155,7 +155,7 @@ class NotificationCenter(
 
     private suspend fun apply(groupId: Int, chatId: Long, added: List<TdNotification>, removed: Set<Int>, alert: Boolean) {
         // Скрытые чаты не присылают уведомлений.
-        if (app.yougram.feature.extras.HiddenChatsStore.get(context).isHidden(chatId)) {
+        if (chats.hiddenChats.isHidden(chatId)) {
             dropGroup(groupId)
             return
         }
@@ -180,7 +180,7 @@ class NotificationCenter(
             if (g.entries.any { it.id == n.id }) continue
             val (name, text) = runCatching { chats.describeForNotification(m) }
                 .getOrDefault("" to tr("Новое сообщение"))
-            val shown = if (prefs.preview && type.showPreview) text else tr("Новое сообщение")
+            val shown = if (chats.ordinary(chatId) && prefs.preview && type.showPreview) text else tr("Новое сообщение")
             g.entries += Entry(n.id, m.id, name, shown, n.date * 1000L)
             fresh = true
             if (!n.isSilent) loud = true

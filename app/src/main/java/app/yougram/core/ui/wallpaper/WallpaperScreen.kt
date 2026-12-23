@@ -2,6 +2,8 @@
 
 package app.yougram.core.ui.wallpaper
 
+import app.yougram.core.ui.theme.ChatPalette
+import app.yougram.core.ui.theme.messageColors
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -91,7 +93,7 @@ fun WallpaperDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-fun WallpaperScreen(onBack: () -> Unit) {
+fun WallpaperScreen(extra: (@Composable () -> Unit)? = null, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -110,6 +112,7 @@ fun WallpaperScreen(onBack: () -> Unit) {
         Column(
             Modifier.weight(1f).motionBlurVertical().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         ) {
+            extra?.invoke()
             WallpaperContent()
             Spacer(Modifier.height(24.dp))
         }
@@ -122,7 +125,7 @@ private val WallpaperTabs = listOf("Цвета", "Узоры", "Фото", "Св
 @Composable
 fun WallpaperContent() {
     val context = LocalContext.current
-    val store = remember { WallpaperStore.get(context) }
+    val store = app.yougram.core.ui.wallpaper.LocalWallpaperStore.current ?: remember { WallpaperStore.get(context) }
     val config by store.config.collectAsState()
     val scope = rememberCoroutineScope()
     var tab by remember {
@@ -130,7 +133,7 @@ fun WallpaperContent() {
             when {
                 config.kind == WallpaperKind.Pattern -> 1
                 config.kind == WallpaperKind.Photo -> 2
-                config.presetId == CustomPresetId -> 3
+                config.kind == WallpaperKind.Preset && config.presetId == CustomPresetId -> 3
                 else -> 0
             },
         )
@@ -144,7 +147,7 @@ fun WallpaperContent() {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Preview(config)
+        ChatPalette(config) { Preview(config) }
         ConnectedChoiceGroup(
             options = listOf(0, 1, 2, 3),
             selected = tab,
@@ -193,10 +196,11 @@ private fun Preview(config: WallpaperConfig) {
         Surface(
             modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         ) {
             Text(
                 "Предпросмотр",
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 style = MaterialTheme.typography.labelMedium,
             )
@@ -211,6 +215,7 @@ private fun Preview(config: WallpaperConfig) {
 
 @Composable
 private fun Bubble(text: String, mine: Boolean) {
+    val colors = messageColors(mine)
     val shape = RoundedCornerShape(
         topStart = 20.dp,
         topEnd = 20.dp,
@@ -220,11 +225,11 @@ private fun Bubble(text: String, mine: Boolean) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Text(
             text,
-            color = if (mine) MaterialTheme.colorScheme.onPrimary else Color.White,
+            color = colors.text,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
                 .clip(shape)
-                .background(if (mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.92f) else Color(0xFF3A3A40))
+                .background(colors.background)
                 .padding(horizontal = 14.dp, vertical = 9.dp),
         )
     }
@@ -232,6 +237,36 @@ private fun Bubble(text: String, mine: Boolean) {
 
 @Composable
 private fun PresetsTab(config: WallpaperConfig, store: WallpaperStore) {
+    SectionLabel("Рисунки Yougram")
+    SettingGroup {
+        item {
+            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DoodleDesign.entries.forEach { palette ->
+                    Tile(
+                        selected = config.kind == WallpaperKind.Doodles && config.doodleDesign == palette,
+                        title = palette.title,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            store.update { it.copy(kind = WallpaperKind.Doodles, doodleDesign = palette) }
+                        },
+                    ) {
+                        DoodleWallpaper(palette, config.patternIntensity, Modifier.fillMaxSize(), config.doodleScale)
+                    }
+                }
+            }
+        }
+        if (config.kind == WallpaperKind.Doodles) item {
+            SliderRow("Масштаб рисунка", config.doodleScale, 1f..2f, percent = true) { v ->
+                store.update { it.copy(doodleScale = v) }
+            }
+        }
+        if (config.kind == WallpaperKind.Doodles) item {
+            SliderRow("Яркость узора", config.patternIntensity, 0.04f..0.4f, percent = true) { v ->
+                store.update { it.copy(patternIntensity = v) }
+            }
+        }
+    }
+    SectionLabel("Градиенты")
     SettingGroup {
         item {
             Column(Modifier.padding(16.dp)) {

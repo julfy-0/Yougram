@@ -2,6 +2,11 @@ package app.yougram.feature.chat.ui
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +38,17 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
+internal val repeatIntervals = linkedMapOf(
+    0 to "Без повтора",
+    86400 to "Каждый день",
+    7 * 86400 to "Каждую неделю",
+    14 * 86400 to "Каждые 2 недели",
+    30 * 86400 to "Каждые 30 дней",
+    91 * 86400 to "Каждый 91 день",
+    182 * 86400 to "Каждые 182 дня",
+    365 * 86400 to "Каждые 365 дней",
+)
+
 private const val MinLeadSeconds = 30L
 private const val MaxDaysAhead = 366L
 
@@ -46,6 +62,7 @@ fun ScheduleSendDialog(
     canWhenOnline: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (SendSchedule) -> Unit,
+    canRepeat: Boolean = false,
 ) {
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
@@ -88,6 +105,8 @@ fun ScheduleSendDialog(
         return
     }
 
+    var repeatPeriod by remember { mutableStateOf(0) }
+    var expanded by remember { mutableStateOf(false) }
     val date = pickedDate!!
     val context = LocalContext.current
     val now = LocalDateTime.now(zone).plusMinutes(5)
@@ -103,8 +122,19 @@ fun ScheduleSendDialog(
         onDismissRequest = onDismiss,
         title = { Text("Время отправки") },
         text = {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 TimePicker(state = timeState)
+                if (canRepeat) Box {
+                    TextButton(onClick = { expanded = true }) { Text(repeatIntervals.getValue(repeatPeriod)) }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        repeatIntervals.forEach { (seconds, label) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = {
+                                repeatPeriod = seconds
+                                expanded = false
+                            })
+                        }
+                    }
+                }
                 if (tooSoon) {
                     Text(
                         "Выберите время в будущем",
@@ -117,7 +147,7 @@ fun ScheduleSendDialog(
         confirmButton = {
             TextButton(
                 enabled = !tooSoon,
-                onClick = { onConfirm(SendSchedule.At(target.toEpochSecond().toInt())) },
+                onClick = { onConfirm(SendSchedule.At(target.toEpochSecond().toInt(), repeatPeriod)) },
             ) { Text("Запланировать") }
         },
         dismissButton = {

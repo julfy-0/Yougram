@@ -1,5 +1,7 @@
 package app.yougram.feature.calls.ui
 
+import app.yougram.core.ui.theme.selectionChipColors
+import app.yougram.feature.settings.component.CheckSwitch
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -53,7 +55,6 @@ import androidx.compose.material3.MaterialTheme
 import app.yougram.core.ui.component.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -244,7 +245,7 @@ fun VoiceChatDialog(repository: GroupCallRepository, chatId: Long, onDismiss: ()
                         if (current.scheduledStart != 0 && !current.isActive) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Напомнить о начале", Modifier.weight(1f))
-                                Switch(
+                                CheckSwitch(
                                     checked = current.remindMe,
                                     onCheckedChange = { on -> run { repository.setReminder(current.groupCallId, on) } },
                                 )
@@ -267,6 +268,7 @@ fun VoiceChatDialog(repository: GroupCallRepository, chatId: Long, onDismiss: ()
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 videos.forEach { v ->
                                     FilterChip(
+                                        colors = selectionChipColors(),
                                         selected = v.endpointId == main?.endpointId,
                                         onClick = { pinned = v.endpointId },
                                         label = { Text(whoOf(v).ifBlank { tr("Эфир") } + if (v.isScreen) tr(" · экран") else "") },

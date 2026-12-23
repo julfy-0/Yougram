@@ -2,6 +2,8 @@ package app.yougram.feature.settings.general
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,14 +39,10 @@ import app.yougram.feature.chat.data.CacheCategory
 internal fun ClearCacheDialog(
     sizes: Map<CacheCategory, Long>?,
     formatSize: (Long) -> String,
-    onConfirm: (categories: Set<CacheCategory>, chats: Boolean) -> Unit,
+    onConfirm: (Set<CacheCategory>) -> Unit,
     onDismiss: () -> Unit,
-    /** Размер базы Telegram (в основном это сохранённые переписки); null — неизвестен. */
-    chatsBytes: Long? = null,
 ) {
     var selected by remember { mutableStateOf(CacheCategory.entries.toSet()) }
-    // Переписки не входят в «Выбрать все»: их очистка перезапускает клиент, поэтому отмечаются отдельно.
-    var chats by remember { mutableStateOf(false) }
     val all = selected.size == CacheCategory.entries.size
     val allState = when {
         all -> ToggleableState.On
@@ -56,11 +54,11 @@ internal fun ClearCacheDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Что очистить?") },
+        title = { Text("Очистить кэш?") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    "Файлы можно скачать заново",
+                    "Удалятся локальные копии файлов этого аккаунта. Переписки и настройки останутся.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -90,33 +88,13 @@ internal fun ClearCacheDialog(
                         ),
                     )
                 }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                OptionRow(
-                    label = "Переписки на устройстве",
-                    value = chatsBytes?.let(formatSize),
-                    checkbox = { Checkbox(checked = chats, onCheckedChange = null) },
-                    modifier = Modifier.toggleable(
-                        value = chats,
-                        role = Role.Checkbox,
-                        onValueChange = { chats = it },
-                    ),
-                )
-                if (chats) {
-                    Text(
-                        "Сохранённые сообщения и список чатов удалятся только с этого устройства — в Telegram всё останется " +
-                            "и загрузится заново. Клиент перезапустится на несколько секунд.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 48.dp, bottom = 4.dp),
-                    )
-                }
                 if (!sizes.isNullOrEmpty() && selected.isNotEmpty()) {
                     val total = selected.sumOf { sizes[it] ?: 0L }
                     // При полной очистке удаляются ещё и голосовые, стикеры, временные файлы — поэтому «не меньше».
                     val shown = formatSize(total).let { if (all) "≥ $it" else it }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        tr("Будет освобождено: {0}", shown),
+                        tr("Выбрано · {0}", shown),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -125,8 +103,8 @@ internal fun ClearCacheDialog(
         },
         confirmButton = {
             TextButton(
-                onClick = { onConfirm(selected, chats) },
-                enabled = selected.isNotEmpty() || chats,
+                onClick = { onConfirm(selected) },
+                enabled = selected.isNotEmpty(),
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) { Text("Очистить") }
         },

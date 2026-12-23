@@ -60,8 +60,6 @@ import androidx.navigation.navArgument
 import app.yougram.core.di.AppContainer
 import app.yougram.core.telegram.TgLinkHandler
 import app.yougram.core.telegram.TgLinkResult
-import app.yougram.feature.settings.general.PassportRequestDialog
-import app.yougram.feature.settings.general.PassportRequestParams
 import app.yougram.core.telegram.joinByInvite
 import app.yougram.core.ui.adaptive.DetailRoute
 import app.yougram.feature.settings.SettingsDetailPane
@@ -99,7 +97,17 @@ import app.yougram.feature.groupadmin.ui.GroupAdminViewModel
 import app.yougram.feature.main.ui.MainScreen
 import app.yougram.feature.profile.ui.ProfileScreen
 import app.yougram.feature.profile.ui.ProfileViewModel
+import app.yougram.feature.chat.ui.HeldLink
+import app.yougram.feature.chat.ui.LinkActions
+import app.yougram.feature.chat.ui.LinkPeer
+import app.yougram.feature.chat.ui.LocalHoldLink
+import app.yougram.feature.chat.ui.LocalLinkMenuVisible
+import app.yougram.core.telegram.telegramUserId
+import app.yougram.core.telegram.getOrThrow
 import app.yougram.feature.stories.ui.StoriesScreen
+import app.yougram.feature.stories.ui.LocalCreateStory
+import app.yougram.feature.stories.ui.StoryComposer
+import app.yougram.feature.stories.ui.StoryComposerViewModel
 import app.yougram.feature.stories.ui.StoryViewerViewModel
 import kotlinx.coroutines.launch
 
@@ -171,7 +179,7 @@ fun YougramNavHost(container: AppContainer) {
     LaunchedEffect(step) {
         val current = navController.currentDestination?.route
         when (step) {
-            AuthStep.Ready -> if (current != ROUTE_CHATS && current != ROUTE_CHAT && current != ROUTE_PROFILE && current != ROUTE_GROUP_ADMIN && current != ROUTE_BROWSER && current != ROUTE_HASHTAG && current != ROUTE_IV) {
+            AuthStep.Ready -> if (current != ROUTE_CHATS && current != ROUTE_CHAT && current != ROUTE_STORIES && current != ROUTE_PROFILE && current != ROUTE_GROUP_ADMIN && current != ROUTE_BROWSER && current != ROUTE_HASHTAG && current != ROUTE_IV) {
                 navController.navigate(ROUTE_CHATS) { popUpTo(0) { inclusive = true } }
             }
             AuthStep.Loading -> Unit
@@ -197,8 +205,6 @@ fun YougramNavHost(container: AppContainer) {
     // Мини-приложение (Telegram Web App), открытое поверх любого экрана.
     var miniApp by remember { mutableStateOf<MiniAppRequest?>(null) }
     val openMiniApp: (MiniAppRequest) -> Unit = remember { { r -> miniApp = r } }
-    // Запрос данных Паспорта от бота или сервиса (tg://passport), поверх любого экрана.
-    var passportRequest by remember { mutableStateOf<PassportRequestParams?>(null) }
     val linkHandler = remember(container) { TgLinkHandler(container.telegram.client) }
 
     // Ссылки t.me / tg:// разбираем через TDLib и открываем прямо в клиенте; обычные — в браузере.
@@ -224,10 +230,11 @@ fun YougramNavHost(container: AppContainer) {
             if (isTelegramUrl(url)) {
                 scope.launch {
                     when (val r = runCatching { linkHandler.resolve(url) }.getOrDefault(TgLinkResult.Failed)) {
+                        is TgLinkResult.OpenProfile -> if (twoPaneNow.value) {
+                            setDetail(detailNow.value + DetailRoute.Profile(r.userId))
+                        } else navController.navigate("profile/${r.userId}")
                         is TgLinkResult.OpenChat -> openChat(r.chatId, r.messageId)
                         is TgLinkResult.JoinInvite -> joinPrompt = r
-                        is TgLinkResult.PassportRequest -> passportRequest =
-                            PassportRequestParams(r.botUserId, r.scope, r.publicKey, r.nonce, r.callbackUrl)
                         is TgLinkResult.MiniApp -> miniApp = MiniAppRequest(
                             chatId = r.chatId,
                             botUserId = r.botUserId,
@@ -278,7 +285,7 @@ fun YougramNavHost(container: AppContainer) {
 
     // Тап по @username: ищем в Telegram. Пользователь или бот — профиль (в планшетном режиме в правой панели),
     // публичный канал или группа (id отрицательный) — сразу сам чат, как в обычном Telegram.
-    val openUsername: (String) -> Unit = remember(navController, context, openChat) {
+    val openUsername: (String) -> Unit = remember(navController, context, openChat, container) {
         { username: String ->
             scope.launch {
                 val id = runCatching { container.chatRepository.resolveUsername(username) }.getOrNull()
@@ -289,7 +296,7 @@ fun YougramNavHost(container: AppContainer) {
                 } else if (twoPaneNow.value) {
                     setDetail(detailNow.value + DetailRoute.Profile(id))
                 } else {
-                    navController.navigate("profile/$id")
+                    navController.navigate("profile/$id") { launchSingleTop = true }
                 }
             }
         }
@@ -300,13 +307,47 @@ fun YougramNavHost(container: AppContainer) {
         { tag: String -> navController.navigate("hashtag/" + android.net.Uri.encode(tag)) }
     }
 
+    var heldLink by remember(container, step) { mutableStateOf<HeldLink?>(null) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val onHold = remember(container, step, haptics) {
+        { link: HeldLink ->
+            haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            heldLink = link
+        }
+    }
+    heldLink?.let { link ->
+        LinkActions(
+            held = link,
+            resolve = { raw ->
+                runCatching {
+                    val client = container.telegram.client
+                    val userId = telegramUserId(raw)
+                    val chat = if (userId == null) client.searchPublicChat(raw.removePrefix("@")).getOrThrow()
+                        else client.createPrivateChat(userId = userId, force = false).getOrThrow()
+                    val photo = chat.photo?.small?.local
+                    LinkPeer(chat.id, chat.title, photo?.path?.takeIf { photo.isDownloadingCompleted },
+                        (chat.type as? dev.g000sha256.tdl.dto.ChatTypeSupergroup)?.isChannel == true)
+                }.getOrNull()
+            },
+            onDismiss = { heldLink = null },
+            onOpen = { if (link.value.startsWith('@')) openUsername(link.value.drop(1)) else openLink(link.value) },
+            onChat = { openChat(it, 0L) },
+            onProfile = { id ->
+                if (twoPaneNow.value) setDetail(detailNow.value + DetailRoute.Profile(id))
+                else navController.navigate("profile/$id") { launchSingleTop = true }
+            },
+        )
+    }
+
     CompositionLocalProvider(
+        LocalHoldLink provides onHold,
+        LocalLinkMenuVisible provides (heldLink != null),
+        LocalCreateStory provides { navController.navigate("stories/0/0") { launchSingleTop = true } },
         LocalOpenLink provides openLink,
         LocalOpenUsername provides openUsername,
         LocalOpenHashtag provides openHashtag,
         LocalOpenMiniApp provides openMiniApp,
     ) {
-        val callBackdrop = rememberBackdropState()
         // Пружинное движение Expressive (spatial для сдвигов, effects для прозрачности); на слабых устройствах — прежние tween.
         val motion = MaterialTheme.motionScheme
         val lowTier = rememberDeviceTier() == DeviceTier.Low
@@ -320,7 +361,7 @@ fun YougramNavHost(container: AppContainer) {
             if (lowTier) tween(FadeMillis) else motion.defaultEffectsSpec()
         Box(Modifier.fillMaxSize()) {
             NavHost(
-                modifier = Modifier.backdropSource(callBackdrop),
+                modifier = Modifier,
                 navController = navController,
                 startDestination = ROUTE_SPLASH,
                 // По умолчанию (заставка, вход) — плавное затухание.
@@ -346,6 +387,7 @@ fun YougramNavHost(container: AppContainer) {
                     val previousId = remember(accounts, activeId) { container.accountManager.returnTargetId() }
                     AuthScreen(
                         viewModel = vm,
+                        onSwitchAccount = container.accountManager::switchAndRestart,
                         onBack = previousId?.let { id -> { container.accountManager.cancelAddAndRestart(id) } },
                     )
                 }
@@ -405,6 +447,11 @@ fun YougramNavHost(container: AppContainer) {
                 ) { entry ->
                     val chatId = entry.arguments?.getLong("chatId") ?: 0L
                     val storyId = entry.arguments?.getInt("storyId") ?: 0
+                    if (chatId == 0L && storyId == 0) {
+                        val composer: StoryComposerViewModel = viewModel(factory = StoryComposerViewModel.factory(container.stories))
+                        StoryComposer(composer) { navController.popBackStack() }
+                        return@composable
+                    }
                     val vm: StoryViewerViewModel = viewModel(
                         key = "story-$chatId-$storyId",
                         factory = StoryViewerViewModel.factory(container.stories, container.chatRepository, chatId, storyId),
@@ -460,6 +507,7 @@ fun YougramNavHost(container: AppContainer) {
                     HashtagSearchScreen(
                         container = container,
                         tag = tag,
+                        onOpenProfile = { id -> navController.navigate("profile/$id") { launchSingleTop = true } },
                         onBack = { navController.popBackStack() },
                         // На планшете чат открывается в правой панели, поэтому экран тега закрываем.
                         onOpenMessage = { c, m ->
@@ -523,6 +571,9 @@ fun YougramNavHost(container: AppContainer) {
                     )
                     ProfileScreen(
                         viewModel = vm,
+                        onOpenMessage = { id, message -> navController.navigate("chat/$id?messageId=$message") {
+                            popUpTo(ROUTE_PROFILE) { inclusive = true }
+                        } },
                         onBack = { navController.popBackStack() },
                         onOpenChat = {
                             // Если профиль открыт из этого же чата — просто возвращаемся, иначе открываем чат.
@@ -554,13 +605,16 @@ fun YougramNavHost(container: AppContainer) {
                     GroupAdminScreen(viewModel = vm, onBack = { navController.popBackStack() }, chats = container.chatRepository)
                 }
             }
-            CallOverlay(container.callManager, container.chatRepository, callBackdrop)
-            passportRequest?.let { pr ->
-                PassportRequestDialog(
-                    client = container.telegram.client,
-                    request = pr,
-                    onClose = { passportRequest = null },
-                )
+            CallOverlay(container.callManager, container.chatRepository) { userId ->
+                scope.launch {
+                    try {
+                        openChat(container.chatRepository.openPrivateChat(userId), 0L)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        Toast.makeText(context, tr("Не удалось открыть чат"), Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
             MiniAppHost(
                 request = miniApp,
@@ -568,6 +622,7 @@ fun YougramNavHost(container: AppContainer) {
                 openLink = openLink,
                 onClose = { miniApp = null },
             )
+            if (step == AuthStep.Ready) app.yougram.feature.chat.ui.PlaybackMiniPlayer(Modifier.align(Alignment.TopCenter))
         }
     }
 }
@@ -614,6 +669,7 @@ private fun DetailPane(
                 // Корневой чат правой панели не имеет «Назад»; чат, открытый из профиля, — имеет.
                 showBack = stack.size > 1,
                 onOpenTopic = { id -> setStack(stack + DetailRoute.Chat(route.chatId, 0L, id)) },
+                onOpenMessage = { c, m -> setStack(stack + DetailRoute.Chat(c, m)) },
                 onOpenChatProfile = { setStack(stack + DetailRoute.Profile(route.chatId)) },
                 onOpenProfile = { id -> setStack(stack + DetailRoute.Profile(id)) },
                 onCall = { userId, video -> container.callManager.startCall(userId, video) },
@@ -632,6 +688,7 @@ private fun DetailPane(
                 Box(Modifier.widthIn(max = 640.dp).fillMaxHeight()) {
                     ProfileScreen(
                         viewModel = vm,
+                        onOpenMessage = { id, message -> setStack(stack.dropLast(1) + DetailRoute.Chat(id, message)) },
                         onBack = { setStack(stack.dropLast(1)) },
                         onOpenChat = {
                             val prev = stack.getOrNull(stack.size - 2)
@@ -663,6 +720,7 @@ private fun ChatWithProfileOverlay(
     profileId?.let { last[0] = it }
 
     val chatBackdrop = rememberBackdropState()
+    val activeChat = remember(chatId, topicId) { mutableStateOf<ChatViewModel?>(null) }
 
     BackHandler(enabled = profileId != null) { profileId = null }
 
@@ -675,6 +733,8 @@ private fun ChatWithProfileOverlay(
                 topicId = topicId,
                 onBack = { navController.popBackStack() },
                 onOpenTopic = { id -> navController.navigate("chat/$chatId?topicId=$id") },
+                onOpenMessage = { c, m -> navController.navigate("chat/$c?messageId=$m") },
+                onChatReady = remember(activeChat) { { vm -> activeChat.value = vm } },
                 onOpenChatProfile = { profileId = chatId },
                 onOpenProfile = { id -> profileId = id },
                 onCall = { userId, video -> container.callManager.startCall(userId, video) },
@@ -687,7 +747,7 @@ private fun ChatWithProfileOverlay(
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
         ) {
-            val id = last[0]
+            val id = profileId ?: last[0]
             val vm: ProfileViewModel = viewModel(
                 key = "profile-$id",
                 factory = ProfileViewModel.factory(container.chatRepository, id),
@@ -701,6 +761,16 @@ private fun ChatWithProfileOverlay(
                 ProfileScreen(
                     viewModel = vm,
                     overlayBackdrop = chatBackdrop,
+                    onOpenMessage = { cid, message ->
+                        profileId = null
+                        val current = activeChat.value
+                        if (current != null && cid == chatId && topicId == 0) {
+                            // Even a second request for the same file should scroll back to it.
+                            current.jumpTo(message)
+                        } else {
+                            navController.navigate("chat/$cid?messageId=$message")
+                        }
+                    },
                     onBack = { profileId = null },
                     onOpenChat = {
                         if (id == chatId) profileId = null else navController.navigate("chat/$id")

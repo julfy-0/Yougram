@@ -29,7 +29,7 @@ data class StoredMessage(
  */
 class SpyStore(context: Context) {
 
-    private class Helper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, 1) {
+    private class Helper(context: Context, name: String) : SQLiteOpenHelper(context, name, null, 1) {
         override fun onConfigure(db: SQLiteDatabase) {
             // Один файл без -wal/-shm: так базу проще экспортировать и импортировать.
             db.disableWriteAheadLogging()
@@ -56,7 +56,20 @@ class SpyStore(context: Context) {
 
     private val appContext = context.applicationContext
     private val lock = Any()
-    private var helper = Helper(appContext)
+    private var owner = 0L
+    private lateinit var helper: Helper
+
+    // Старый общий архив не содержит ID владельца. Автоматически приписывать его первому аккаунту нельзя.
+    fun bind(userId: Long) = synchronized(lock) {
+        require(userId > 0L)
+        if (owner == 0L) {
+            helper = Helper(appContext, "yougram_spy_$userId.db")
+            owner = userId
+        }
+        check(owner == userId)
+    }
+
+    fun close() = synchronized(lock) { if (::helper.isInitialized) helper.close() }
 
     private fun <T> db(block: (SQLiteDatabase) -> T): T = synchronized(lock) { block(helper.writableDatabase) }
 
@@ -218,7 +231,7 @@ class SpyStore(context: Context) {
         }
     }
 
-    private fun dbFile(): File = appContext.getDatabasePath(DB_NAME)
+    private fun dbFile(): File = appContext.getDatabasePath(helper.databaseName)
 
     fun exportTo(out: OutputStream) {
         synchronized(lock) {
@@ -231,25 +244,27 @@ class SpyStore(context: Context) {
     /** Заменяет архив содержимым файла. Бросает исключение, если это не база SQLite. */
     fun importFrom(input: InputStream) {
         synchronized(lock) {
-            val tmp = File(appContext.cacheDir, "spy_import.db")
+            val target = dbFile()
+            target.parentFile?.mkdirs()
+            val tmp = File.createTempFile("spy_import", ".db", target.parentFile)
             try {
                 tmp.outputStream().use { input.copyTo(it) }
-                val header = ByteArray(16)
-                val read = tmp.inputStream().use { it.read(header) }
-                require(read == 16 && String(header, Charsets.ISO_8859_1).startsWith("SQLite format 3")) {
-                    tr("Это не файл базы данных")
+                SQLiteDatabase.openDatabase(tmp.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    require(db.version == 1)
+                    db.rawQuery("PRAGMA quick_check", null).use { require(it.moveToFirst() && it.getString(0) == "ok") }
+                    listOf(
+                        "chat_id,message_id,sender_id,text,summary,outgoing,date,deleted_at,read_at FROM messages",
+                        "id,chat_id,message_id,old_text,edited_at FROM edits",
+                        "user_id,ts FROM last_seen",
+                    ).forEach { fields ->
+                        db.rawQuery("SELECT $fields LIMIT 0", null).use { it.moveToFirst() }
+                    }
                 }
                 helper.close()
-                tmp.copyTo(dbFile(), overwrite = true)
-                File(dbFile().path + "-wal").delete()
-                File(dbFile().path + "-shm").delete()
+                android.system.Os.rename(tmp.path, target.path)
             } finally {
                 tmp.delete()
             }
         }
-    }
-
-    private companion object {
-        const val DB_NAME = "yougram_spy.db"
     }
 }

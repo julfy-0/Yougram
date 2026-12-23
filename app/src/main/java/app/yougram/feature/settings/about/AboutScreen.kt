@@ -91,7 +91,6 @@ import app.yougram.plugin.PluginApiVersion
 import app.yougram.feature.settings.component.SettingRow
 import app.yougram.feature.settings.component.SettingsPageColumn
 import app.yougram.feature.settings.extras.PrimeEasterEgg
-import app.yougram.feature.settings.telegram.openUrl
 import app.yougram.ota.AppUpdater
 import app.yougram.ota.UpdateState
 import dev.g000sha256.tdl.TdlClient
@@ -142,13 +141,7 @@ fun AboutScreen(
             (client.getOption(name = "version").getOrThrow() as? OptionValueString)?.value
         }.getOrNull() ?: "—"
     }
-    val openUrl = { url: String ->
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-            Toast.makeText(context, tr("Не удалось открыть ссылку"), Toast.LENGTH_SHORT).show()
-        }
-    }
+    val openUrl = app.yougram.core.ui.component.LocalOpenLink.current
 
     var taps by remember { mutableIntStateOf(0) }
     var lastTap by remember { mutableLongStateOf(0L) }
@@ -257,6 +250,7 @@ fun AboutScreen(
                     onClick = { openUrl(TIKTOK_URL) },
                 ),
             ),
+            connected = true,
         )
 
         SectionLabel("Разработчики и благодарности")
@@ -340,21 +334,21 @@ fun AboutScreen(
                     SettingGroup {
                         item {
                             SettingRow(
-                                title = "Экспорт логов",
-                                subtitle = "Отправить разработчику при сбоях",
+                                title = "Экспорт диагностики",
+                                subtitle = "Версии приложения и системы, коды завершения процессов",
                                 icon = Icons.Filled.Share,
                                 onClick = {
                                     showDebug = false
                                     scope.launch {
-                                        val uri = exportLogs(context, tdlibVersion)
+                                        val uri = exportDiagnostics(context, tdlibVersion)
                                         if (uri == null) {
-                                            Toast.makeText(context, tr("Не удалось собрать логи"), Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, tr("Не удалось собрать отчёт"), Toast.LENGTH_SHORT).show()
                                         } else {
                                             val send = Intent(Intent.ACTION_SEND)
                                                 .setType("text/plain")
                                                 .putExtra(Intent.EXTRA_STREAM, uri)
                                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                            context.startActivity(Intent.createChooser(send, "Экспорт логов").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            context.startActivity(Intent.createChooser(send, "Экспорт диагностики").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                         }
                                     }
                                 },
@@ -427,21 +421,22 @@ fun AboutScreen(
     }
 }
 
-/** Собирает logcat приложения в файл в cache/logs и отдаёт content:// Uri для шаринга. */
-private suspend fun exportLogs(context: Context, tdlibVersion: String): android.net.Uri? =
+/** Только технические поля. Не копируем logcat, стектрейсы или тексты ошибок. */
+private suspend fun exportDiagnostics(context: Context, tdlibVersion: String): android.net.Uri? =
     withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.cacheDir, "logs").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
             val file = File(dir, "yougram_log_${System.currentTimeMillis()}.txt")
-            val proc = ProcessBuilder("logcat", "-d", "-v", "threadtime").redirectErrorStream(true).start()
             file.bufferedWriter().use { w ->
                 w.appendLine("Yougram ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), TDLib $tdlibVersion")
                 w.appendLine("Android ${AndroidBuild.VERSION.RELEASE} (API ${AndroidBuild.VERSION.SDK_INT}), ${AndroidBuild.MANUFACTURER} ${AndroidBuild.MODEL}")
-                w.appendLine("----")
-                proc.inputStream.bufferedReader().copyTo(w)
+                if (AndroidBuild.VERSION.SDK_INT >= 30) {
+                    val manager = context.getSystemService(android.app.ActivityManager::class.java)
+                    val reasons = manager?.getHistoricalProcessExitReasons(context.packageName, 0, 6).orEmpty()
+                    w.appendLine("Process exit codes: " + reasons.joinToString { it.reason.toString() })
+                }
             }
-            proc.waitFor()
             FileProvider.getUriForFile(context, "${context.packageName}.files", file)
         }.getOrNull()
     }

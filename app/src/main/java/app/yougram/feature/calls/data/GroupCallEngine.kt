@@ -1,5 +1,7 @@
 package app.yougram.feature.calls.data
 
+import app.yougram.BuildConfig
+
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -180,7 +182,7 @@ class GroupCallEngine(
 
     private suspend fun createInstance(groupCallId: Int): NativeInstance = withContext(Dispatchers.IO) {
         NativeInstance.makeGroup(
-            app, java.io.File(app.cacheDir, "group_call.log").absolutePath, true,
+            app, if (BuildConfig.DEBUG) java.io.File(app.cacheDir, "group_call.log").absolutePath else "", true,
             { ssrc, json -> onPayload(groupCallId, ssrc, json) },
             { uids, levels, voice -> onLevels(uids, levels, voice) },
             { task, ssrcs -> onUnknownSsrcs(task, ssrcs) },
@@ -509,7 +511,7 @@ class GroupCallEngine(
                 val capturer = NativeInstance.createVideoCapturer(screenSink, NativeInstance.CAPTURE_SCREEN)
                 check(capturer != 0L) { "Не удалось начать захват экрана" }
                 val created = try {
-                    NativeInstance.makeGroupScreen(app, java.io.File(app.cacheDir, "group_call_screen.log").absolutePath, capturer) { ssrc, json ->
+                    NativeInstance.makeGroupScreen(app, if (BuildConfig.DEBUG) java.io.File(app.cacheDir, "group_call_screen.log").absolutePath else "", capturer) { ssrc, json ->
                         onScreenPayload(groupCallId, ssrc, json)
                     }
                 } catch (e: Throwable) {
@@ -711,8 +713,10 @@ class GroupCallEngine(
         VideoCapturerDevice.clearScreenSession()
         screenServiceReady.value = false
         val inst = synchronized(lock) { instance.also { instance = null } }
+        // Камеру освобождаем до остановки экземпляра: поздний кадр не должен попасть в удалённый источник.
+        // Выключенная кнопкой камера тоже ещё держит свой поток, поэтому условия по cameraOn нет.
+        if (s != null) withContext(Dispatchers.IO) { runCatching { VideoCapturerDevice.releaseAllCameras() } }
         if (inst != null) withContext(Dispatchers.IO) { runCatching { inst.stopGroup() } }
-        if (s?.cameraOn == true) withContext(Dispatchers.IO) { runCatching { VideoCapturerDevice.releaseAllCameras() } }
         resetMaps()
         runCatching { audio.stop() }
         GroupCallService.stop(app)

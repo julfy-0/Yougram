@@ -189,11 +189,19 @@ class PluginApi(
             }
             JSONObject().put("ok", true).put("result", JSONObject.wrap(result) ?: JSONObject.NULL).toString()
         } catch (t: Throwable) {
+            val expected = t is IllegalArgumentException || t is IllegalStateException || t is org.json.JSONException ||
+                t is kotlinx.coroutines.TimeoutCancellationException
+            val trace = if (expected) "" else "\n" + t.stackTraceToString().lines().take(10).joinToString("\n")
+            if (method != "log") PluginLog.add(pluginId, PluginLog.ERROR, "$method: ${t.message ?: t}$trace")
             JSONObject().put("ok", false).put("error", t.message ?: t.toString()).toString()
         }
     }
 
     private suspend fun dispatch(pid: String, method: String, a: JSONObject): Any? {
+        // An unknown chat may be secret until TDLib provides its type.
+        for (key in listOf("chat_id", "from_chat_id", "to_chat_id")) {
+            if (a.has(key)) require(chats.ordinary(a.getLong(key))) { tr("Чат недоступен плагинам") }
+        }
         val td = telegram.client
         return when (method) {
             // ---- без разрешений ----
@@ -232,6 +240,17 @@ class PluginApi(
             "td_methods" -> TdBridge.list()
             "td_describe" -> TdBridge.describe(a.getString("method"))
 
+            // ---- API 2.5: журнал и перезагрузка ----
+            "log" -> {
+                PluginLog.add(pid, a.optInt("level", PluginLog.INFO), a.getString("message"))
+                true
+            }
+            "reload_self" -> {
+                // Асинхронно: библиотека не должна выгружаться, пока выполняется её же вызов.
+                scope.launch { delay(300); manager.reload(pid) }
+                true
+            }
+
             // ---- chat.read ----
             "get_me" -> TdObjectMapper.toMap(td.getMe().getOrThrow())
             "get_chat" -> TdObjectMapper.toMap(td.getChat(chatId = a.getLong("chat_id")).getOrThrow())
@@ -242,7 +261,7 @@ class PluginApi(
             "get_chats" -> {
                 val limit = a.optInt("limit", 50).coerceIn(1, 200)
                 val list = if (a.optBoolean("archived", false)) chats.archivedChats.value else chats.chats.value
-                list.take(limit).map { c ->
+                list.filter { chats.ordinary(it.id) }.take(limit).map { c ->
                     linkedMapOf<String, Any?>(
                         "id" to c.id,
                         "title" to c.title,
@@ -266,7 +285,8 @@ class PluginApi(
             }
             "search_messages" -> {
                 val page = chats.searchMessages(a.getString("query"), "", a.optInt("limit", 30).coerceIn(1, 100))
-                TdObjectMapper.toMap(page)
+                val hits = page.hits.filter { chats.ordinary(it.chatId) }
+                TdObjectMapper.toMap(page.copy(hits = hits, total = if (hits.size == page.hits.size) page.total else hits.size))
             }
             "mark_read" -> {
                 chats.markRead(a.getLong("chat_id"), longsOf(a.getJSONArray("message_ids")))
@@ -288,13 +308,48 @@ class PluginApi(
             }
             "send_photo" -> {
                 val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
-                chats.sendPhoto(a.getLong("chat_id"), file.absolutePath, a.optString("caption", ""))
-                true
+                sendTracked(pid, a, file) { chats.sendPhoto(a.getLong("chat_id"), file.absolutePath, a.optString("caption", "")) }
             }
             "send_document" -> {
                 val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
-                chats.sendDocument(a.getLong("chat_id"), file.absolutePath, a.optString("caption", ""))
-                true
+                sendTracked(pid, a, file) { chats.sendDocument(a.getLong("chat_id"), file.absolutePath, a.optString("caption", "")) }
+            }
+            "send_video" -> {
+                val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
+                val caption = captionOf(a)
+                sendTracked(pid, a, file) {
+                    chats.sendVideoFile(
+                        a.getLong("chat_id"), file.absolutePath,
+                        a.optInt("width", 0), a.optInt("height", 0), a.optInt("duration", 0),
+                        caption, a.optBoolean("streaming", true),
+                    )
+                }
+            }
+            "send_audio" -> {
+                val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
+                val caption = captionOf(a)
+                sendTracked(pid, a, file) {
+                    chats.sendAudioFile(
+                        a.getLong("chat_id"), file.absolutePath,
+                        a.optString("title", ""), a.optString("performer", ""), a.optInt("duration", 0), caption,
+                    )
+                }
+            }
+            "send_voice" -> {
+                val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
+                val caption = captionOf(a)
+                sendTracked(pid, a, file) {
+                    chats.sendVoiceFile(a.getLong("chat_id"), file.absolutePath, a.optInt("duration", 0), caption)
+                }
+            }
+            "send_video_note" -> {
+                val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
+                sendTracked(pid, a, file) {
+                    chats.sendVideoNote(
+                        a.getLong("chat_id"), file.absolutePath,
+                        a.optInt("duration", 0), a.optInt("length", 384).coerceIn(1, 1280),
+                    )
+                }
             }
             "send_sticker" -> {
                 val file = PluginPaths.inside(PluginPaths.dataDir(context, pid), a.getString("path"))
@@ -444,6 +499,58 @@ class PluginApi(
                 true
             }
             else -> error(tr("Неизвестный метод: {0}", method))
+        }
+    }
+
+    // ===================== API 2.5 =====================
+
+    private class UploadWatch(val pid: String, val chatId: Long, val rel: String, var lastPercent: Int = -1)
+
+    private val uploads = ConcurrentHashMap<String, UploadWatch>()
+
+    /** Подпись медиа: entities или parse_mode (html | markdown), как в send_message. */
+    private suspend fun captionOf(a: JSONObject): FormattedText? {
+        val text = a.optString("caption", "")
+        if (text.isBlank()) return null
+        return formattedText(text, a.optString("parse_mode", ""), a.optJSONArray("caption_entities"))
+            ?: FormattedText(text = text, entities = emptyArray())
+    }
+
+    /** Отправка файла с отслеживанием: события upload_progress / upload_done / upload_failed получает только отправивший плагин. */
+    private suspend fun sendTracked(pid: String, a: JSONObject, file: File, send: suspend () -> Unit): Boolean {
+        val key = file.absolutePath
+        if (uploads.size > 200) uploads.clear()
+        uploads[key] = UploadWatch(pid, a.getLong("chat_id"), a.getString("path"))
+        try {
+            send()
+        } catch (t: Throwable) {
+            uploads.remove(key)
+            manager.emitTo(
+                pid, "upload_failed",
+                mapOf("path" to a.getString("path"), "chat_id" to a.getLong("chat_id"), "error" to (t.message ?: t.toString())),
+            )
+            throw t
+        }
+        return true
+    }
+
+    /** Из ChatRepository: любое обновление файла. Нас интересуют только файлы, отправленные плагинами. */
+    fun onFileUpdate(path: String, uploaded: Long, total: Long, active: Boolean, completed: Boolean) {
+        if (uploads.isEmpty() || path.isEmpty()) return
+        val watch = uploads[path] ?: return
+        val percent = if (total > 0) ((uploaded * 100) / total).toInt().coerceIn(0, 100) else 0
+        if (completed) {
+            uploads.remove(path)
+            manager.emitTo(
+                watch.pid, "upload_done",
+                mapOf("path" to watch.rel, "chat_id" to watch.chatId, "size" to total),
+            )
+        } else if (active && percent != watch.lastPercent) {
+            watch.lastPercent = percent
+            manager.emitTo(
+                watch.pid, "upload_progress",
+                mapOf("path" to watch.rel, "chat_id" to watch.chatId, "uploaded" to uploaded, "total" to total, "percent" to percent),
+            )
         }
     }
 
@@ -785,7 +892,7 @@ class PluginApi(
         "methods" to PluginMethods.REQUIRED.keys.sorted(),
     )
 
-    /** td_call{method,params}: read -> chat.read, send* -> chat.send, остальное -> chat.modify; вход/аккаунт/платежи закрыты. */
+    /** Only reviewed TDLib methods may pass through the raw bridge. */
     private suspend fun tdCall(pid: String, a: JSONObject): Any? {
         val name = a.getString("method")
         val kind = TdBridge.kindOf(name)
@@ -797,7 +904,11 @@ class PluginApi(
                 tr("Слишком часто: не больше {0} вызовов за {1} с", THROTTLE_CALLS, THROTTLE_WINDOW_MS / 1000)
             }
         }
-        return TdBridge.call(telegram.client, name, a.optJSONObject("params") ?: JSONObject())
+        val params = a.optJSONObject("params") ?: JSONObject()
+        for (key in listOf("chatId", "chat_id")) {
+            if (params.has(key)) require(chats.ordinary(params.getLong(key))) { tr("Чат недоступен плагинам") }
+        }
+        return TdBridge.call(telegram.client, name, params)
     }
 
     private fun normalizeCommand(raw: String) = raw.lowercase().removePrefix("/")
@@ -956,6 +1067,7 @@ class PluginApi(
 
     /** Плагин выключен/удалён/перезагружается: чистим всё, что он зарегистрировал. */
     fun onPluginStopped(pluginId: String) {
+        uploads.entries.removeIf { it.value.pid == pluginId }
         val prefix = "$pluginId:"
         timers.keys.filter { it.startsWith(prefix) }.forEach { timers.remove(it)?.cancel() }
         requests.keys.filter { it.startsWith(prefix) }.forEach { requests.remove(it)?.cancel() }

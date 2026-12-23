@@ -30,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -61,6 +62,7 @@ class CallService : Service() {
         )
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_ACCEPT -> manager.accept()
@@ -73,7 +75,9 @@ class CallService : Service() {
         }
         if (job == null) {
             job = scope.launch {
-                combine(manager.call, manager.route) { call, route -> call to route }
+                // flatMapLatest: при смене аккаунта следим за менеджером звонков нового контейнера.
+                (application as YougramApp).containerState
+                    .flatMapLatest { c -> combine(c.callManager.call, c.callManager.route) { call, route -> call to route } }
                     .collect { (call, route) -> render(call, route) }
             }
         }

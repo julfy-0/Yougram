@@ -11,12 +11,15 @@ import app.yougram.core.settings.SettingsRepository
 import app.yougram.feature.auth.data.AccountAlreadyAddedException
 import app.yougram.feature.auth.data.AuthRepository
 import app.yougram.feature.auth.data.AuthStep
-import app.yougram.feature.auth.data.CodeVia
+import app.yougram.feature.auth.data.AuthRequestPending
+import app.yougram.feature.auth.data.ResendUnavailable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,45 +36,36 @@ class AuthViewModel(
     val proxies: StateFlow<List<ProxyEntry>> = settings.proxies
     val activeProxyId: StateFlow<String?> = settings.activeProxyId
 
-    data class Ui(val busy: Boolean = false, val error: String? = null)
+    data class Ui(val busy: Boolean = false, val error: String? = null, val existingId: String? = null)
 
     private val _ui = MutableStateFlow(Ui())
     val ui: StateFlow<Ui> = _ui.asStateFlow()
 
-    /** true — пользователь нажал «Изменить номер» / «Войти по номеру» и видит поле телефона поверх шага кода или QR. */
+    /** true — пользователь нажал «Изменить номер» / «Войти по номеру» и видит поле телефона поверх текущего шага. */
     private val _editPhone = MutableStateFlow(false)
     val editPhone: StateFlow<Boolean> = _editPhone.asStateFlow()
-
-    init {
-        // Сервер выбрал Firebase-SMS, который сторонний клиент получить не может: сразу просим другой способ,
-        // как это делает официальный клиент (LoginActivity.resendCodeFromSafetyNet).
-        viewModelScope.launch {
-            repository.step.filterIsInstance<AuthStep.EnterCode>().collect { s ->
-                if (s.via == CodeVia.Firebase && s.canResend) repository.fallbackFromFirebase()
-            }
-        }
-    }
 
     fun submitPhone(phone: String) = run(onDone = { _editPhone.value = false }) { repository.sendPhone(phone) }
     fun submitCode(code: String) = run { repository.sendCode(code) }
     fun resendCode() = run { repository.resendCode() }
-    fun submitPassword(password: String) = run { repository.sendPassword(password) }
-
-    fun startQr() {
-        // QR уже запрошен (мы лишь «заглянули» на экран номера из QR) — просто возвращаемся к нему.
-        if (step.value is AuthStep.QrLogin) {
-            _ui.update { Ui() }
-            _editPhone.value = false
-            return
-        }
-        run(onDone = { _editPhone.value = false }) { repository.requestQr() }
+    fun fallbackFromFirebase(expected: AuthStep.EnterCode) {
+        if (!_editPhone.value && step.value == expected) run { repository.fallbackFromFirebase(expected) }
     }
+    fun submitPassword(password: String) = run { repository.sendPassword(password) }
+    fun submitEmail(email: String) = run { repository.sendEmail(email) }
+    fun submitEmailCode(code: String) = run { repository.sendEmailCode(code) }
+    fun register(firstName: String, lastName: String) = run { repository.register(firstName, lastName) }
+    fun retryInitialization() = run { repository.retryInitialization() }
+    fun startQr() = run(onDone = { _editPhone.value = false }) { repository.requestQr() }
+    fun cancelQr() = run { repository.cancelQr() }
+
     fun startEditPhone() {
-        _ui.update { Ui() }
+        if (_ui.value.busy) return
+        clearError()
         _editPhone.value = true
     }
     fun cancelEditPhone() {
-        _ui.update { Ui() }
+        clearError()
         _editPhone.value = false
     }
 
@@ -82,22 +76,31 @@ class AuthViewModel(
 
     /** Ошибка исчезает, как только пользователь начинает править поле. */
     fun clearError() {
-        _ui.update { if (it.error != null) it.copy(error = null) else it }
+        _ui.update { if (it.error != null || it.existingId != null) it.copy(error = null, existingId = null) else it }
     }
 
     private fun run(onDone: () -> Unit = {}, block: suspend () -> Unit) {
-        // Повторное нажатие, пока запрос идёт, даёт TDLib «Call to … unexpected».
         if (_ui.value.busy) return
-        _ui.update { Ui(busy = true) }
+        _ui.value = Ui(busy = true)
+        val submittedStep = step.value
         viewModelScope.launch {
-            _ui.update { Ui(busy = true) }
             try {
-                block()
-                _ui.update { Ui() }
+                withTimeout(30_000) { block() }
                 onDone()
+                _ui.value = Ui()
+            } catch (e: AccountAlreadyAddedException) {
+                _ui.value = if (step.value == submittedStep) Ui(existingId = e.accountId) else Ui()
+            } catch (_: TimeoutCancellationException) {
+                _ui.value = Ui(error = tr("Telegram не ответил. Проверьте сеть или прокси и повторите попытку"))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                android.util.Log.w("YougramAuth", "auth request failed: ${e.message}")
-                _ui.update { Ui(error = humanize(e.message)) }
+                val error = when (e) {
+                    is AuthRequestPending -> tr("Telegram ещё обрабатывает запрос. Проверьте текущий шаг входа")
+                    is ResendUnavailable -> tr("Telegram пока не разрешает повторную отправку кода")
+                    else -> humanize(e.message)
+                }
+                _ui.value = if (step.value == submittedStep) Ui(error = error) else Ui()
             }
         }
     }
@@ -105,12 +108,16 @@ class AuthViewModel(
     private fun humanize(raw: String?): String {
         val m = raw.orEmpty()
         return when {
-            m.contains(AccountAlreadyAddedException.MESSAGE, true) ->
-                tr("Этот номер уже добавлен в Yougram. Переключитесь на него в списке аккаунтов")
-            m.contains("unexpected", true) -> tr("Соединение ещё не готово. Подождите секунду и повторите")
+            m.contains("EMAIL_INVALID", true) -> tr("Проверьте адрес электронной почты")
+            m.contains("EMAIL_VERIFY_EXPIRED", true) -> tr("Код из письма устарел. Запросите новый")
+            m.contains("EMAIL_CODE_INVALID", true) || m.contains("CODE_INVALID", true) -> tr("Неверный код")
+            m.contains("FIRSTNAME_INVALID", true) -> tr("Проверьте имя")
+            m.contains("LASTNAME_INVALID", true) -> tr("Проверьте фамилию")
+            m.contains("API_ID_INVALID", true) -> tr("Telegram отклонил параметры приложения. Обновите Yougram")
+            m.contains("unexpected", true) -> tr("Шаг входа изменился. Проверьте, что сейчас запрашивает Telegram")
             m.contains("PHONE_NUMBER_INVALID", true) -> tr("Неверный номер телефона")
             m.contains("PHONE_NUMBER_BANNED", true) -> tr("Этот номер заблокирован в Telegram")
-            m.contains("PHONE_CODE_EMPTY", true) || m.contains("PHONE_CODE_INVALID", true) -> tr("Неверный код")
+            m.contains("PHONE_CODE_EMPTY", true) -> tr("Неверный код")
             m.contains("PHONE_CODE_EXPIRED", true) -> tr("Код устарел, запросите новый")
             m.contains("PASSWORD_HASH_INVALID", true) -> tr("Неверный пароль")
             m.contains("PHONE_NUMBER_FLOOD", true) ->

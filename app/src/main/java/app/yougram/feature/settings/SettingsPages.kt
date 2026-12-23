@@ -48,7 +48,6 @@ import app.yougram.feature.settings.general.AccentColorsScreen
 import app.yougram.feature.settings.general.EmojiStatusScreen
 import app.yougram.feature.settings.general.MyPublicChatsScreen
 import app.yougram.feature.settings.general.NetworkUsageScreen
-import app.yougram.feature.settings.general.PassportScreen
 import app.yougram.feature.settings.general.NotificationExceptionsScreen
 import app.yougram.feature.settings.general.NotificationsScreen
 import app.yougram.feature.settings.general.PowerSavingScreen
@@ -138,7 +137,7 @@ fun SettingsPageContent(
             SettingsPage.Plugins -> PluginStoreScreen(container.plugins, contentPadding)
             SettingsPage.PluginsNew -> PluginStoreScreen(container.plugins, contentPadding, newOnly = true)
             SettingsPage.PluginManager -> PluginsScreen(container.plugins, contentPadding)
-            SettingsPage.Archive -> ArchiveScreen(container.chatRepository, contentPadding, onOpenChat)
+            SettingsPage.Archive -> ArchiveScreen(container.chatRepository, contentPadding, onOpenChat, onOpenProfile)
             SettingsPage.Devices -> DevicesScreen(details, contentPadding)
             SettingsPage.PowerSaving -> PowerSavingScreen(container.settings, contentPadding)
             SettingsPage.CreateGroup, SettingsPage.CreateChannel -> CreateChatScreen(
@@ -172,7 +171,6 @@ fun SettingsPageContent(
             SettingsPage.Business -> BusinessScreen(contentPadding)
             SettingsPage.EmojiStatus -> EmojiStatusScreen(container.chatRepository, container.telegram.client, contentPadding)
             SettingsPage.AccentColors -> AccentColorsScreen(container.telegram.client, container.telegram.accentColors, container.chatRepository, contentPadding)
-            SettingsPage.Passport -> PassportScreen(container.telegram.client, contentPadding)
             SettingsPage.PublicChats -> MyPublicChatsScreen(container.groupAdmin, contentPadding, onOpenChat)
             SettingsPage.CreateHub -> CreateHubScreen(container.accountManager, contentPadding, onNavigate)
             SettingsPage.SystemHub -> SystemHubScreen(contentPadding, onNavigate)

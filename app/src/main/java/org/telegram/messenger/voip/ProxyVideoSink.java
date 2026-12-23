@@ -11,6 +11,11 @@ import org.webrtc.VideoSink;
 public class ProxyVideoSink implements VideoSink {
     private VideoSink target;
 
+    /** Время (uptime, мс) последнего пришедшего кадра, даже если экран ещё не подключён. */
+    private volatile long lastFrameAt;
+
+    public long lastFrameAt() { return lastFrameAt; }
+
     public synchronized void setTarget(VideoSink newTarget) {
         target = newTarget;
     }
@@ -22,6 +27,7 @@ public class ProxyVideoSink implements VideoSink {
 
     @Override
     public synchronized void onFrame(VideoFrame frame) {
+        lastFrameAt = android.os.SystemClock.uptimeMillis();
         VideoSink t = target;
         if (t == null) return;
         try {

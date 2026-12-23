@@ -2,6 +2,8 @@
 
 package app.yougram.feature.settings.appearance
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
 import app.yougram.core.i18n.tr
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
@@ -164,7 +166,7 @@ private fun AppIconTile(icon: AppIcon, selected: Boolean, onClick: () -> Unit, m
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val container by animateColorAsState(
-        targetValue = if (selected) scheme.secondaryContainer else Color.Transparent,
+        targetValue = if (selected) scheme.selectionFill else Color.Transparent,
         animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "iconTile",
     )
@@ -191,17 +193,17 @@ private fun AppIconTile(icon: AppIcon, selected: Boolean, onClick: () -> Unit, m
             IconPreview(icon, previewShape, 64.dp)
             if (selected) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(scheme.primary),
+                    Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(scheme.surface),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = scheme.selectionInk, modifier = Modifier.size(14.dp))
                 }
             }
         }
         Text(
             icon.title,
             style = if (selected) MaterialTheme.typography.labelMediumEmphasized else MaterialTheme.typography.labelMedium,
-            color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+            color = if (selected) scheme.selectionInk else scheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

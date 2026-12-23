@@ -8,6 +8,8 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import app.yougram.feature.stories.ui.LocalCreateStory
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.runtime.Composable
@@ -33,10 +35,11 @@ fun CreateHubScreen(
     contentPadding: PaddingValues,
     onNavigate: (SettingsPage) -> Unit,
 ) {
+    val createStory = LocalCreateStory.current
     var confirmAdd by remember { mutableStateOf(false) }
     CompositionLocalProvider(LocalExpressiveSettings provides true) {
         SettingsPageColumn(contentPadding) {
-            ExpressiveSectionHeader("Новый чат")
+            ExpressiveSectionHeader("Создать")
             HubTileGrid(
                 listOf(
                     HubTile(
@@ -52,6 +55,13 @@ fun CreateHubScreen(
                         icon = Icons.Filled.Campaign,
                         polygon = MaterialShapes.Clover4Leaf,
                         onClick = { onNavigate(SettingsPage.CreateChannel) },
+                    ),
+                    HubTile(
+                        title = "Моя история",
+                        subtitle = "Фото или видео",
+                        icon = Icons.Filled.AddPhotoAlternate,
+                        polygon = MaterialShapes.Circle,
+                        onClick = createStory,
                     ),
                     HubTile(
                         title = "Мои публичные каналы",

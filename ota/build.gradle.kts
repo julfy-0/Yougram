@@ -24,6 +24,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // StateFlow / CoroutineScope входят в публичный API модуля.
     api(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)

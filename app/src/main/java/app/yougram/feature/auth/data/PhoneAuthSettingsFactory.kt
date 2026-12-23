@@ -9,7 +9,6 @@ import android.telephony.PhoneNumberUtils
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
-import android.util.Log
 import dev.g000sha256.tdl.dto.PhoneNumberAuthenticationSettings
 
 /**
@@ -61,9 +60,8 @@ class PhoneAuthSettingsFactory(
                     hasUnknownNumber = true
                     if (hasActivatedAccounts()) allowFlashCall = false else isCurrentNumber = false
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 hasUnknownNumber = true
-                Log.w(TAG, "can't read device phone numbers: ${e.message}")
             }
         }
 
@@ -90,8 +88,8 @@ class PhoneAuthSettingsFactory(
         try {
             val line1 = context.getSystemService(TelephonyManager::class.java)?.line1Number
             if (!line1.isNullOrEmpty()) numbers.add(line1)
-        } catch (e: Exception) {
-            Log.w(TAG, "line1Number: ${e.message}")
+        } catch (_: Exception) {
+            // SIM details are optional and must not enter logs.
         }
         try {
             val manager = context.getSystemService(SubscriptionManager::class.java)
@@ -105,14 +103,13 @@ class PhoneAuthSettingsFactory(
                     if (!number.isNullOrEmpty()) numbers.add(number)
                 }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "subscriptions: ${e.message}")
+        } catch (_: Exception) {
+            // SIM details are optional and must not enter logs.
         }
         return numbers
     }
 
     companion object {
-        private const val TAG = "YougramAuth"
 
         /**
          * Flash-звонок: код зашит в номер входящего вызова и должен перехватываться приложением

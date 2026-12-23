@@ -69,9 +69,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yougram.core.di.AppContainer
 import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.chat.data.ForumTopicItem
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import app.yougram.core.ui.ChatTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
@@ -92,11 +90,13 @@ fun ChatOrTopics(
     onOpenProfile: (Long) -> Unit,
     onCall: (Long, Boolean) -> Unit,
     onOpenComments: (Long, Long) -> Unit = { _, _ -> },
+    onOpenMessage: (Long, Long) -> Unit,
     showBack: Boolean = true,
+    onChatReady: ((ChatViewModel?) -> Unit)? = null,
 ) {
     val skipCheck = topicId != 0 || messageId != 0L
-    val forum by produceState<Boolean?>(if (skipCheck) false else null, chatId, topicId, messageId) {
-        if (!skipCheck) value = container.chatRepository.isForum(chatId)
+    val forum by produceState<Boolean?>(if (skipCheck) false else null, chatId, skipCheck) {
+        value = !skipCheck && container.chatRepository.isForum(chatId)
     }
     val byTopics by SavedViewPrefs.state(LocalContext.current).collectAsState()
     val checkSaved = byTopics && !skipCheck
@@ -126,6 +126,7 @@ fun ChatOrTopics(
             onOpenProfile = onOpenProfile,
             onCall = onCall,
             onOpenComments = onOpenComments,
+            onOpenMessage = onOpenMessage,
             showBack = showBack,
         )
 
@@ -140,6 +141,14 @@ fun ChatOrTopics(
                     topicId = topicId,
                 ),
             )
+            androidx.compose.runtime.DisposableEffect(vm, onChatReady) {
+                onChatReady?.invoke(vm)
+                onDispose { onChatReady?.invoke(null) }
+            }
+            // The same ViewModel can survive a two-pane navigation.
+            androidx.compose.runtime.LaunchedEffect(vm, messageId) {
+                if (messageId != 0L && messageId != vm.initialMessageId) vm.jumpTo(messageId)
+            }
             ChatScreen(
                 container = container,
                 viewModel = vm,
@@ -148,6 +157,7 @@ fun ChatOrTopics(
                 onOpenProfile = onOpenProfile,
                 onCall = onCall,
                 onOpenComments = onOpenComments,
+                onOpenMessage = onOpenMessage,
                 showBack = showBack,
             )
         }
@@ -309,7 +319,7 @@ private fun TopicRow(topic: ForumTopicItem, onClick: () -> Unit) {
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    formatTopicTime(topic.lastDate),
+                    ChatTime.preview(topic.lastDate, rollingDay = true),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -349,12 +359,4 @@ private fun TopicRow(topic: ForumTopicItem, onClick: () -> Unit) {
             }
         }
     }
-}
-
-private fun formatTopicTime(date: Int): String {
-    if (date == 0) return ""
-    val ms = date * 1000L
-    val dayMs = 24L * 60 * 60 * 1000
-    val pattern = if (System.currentTimeMillis() - ms < dayMs) "HH:mm" else "dd.MM"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(Date(ms))
 }

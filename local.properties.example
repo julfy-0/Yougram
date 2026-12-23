@@ -5,6 +5,12 @@ TG_API_ID=0
 TG_API_HASH=
 GOOGLE_FONTS_API_KEY=
 
+# Для релиза можно отдельно указать абсолютные пути к файлам вне проекта.
+# В первом файле нужны TG_API_ID и TG_API_HASH, во втором — KS_FILE, KS_PASS,
+# KS_ALIAS и, если отличается от пароля хранилища, KEY_PASS.
+# RELEASE_TG_PROPERTIES=/path/to/telegram.properties
+# RELEASE_SIGNING_PROPERTIES=/path/to/signing.properties
+
 # Шаблон запроса локальной ИИ-модели: gemma (Gemma 3 1B/270M) или chatml (Qwen2.5).
 # Файл модели .task и шаблон должны совпадать. По умолчанию gemma.
 AI_MODEL_TEMPLATE=gemma

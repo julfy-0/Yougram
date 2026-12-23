@@ -1,5 +1,6 @@
 package app.yougram.feature.chat.ui
 
+import app.yougram.core.ui.theme.selectionChipColors
 import app.yougram.core.ui.motionBlurHorizontal
 import app.yougram.core.i18n.tr
 import android.graphics.Bitmap
@@ -370,6 +371,7 @@ fun MediaComposerDialog(
                     )
                     presets.forEach { (label, r) ->
                         FilterChip(
+                            colors = selectionChipColors(),
                             selected = ratioLock == r,
                             onClick = {
                                 ratioLock = r
@@ -396,7 +398,7 @@ fun MediaComposerDialog(
                         }
                     Spacer(Modifier.weight(1f))
                     listOf(0.006f, 0.012f, 0.024f).forEach { w ->
-                        FilterChip(selected = brushWidth == w, onClick = { brushWidth = w }, label = { Text(if (w < 0.01f) "•" else if (w < 0.02f) "●" else "⬤") })
+                        FilterChip(colors = selectionChipColors(), selected = brushWidth == w, onClick = { brushWidth = w }, label = { Text(if (w < 0.01f) "•" else if (w < 0.02f) "●" else "⬤") })
                     }
                     IconButton(onClick = { val i = strokes.indexOfLast { !it.blur }; if (i >= 0) strokes = strokes.filterIndexed { j, _ -> j != i } }, enabled = strokes.any { !it.blur }) {
                         Icon(Icons.Filled.Undo, tr("Отменить"), tint = Color.White)
@@ -426,7 +428,7 @@ fun MediaComposerDialog(
                     }
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextFont.entries.forEach { f ->
-                            FilterChip(selected = textFont == f, onClick = { textFont = f; editLastText { it.copy(font = f) } }, label = { Text(f.label) })
+                            FilterChip(colors = selectionChipColors(), selected = textFont == f, onClick = { textFont = f; editLastText { it.copy(font = f) } }, label = { Text(f.label) })
                         }
                     }
                     Row(
@@ -448,7 +450,7 @@ fun MediaComposerDialog(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Проведите пальцем по тому, что надо скрыть", color = Color.White.copy(alpha = 0.8f), modifier = Modifier.weight(1f))
                     listOf(0.006f, 0.012f, 0.024f).forEach { w ->
-                        FilterChip(selected = brushWidth == w, onClick = { brushWidth = w }, label = { Text(if (w < 0.01f) "•" else if (w < 0.02f) "●" else "⬤") })
+                        FilterChip(colors = selectionChipColors(), selected = brushWidth == w, onClick = { brushWidth = w }, label = { Text(if (w < 0.01f) "•" else if (w < 0.02f) "●" else "⬤") })
                     }
                     IconButton(onClick = { val i = strokes.indexOfLast { it.blur }; if (i >= 0) strokes = strokes.filterIndexed { j, _ -> j != i } }, enabled = strokes.any { it.blur }) {
                         Icon(Icons.Filled.Undo, tr("Отменить"), tint = Color.White)
@@ -506,7 +508,7 @@ fun MediaComposerDialog(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         CurveChannel.entries.forEach { c ->
-                            FilterChip(selected = curveChannel == c, onClick = { curveChannel = c }, label = { Text(c.label) })
+                            FilterChip(colors = selectionChipColors(), selected = curveChannel == c, onClick = { curveChannel = c }, label = { Text(c.label) })
                         }
                         TextButton(
                             onClick = { curves = curves.with(curveChannel, Curves().channel(curveChannel)) },
@@ -522,7 +524,7 @@ fun MediaComposerDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         FilterPreset.entries.forEach { p ->
-                            FilterChip(selected = adjust.preset == p, onClick = { adjust = adjust.copy(preset = p) }, label = { Text(p.label) })
+                            FilterChip(colors = selectionChipColors(), selected = adjust.preset == p, onClick = { adjust = adjust.copy(preset = p) }, label = { Text(p.label) })
                         }
                     }
                     Column(Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
@@ -559,11 +561,13 @@ fun MediaComposerDialog(
                     if (videoSize != null) {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
+                                colors = selectionChipColors(),
                                 selected = videoCropRect == null,
                                 onClick = { if (!busy) { videoCropRect = null; videoLock = null } },
                                 label = { Text("Кадр: весь") },
                             )
                             FilterChip(
+                                colors = selectionChipColors(),
                                 selected = videoCropRect != null && videoLock == null,
                                 onClick = { if (!busy) { videoLock = null; if (videoCropRect == null) videoCropRect = Rect(0.1f, 0.1f, 0.9f, 0.9f) } },
                                 label = { Text("Свободно") },
@@ -572,6 +576,7 @@ fun MediaComposerDialog(
                                 "1:1" to 1f, "4:3" to 4f / 3, "3:4" to 3f / 4, "16:9" to 16f / 9, "9:16" to 9f / 16,
                             ).forEach { (label, r) ->
                                 FilterChip(
+                                    colors = selectionChipColors(),
                                     selected = videoLock == r && videoCropRect != null,
                                     onClick = {
                                         val sz = videoSize
@@ -587,20 +592,20 @@ fun MediaComposerDialog(
                         if (isGif) {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 GifSpeed.entries.forEach { sp ->
-                                    FilterChip(selected = gifSpeed == sp, onClick = { if (!busy) gifSpeed = sp }, label = { Text("Скорость ${sp.label}") })
+                                    FilterChip(colors = selectionChipColors(), selected = gifSpeed == sp, onClick = { if (!busy) gifSpeed = sp }, label = { Text("Скорость ${sp.label}") })
                                 }
-                                FilterChip(selected = gifReverse, onClick = { if (!busy) gifReverse = !gifReverse }, label = { Text("Наоборот") })
+                                FilterChip(colors = selectionChipColors(), selected = gifReverse, onClick = { if (!busy) gifReverse = !gifReverse }, label = { Text("Наоборот") })
                             }
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilterChip(selected = gifSize == null, onClick = { if (!busy) gifSize = null }, label = { Text("Размер: исходный") })
+                                FilterChip(colors = selectionChipColors(), selected = gifSize == null, onClick = { if (!busy) gifSize = null }, label = { Text("Размер: исходный") })
                                 GifSize.entries.sortedByDescending { it.side }.forEach { gs ->
-                                    FilterChip(selected = gifSize == gs, onClick = { if (!busy) gifSize = gs }, label = { Text("до ${gs.label} px") })
+                                    FilterChip(colors = selectionChipColors(), selected = gifSize == gs, onClick = { if (!busy) gifSize = gs }, label = { Text("до ${gs.label} px") })
                                 }
                             }
                         } else {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 VideoQuality.entries.forEach { q ->
-                                    FilterChip(selected = videoQuality == q, onClick = { if (!busy) videoQuality = q }, label = { Text(if (q == VideoQuality.ORIGINAL) "Качество: исходное" else q.label) })
+                                    FilterChip(colors = selectionChipColors(), selected = videoQuality == q, onClick = { if (!busy) videoQuality = q }, label = { Text(if (q == VideoQuality.ORIGINAL) "Качество: исходное" else q.label) })
                                 }
                             }
                         }

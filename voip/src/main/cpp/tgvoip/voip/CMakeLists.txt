@@ -104,7 +104,7 @@ add_library(tgcalls_tp STATIC
         third_party/usrsctplib/user_socket.c
 )
 target_compile_options(tgcalls_tp PUBLIC
-        -finline-functions -ffast-math -Os )
+        -finline-functions -ffast-math -fno-finite-math-only -Os )
 set_target_properties(tgcalls_tp PROPERTIES
         ANDROID_ARM_MODE arm)
 target_compile_definitions(tgcalls_tp PUBLIC
@@ -1495,7 +1495,7 @@ add_library(tgcalls STATIC
 #        voip/third_party/jni_zero/jni_zero.cc
 )
 target_compile_options(tgcalls PUBLIC
-        -Wall -finline-functions -ffast-math)
+        -Wall -finline-functions -ffast-math -fno-finite-math-only)
 set_target_properties(tgcalls PROPERTIES
         ANDROID_ARM_MODE arm)
 target_compile_definitions(tgcalls PUBLIC
@@ -1683,7 +1683,7 @@ add_library(voipandroid STATIC
         voip/org_telegram_messenger_voip_Instance.cpp
 )
 target_compile_options(voipandroid PUBLIC
-        -Wall -finline-functions -ffast-math -fexceptions)
+        -Wall -finline-functions -ffast-math -fno-finite-math-only -fexceptions)
 set_target_properties(voipandroid PROPERTIES
         ANDROID_ARM_MODE arm)
 target_compile_definitions(voipandroid PUBLIC

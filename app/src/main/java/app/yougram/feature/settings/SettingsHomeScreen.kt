@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Archive
@@ -137,7 +138,6 @@ enum class SettingsPage(val title: String) {
     Business("Telegram для бизнеса"),
     EmojiStatus("Эмодзи-статус"),
     AccentColors("Цвета профиля и имени"),
-    Passport("Паспорт"),
     TelegramHub("Telegram"),
     CreateHub("Создать / Добавить"),
     SystemHub("Система"),
@@ -157,7 +157,7 @@ enum class SettingsPage(val title: String) {
             CreateGroup, CreateChannel, PublicChats -> CreateHub
             Ghost, Spy, MessageFilters, HiddenChats, MessageNotes, AutoReply -> Extras
             SharedFilters, ShadowBan -> MessageFilters
-            Premium, Stars, Business, EmojiStatus, AccentColors, Passport -> TelegramHub
+            Premium, Stars, Business, EmojiStatus, AccentColors -> TelegramHub
             Update -> Home
             else -> Home
         }
@@ -258,7 +258,7 @@ fun SettingsHomeScreen(
                         subtitle = "Оформление, безопасность и т.д.",
                         icon = Icons.Filled.Extension,
                         polygon = MaterialShapes.Clover4Leaf,
-                        onClick = { onNavigate(SettingsPage.Plugins) },
+                        onClick = { onNavigate(SettingsPage.PluginManager) },
                     ),
                     HubTile(
                         title = "О приложении",
@@ -397,7 +397,8 @@ internal fun homeEntries(devices: String?, language: String?): List<HomeEntry> =
     HomeEntry("create", "Создать / Добавить", "Группа, канал, аккаунт", Icons.Filled.Add, null, SettingsPage.CreateHub),
     HomeEntry("archive", "Архивы", "Архивные чаты", Icons.Filled.Archive, null, SettingsPage.Archive),
     HomeEntry("notifications", "Уведомления", "Звуки, сигналы, бейджи", Icons.Filled.Notifications, null, SettingsPage.Notifications),
-    HomeEntry("system", "Система", "Данные и память, язык, энергосбережение", Icons.Filled.Settings, language, SettingsPage.SystemHub),
+    HomeEntry("storage", "Данные и память", "Очистка кэша, автозагрузка, трафик", androidx.compose.material.icons.Icons.Filled.Storage, null, SettingsPage.DataStorage),
+    HomeEntry("system", "Система", "Язык, энергосбережение и сеть", Icons.Filled.Settings, language, SettingsPage.SystemHub),
     HomeEntry("telegram", "Telegram", "Premium, Звёзды, Бизнес, подарки, помощь", Icons.Filled.Star, null, SettingsPage.TelegramHub),
 )
 

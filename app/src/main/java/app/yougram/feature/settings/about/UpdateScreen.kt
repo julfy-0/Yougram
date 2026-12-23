@@ -4,7 +4,6 @@ package app.yougram.feature.settings.about
 
 import app.yougram.core.i18n.tr
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,11 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import app.yougram.core.ui.component.Button
 import app.yougram.core.ui.component.LinearWavyProgressIndicator
@@ -49,9 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -63,7 +61,6 @@ import app.yougram.core.ui.glass.BackdropState
 import app.yougram.core.ui.glass.glass
 import app.yougram.core.ui.glass.plateColor
 import app.yougram.feature.settings.component.ExpressiveSectionHeader
-import app.yougram.feature.settings.component.HubSummaryCard
 import app.yougram.feature.settings.component.LocalExpressiveSettings
 import app.yougram.feature.settings.component.SettingGroup
 import app.yougram.feature.settings.component.SettingRow
@@ -84,7 +81,7 @@ internal fun YougramAboutBanner(modifier: Modifier = Modifier) {
         HalloweenAboutBanner(modifier)
         return
     }
-    if (app.yougram.feature.splash.ui.WinterEvent.isActive()) {
+    if (app.yougram.feature.splash.ui.WinterEvent.showSnow()) {
         WinterAboutBanner(modifier)
         return
     }
@@ -102,7 +99,7 @@ internal fun YougramAboutBanner(modifier: Modifier = Modifier) {
  * Сверху баннер и сводная карточка состояния (доступна версия / последняя версия / проверка / ошибка),
  * ниже список изменений и сведения о клиенте. Кнопка действия («Скачать» → прогресс → «Установить»,
  * а если обновления нет — «Проверить») закреплена внизу на стеклянной панели — см. [UpdateGlassBar],
- * её рисует MainScreen вместо нижней навигации.
+ * её рисует MainScreen над нижней навигацией.
  */
 @Composable
 fun UpdateScreen(
@@ -138,44 +135,13 @@ fun UpdateScreen(
     )
     CompositionLocalProvider(LocalExpressiveSettings provides true) {
         SettingsPageColumn(padding) {
-            if (info != null) {
-                val stage = when (val s = state) {
-                    is UpdateState.Downloading -> tr("Загрузка {0}%", (s.progress * 100).toInt())
-                    is UpdateState.Ready -> tr("Готово к установке")
-                    else -> tr("Можно скачать")
-                }
-                HubSummaryCard(
-                    title = tr("Доступна версия {0}", info.versionName),
-                    subtitle = tr("Сейчас установлена v{0}", BuildConfig.VERSION_NAME),
-                    icon = Icons.Filled.SystemUpdate,
-                    polygon = MaterialShapes.SoftBurst,
-                    chips = listOf(stage to true),
-                )
-                if (info.notes.isNotBlank()) {
-                    val lines = remember(info) { info.notes.changelogLines() }
-                    ExpressiveSectionHeader("Что нового", count = lines.size.takeIf { it > 0 })
-                    ChangelogCard(lines)
-                }
-            } else {
-                // Обновления нет (или ещё проверяем / ошибка).
-                when (val s = state) {
-                    UpdateState.Idle, UpdateState.Checking -> HubSummaryCard(
-                        title = tr("Проверка обновлений…"),
-                        subtitle = tr("Сейчас установлена v{0}", BuildConfig.VERSION_NAME),
-                        icon = Icons.Filled.Sync,
-                        polygon = MaterialShapes.Clover4Leaf,
-                        chips = emptyList(),
-                    )
-                    UpdateState.UpToDate -> HubSummaryCard(
-                        title = tr("Установлена последняя версия"),
-                        subtitle = tr("Сейчас установлена v{0}", BuildConfig.VERSION_NAME),
-                        icon = Icons.Filled.CheckCircle,
-                        polygon = MaterialShapes.Cookie9Sided,
-                        chips = emptyList(),
-                    )
-                    is UpdateState.Error -> UpdateErrorCard(s.message)
-                    else -> Unit
-                }
+            UpdateStatus(state, info)
+            app.yougram.feature.update.BetaUpdateCard(client)
+            if (state is UpdateState.Error) UpdateErrorCard((state as UpdateState.Error).message)
+            if (info != null && info.notes.isNotBlank()) {
+                val lines = remember(info) { info.notes.changelogLines() }
+                ExpressiveSectionHeader("Что нового", count = lines.size.takeIf { it > 0 })
+                ChangelogCard(lines)
             }
 
             ExpressiveSectionHeader("О клиенте")
@@ -190,7 +156,7 @@ fun UpdateScreen(
                 item {
                     SettingRow(
                         title = "Версия API",
-                        subtitle = "Telegram API (TDLib)",
+                        subtitle = "Библиотека Telegram (TDLib)",
                         icon = Icons.Filled.Info,
                         value = tdlibVersion,
                     )
@@ -205,6 +171,49 @@ fun UpdateScreen(
             }
             Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+@Composable
+private fun UpdateStatus(state: UpdateState, info: UpdateInfo?) {
+    val scheme = MaterialTheme.colorScheme
+    val isError = state is UpdateState.Error
+    val checking = state == UpdateState.Checking
+    val label = when (state) {
+        UpdateState.Idle -> "Обновление Yougram"
+        UpdateState.Checking -> "Проверяем обновления…"
+        UpdateState.UpToDate -> "У вас последняя версия"
+        is UpdateState.Available -> "Доступно обновление"
+        is UpdateState.Downloading -> "Скачиваем обновление…"
+        is UpdateState.Ready -> "Обновление готово"
+        is UpdateState.Error -> "Ошибка обновления"
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
+            val ink = if (isError) scheme.onErrorContainer else scheme.onPrimaryContainer
+            val fill = if (isError) scheme.errorContainer else scheme.primaryContainer
+            if (app.yougram.core.ui.rememberReduceMotion()) {
+                Box(Modifier.size(200.dp).background(fill, MaterialShapes.Cookie9Sided.toShape()))
+            } else {
+                app.yougram.core.ui.component.ShapeLoadingIndicator(color = fill, size = 200.dp)
+            }
+            if (checking) androidx.compose.material3.CircularProgressIndicator(Modifier.size(72.dp), color = ink, strokeWidth = 6.dp)
+            else androidx.compose.material3.Icon(
+                when (state) {
+                    UpdateState.UpToDate, is UpdateState.Ready -> Icons.Filled.Check
+                    is UpdateState.Error -> Icons.Filled.Close
+                    else -> Icons.Filled.SystemUpdate
+                }, null, Modifier.size(104.dp), tint = ink,
+            )
+        }
+        Text(label, fontSize = 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = scheme.onSurface)
+        Text("Yougram ${info?.versionName ?: BuildConfig.VERSION_NAME}", fontSize = 15.sp,
+            color = scheme.onSurfaceVariant)
     }
 }
 
@@ -277,11 +286,11 @@ private fun UpdateErrorCard(message: String) {
 }
 
 /** Дополнительный нижний отступ страницы под панель с кнопкой (поверх отступа под обычную нижнюю панель). */
-private val UpdateBarExtraPadding = 40.dp
+private val UpdateBarExtraPadding = 96.dp
 
 /**
  * Нижняя панель страницы обновления: тот же «стеклянный» стиль с размытием, что у остальных панелей клиента.
- * В MainScreen показывается вместо нижней навигации, пока открыта страница «Обновление».
+ * В MainScreen показывается над нижней навигацией, пока открыта страница «Обновление».
  */
 @Composable
 fun UpdateGlassBar(
@@ -325,8 +334,8 @@ private fun UpdateActions(updater: AppUpdater, s: UpdateState) {
             is UpdateState.Available -> "Скачать"
             is UpdateState.Downloading -> "Загрузка…"
             is UpdateState.Ready -> "Установить"
-            UpdateState.Checking, UpdateState.Idle -> "Проверка…"
-            UpdateState.UpToDate, is UpdateState.Error -> "Проверить"
+            UpdateState.Checking -> "Проверка…"
+            UpdateState.Idle, UpdateState.UpToDate, is UpdateState.Error -> "Проверить обновления"
         }
         Button(
             onClick = {
@@ -335,12 +344,12 @@ private fun UpdateActions(updater: AppUpdater, s: UpdateState) {
                     is UpdateState.Ready -> if (!updater.install()) {
                         Toast.makeText(context, tr("Разрешите установку из этого приложения и нажмите снова"), Toast.LENGTH_LONG).show()
                     }
-                    UpdateState.UpToDate, is UpdateState.Error -> updater.check()
+                    UpdateState.Idle, UpdateState.UpToDate, is UpdateState.Error -> updater.check()
                     else -> Unit
                 }
             },
-            enabled = s !is UpdateState.Downloading && s !is UpdateState.Checking && s !is UpdateState.Idle,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
+            enabled = s !is UpdateState.Downloading && s !is UpdateState.Checking,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         ) { Text(label, style = MaterialTheme.typography.titleMedium) }
     }
 }

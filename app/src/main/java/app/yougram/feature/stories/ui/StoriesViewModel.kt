@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Лента историй для списка чатов. Всегда содержит «Моя история» первой, даже если историй нет. */
@@ -29,7 +31,8 @@ class StoriesViewModel(
 
     val stories: StateFlow<List<StoryRef>> =
         combine(repository.refs, chats.chats, meta) { refs, chatList, extra ->
-            val byId = chatList.associateBy(ChatItem::id)
+            val wanted = refs.mapTo(HashSet()) { it.chatId }
+            val byId = chatList.filter { it.id in wanted }.associateBy(ChatItem::id)
             refs.map { ref ->
                 val chat = byId[ref.chatId]
                 val m = extra[ref.chatId]
@@ -44,12 +47,17 @@ class StoriesViewModel(
         repository.start()
         // Для авторов, которых нет в списке чатов (или для себя), подтягиваем имя и аватар отдельно.
         viewModelScope.launch {
-            repository.refs.collect { refs ->
+            val loading = mutableSetOf<Long>()
+            repository.refs.map { refs -> refs.map { it.chatId to it.isOwn } }
+                .distinctUntilChanged().collect { refs ->
                 val known = chats.chats.value.map(ChatItem::id).toSet()
-                refs.filter { it.chatId != 0L && (it.isOwn || it.chatId !in known) && it.chatId !in meta.value }
-                    .forEach { ref ->
-                        launch { repository.chatMeta(ref.chatId)?.let { m -> meta.update { it + (ref.chatId to m) } } }
+                for ((id, own) in refs) {
+                    if (id == 0L || (!own && id in known) || id in meta.value || !loading.add(id)) continue
+                    launch {
+                        try { repository.chatMeta(id)?.let { m -> meta.update { it + (id to m) } } }
+                        finally { loading.remove(id) }
                     }
+                }
             }
         }
         viewModelScope.launch {

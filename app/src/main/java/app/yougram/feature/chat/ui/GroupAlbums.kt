@@ -21,15 +21,22 @@ fun List<MessageItem>.groupAlbums(previous: Map<Long, ChatEntry> = emptyMap()): 
             ) j++
         }
         if (j - i < 2) {
-            out += ChatEntry(first.id, first, emptyList(), setOf(first.id)).reuse()
+            val key = first.arrival?.key ?: first.id
+            val cached = previous[key]
+            out += if (cached != null && cached.albumMedia.isEmpty() && cached.message === first) {
+                cached
+            } else {
+                ChatEntry(key, first, emptyList(), setOf(first.id))
+            }
         } else {
             val group = subList(i, j).asReversed()
             val primary = group.firstOrNull { it.text.isNotEmpty() } ?: group.first()
             out += ChatEntry(
-                key = group.first().id,
+                key = group.first().arrival?.key ?: group.first().id,
                 message = primary,
                 albumMedia = group.mapNotNull { it.media },
                 ids = group.map { it.id }.toSet(),
+                arrival = group.first().arrival,
             ).reuse()
         }
         i = j

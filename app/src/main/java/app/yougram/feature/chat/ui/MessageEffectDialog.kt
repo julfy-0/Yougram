@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -40,15 +42,30 @@ import androidx.compose.ui.unit.sp
 import app.yougram.core.i18n.Text
 import app.yougram.feature.chat.data.EffectItem
 
-/** Долгое нажатие на «Отправить» в личном чате: расписание или эффект сообщения. */
 @Composable
-fun SendOptionsDialog(onDismiss: () -> Unit, onSchedule: () -> Unit, onEffect: () -> Unit) {
+fun SendOptionsDialog(
+    onDismiss: () -> Unit,
+    onSilent: () -> Unit,
+    onSchedule: () -> Unit,
+    onEffect: (() -> Unit)?,
+    onPreview: (() -> Unit)?,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Отправить") },
         text = {
             Column {
                 ListItem(
+                    headlineContent = { Text("Отправить без звука") },
+                    leadingContent = { Icon(Icons.Filled.NotificationsOff, null) },
+                    modifier = Modifier.clickable(onClick = onSilent),
+                )
+                if (onPreview != null) ListItem(
+                    headlineContent = { Text("Предпросмотр ссылки") },
+                    leadingContent = { Icon(Icons.Filled.Link, null) },
+                    modifier = Modifier.clickable(onClick = onPreview),
+                )
+                if (onEffect != null) ListItem(
                     headlineContent = { Text("Добавить эффект") },
                     supportingContent = { Text("Анимация при получении сообщения") },
                     leadingContent = { Icon(Icons.Filled.AutoAwesome, null) },

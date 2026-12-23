@@ -32,6 +32,7 @@ fun HashtagSearchScreen(
     container: AppContainer,
     tag: String,
     onBack: () -> Unit,
+    onOpenProfile: (Long) -> Unit,
     onOpenMessage: (chatId: Long, messageId: Long) -> Unit,
 ) {
     val vm: GlobalSearchViewModel = viewModel(
@@ -48,6 +49,7 @@ fun HashtagSearchScreen(
             contentPadding = PaddingValues(top = barHeight + 8.dp, bottom = 24.dp),
             fileState = container.chatRepository::fileState,
             onOpenChat = { onOpenMessage(it, 0L) },
+            onOpenProfile = onOpenProfile,
             onOpenMessage = onOpenMessage,
         )
         Row(

@@ -4,9 +4,6 @@ package app.yougram.feature.settings.telegram
 
 import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.i18n.tr
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material.icons.filled.Close
@@ -63,7 +60,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
@@ -89,13 +85,6 @@ import kotlinx.coroutines.launch
 private const val PREMIUM_BOT = "https://t.me/PremiumBot"
 private const val STARS_DOCS = "https://core.telegram.org/bots/payments-stars"
 
-internal fun openUrl(context: android.content.Context, url: String) {
-    try {
-        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: Exception) {
-        Toast.makeText(context, tr("Не удалось открыть ссылку"), Toast.LENGTH_SHORT).show()
-    }
-}
 
 /** Крупная фигура-значок с медленным вращением, заголовок и пояснение. */
 @Composable
@@ -129,7 +118,7 @@ private fun Hero(icon: ImageVector, polygon: RoundedPolygon, title: String, subt
 
 @Composable
 fun PremiumScreen(isPremium: Boolean?, contentPadding: PaddingValues) {
-    val context = LocalContext.current
+    val openLink = app.yougram.core.ui.component.LocalOpenLink.current
     CompositionLocalProvider(LocalExpressiveSettings provides true) {
         SettingsPageColumn(contentPadding) {
             Hero(
@@ -148,7 +137,7 @@ fun PremiumScreen(isPremium: Boolean?, contentPadding: PaddingValues) {
                 )
             }
             Button(
-                onClick = { openUrl(context, PREMIUM_BOT) },
+                onClick = { openLink(PREMIUM_BOT) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             ) { Text(if (isPremium == true) "Управление подпиской" else "Подписаться") }
 
@@ -169,7 +158,7 @@ fun PremiumScreen(isPremium: Boolean?, contentPadding: PaddingValues) {
 
 @Composable
 fun StarsScreen(contentPadding: PaddingValues, onGift: () -> Unit) {
-    val context = LocalContext.current
+    val openLink = app.yougram.core.ui.component.LocalOpenLink.current
     CompositionLocalProvider(LocalExpressiveSettings provides true) {
         SettingsPageColumn(contentPadding) {
             Hero(
@@ -179,7 +168,7 @@ fun StarsScreen(contentPadding: PaddingValues, onGift: () -> Unit) {
                 "Покупайте звёзды и получайте контент и услуги в мини-приложениях Telegram.",
             )
             Button(
-                onClick = { openUrl(context, PREMIUM_BOT) },
+                onClick = { openLink(PREMIUM_BOT) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             ) { Text("Купить звёзды") }
             FilledTonalButton(
@@ -195,7 +184,7 @@ fun StarsScreen(contentPadding: PaddingValues, onGift: () -> Unit) {
                         subtitle = "Делитесь ссылками на мини-приложения и получайте часть их дохода в звёздах.",
                         icon = Icons.Filled.Share,
                         value = "NEW",
-                        onClick = { openUrl(context, STARS_DOCS) },
+                        onClick = { openLink(STARS_DOCS) },
                     )
                 }
             }
@@ -206,7 +195,7 @@ fun StarsScreen(contentPadding: PaddingValues, onGift: () -> Unit) {
 
 @Composable
 fun BusinessScreen(contentPadding: PaddingValues) {
-    val context = LocalContext.current
+    val openLink = app.yougram.core.ui.component.LocalOpenLink.current
     CompositionLocalProvider(LocalExpressiveSettings provides true) {
         SettingsPageColumn(contentPadding) {
             Hero(
@@ -216,7 +205,7 @@ fun BusinessScreen(contentPadding: PaddingValues) {
                 "Превратите аккаунт в бизнес-страницу с дополнительными возможностями. Telegram Premium временно включает в себя преимущества Telegram для бизнеса.",
             )
             Button(
-                onClick = { openUrl(context, PREMIUM_BOT) },
+                onClick = { openLink(PREMIUM_BOT) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
             ) { Text("Подписаться") }
 
@@ -233,26 +222,21 @@ fun BusinessScreen(contentPadding: PaddingValues) {
     }
 }
 
-/** Нижняя панель «Отправить подарок»: выбор человека; нажатие открывает чат с ним. */
+/** Нижняя панель «Отправить подарок»: выбор получателя и подарка. */
 @Composable
 fun GiftSheet(repository: ChatRepository, onOpenChat: (Long) -> Unit, onDismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
     val me by produceState<ProfileItem?>(null) { value = runCatching { repository.loadProfile() }.getOrNull() }
     val contacts by produceState<List<ContactItem>>(emptyList()) { value = runCatching { repository.loadContacts() }.getOrDefault(emptyList()) }
     val shown = contacts.filter { query.isBlank() || it.name.contains(query, ignoreCase = true) }
 
-    fun open(userId: Long) {
-        scope.launch {
-            try {
-                onOpenChat(repository.openPrivateChat(userId))
-                onDismiss()
-            } catch (e: Exception) {
-                Toast.makeText(context, e.message ?: tr("Ошибка"), Toast.LENGTH_SHORT).show()
-            }
-        }
+    var recipient by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    val target = recipient
+    if (target != null) {
+        GiftCatalogSheet(repository, target.first, target.second, onBack = { recipient = null },
+            onDismiss = onDismiss, onOpenChat = onOpenChat)
+        return
     }
 
     ModalBottomSheet(
@@ -312,12 +296,12 @@ fun GiftSheet(repository: ChatRepository, onOpenChat: (Long) -> Unit, onDismiss:
                 if (profile != null && query.isBlank()) {
                     item { GiftSection("Это вы") }
                     item {
-                        GiftPerson(profile.name, "приобретите себе подарок", profile.avatarFileId, repository, 0, 1, highlighted = true) { open(profile.id) }
+                        GiftPerson(profile.name, "приобретите себе подарок", profile.avatarFileId, repository, 0, 1, highlighted = true) { recipient = profile.id to profile.name }
                     }
                 }
                 if (shown.isNotEmpty()) item { GiftSection("Контакты") }
                 itemsIndexed(shown, key = { _, c -> c.id }) { index, c ->
-                    GiftPerson(c.name, c.statusText, c.avatarFileId, repository, index, shown.size) { open(c.id) }
+                    GiftPerson(c.name, c.statusText, c.avatarFileId, repository, index, shown.size) { recipient = c.id to c.name }
                 }
                 if (shown.isEmpty() && query.isNotBlank()) {
                     item {

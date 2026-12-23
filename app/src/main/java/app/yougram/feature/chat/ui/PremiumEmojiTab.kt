@@ -1,149 +1,144 @@
 package app.yougram.feature.chat.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import app.yougram.core.i18n.Text
+import app.yougram.core.i18n.tr
 import app.yougram.core.ui.DeviceTier
-import app.yougram.core.ui.component.LoadingIndicator
-import app.yougram.core.ui.motionBlurHorizontal
-import app.yougram.core.ui.motionBlurVertical
 import app.yougram.core.ui.rememberDeviceTier
-import app.yougram.feature.chat.data.CustomEmojiPick
+import app.yougram.feature.chat.data.ChatRepository
 import app.yougram.feature.chat.data.CustomEmojiSetItem
 
-/**
- * Вкладка премиум-эмодзи: сверху наборы пользователя, ниже сетка выбранного набора.
- * Выбранное эмодзи уходит в [onPick] вместе с id — отправляется как TextEntityTypeCustomEmoji.
- * Без Telegram Premium эмодзи можно смотреть, но не вставлять: сервер всё равно убрал бы их из сообщения.
- */
+internal data class EmojiEntry(val text: String, val id: Long? = null, val variants: List<String> = emptyList()) {
+    val key: String get() = id?.let { "c$it" } ?: "u$text"
+}
+
+internal fun recentEmojis(raw: String): List<EmojiEntry> = raw.lineSequence().mapNotNull { line ->
+    val id = line.substringBefore(':').toLongOrNull() ?: return@mapNotNull null
+    val emoji = line.substringAfter(':', "")
+    if (emoji.isBlank()) null else EmojiEntry(emoji, id.takeUnless { it == 0L })
+}.distinctBy { it.key }.take(40).toList()
+
+internal fun addRecentEmoji(previous: List<EmojiEntry>, pick: EmojiEntry): String =
+    (listOf(pick) + previous).distinctBy { it.key }.take(40).joinToString("\n") { "${it.id ?: 0L}:${it.text}" }
+
+private val standardEmoji by lazy {
+    EmojiCategories.mapIndexed { index, category ->
+        PickerSection(
+            "emoji:$index", category.title,
+            initial = category.emojis.map { EmojiEntry(it.first(), variants = it.drop(1)) },
+        ) {
+            Text(category.icon, Modifier.semantics { contentDescription = category.title }, fontSize = 21.sp)
+        }
+    }
+}
+
 @Composable
-fun PremiumEmojiTab(
-    viewModel: ChatViewModel,
-    onPick: (id: Long, emoji: String) -> Unit,
-    modifier: Modifier = Modifier,
+internal fun EmojiTab(
+    repository: ChatRepository,
+    onPick: (Long?, String) -> Unit,
+    modifier: Modifier,
+    onlyCustom: Boolean = false,
+    onReaction: ((ReactionPick) -> Unit)? = null,
+    leadingReactions: (LazyGridScope.() -> Unit)? = null,
+    hasLeadingItems: Boolean = false,
 ) {
-    val fancy = rememberDeviceTier() == DeviceTier.High
-    var premium by remember { mutableStateOf(true) }
-    var sets by remember { mutableStateOf<List<CustomEmojiSetItem>?>(null) }
-    var selected by remember { mutableIntStateOf(0) }
-    var items by remember { mutableStateOf<List<CustomEmojiPick>>(emptyList()) }
-
-    LaunchedEffect(Unit) {
-        premium = viewModel.isPremium()
-        sets = runCatching { viewModel.customEmojiSets() }.getOrDefault(emptyList())
+    val context = LocalContext.current
+    val history = remember(context) { context.getSharedPreferences("emoji_recents", Context.MODE_PRIVATE) }
+    val key = repository.emojiHistoryKey
+    val animated = rememberDeviceTier() == DeviceTier.High
+    var premium by remember(repository) { mutableStateOf(false) }
+    var sets by remember(repository) { mutableStateOf<List<CustomEmojiSetItem>?>(null) }
+    var variants by remember { mutableStateOf(emptyList<String>()) }
+    var recent by remember(key) { mutableStateOf(recentEmojis(history.getString(key, "").orEmpty())) }
+    LaunchedEffect(repository) {
+        premium = repository.isPremium()
+        sets = repository.loadCustomEmojiSets()
     }
-    val list = sets
-    LaunchedEffect(list, selected) {
-        val set = list?.getOrNull(selected) ?: return@LaunchedEffect
-        items = emptyList()
-        items = runCatching { viewModel.customEmojiSet(set.id) }.getOrDefault(emptyList())
+    fun choose(entry: EmojiEntry, pick: ReactionPick? = null) {
+        if (entry.id != null && !premium) return
+        val updated = addRecentEmoji(recent, entry)
+        history.edit().putString(key, updated).apply()
+        recent = recentEmojis(updated)
+        if (pick != null && onReaction != null) onReaction(pick) else onPick(entry.id, entry.text)
     }
-
-    Column(modifier.fillMaxWidth()) {
-        when {
-            list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                LoadingIndicator(Modifier.size(40.dp))
+    val groups = remember(sets, recent, onlyCustom, repository, animated) {
+        buildList<PickerSection<EmojiEntry>> {
+            val historyItems = recent.filter { !onlyCustom || it.id != null }
+            if (historyItems.isNotEmpty()) {
+                add(PickerSection("recent", "Недавние", historyItems) {
+                    Icon(Icons.Filled.History, tr("Недавние"))
+                })
             }
-            list.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "Нет наборов премиум-эмодзи. Добавьте наборы эмодзи в Telegram — они появятся здесь.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
+            if (!onlyCustom) addAll(standardEmoji)
+            sets.orEmpty().forEach { set ->
+                add(PickerSection("custom:${set.id}", set.title, load = {
+                    repository.loadCustomEmojiSet(set.id).map { EmojiEntry(it.emoji, it.id) }
+                }) {
+                    val cover = set.cover
+                    if (cover != null) Box(Modifier.size(30.dp)) {
+                        CustomEmojiView(cover, repository, false, false, 21.sp)
+                    } else Text(set.title.take(2))
+                })
             }
-            else -> {
-                LazyRow(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp).motionBlurHorizontal(),
-                    contentPadding = PaddingValues(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    itemsIndexed(list, key = { _, set -> set.id }) { index, set ->
-                        val isSelected = index == selected
-                        val corner by animateDpAsState(
-                            targetValue = if (isSelected) 20.dp else 12.dp,
-                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                            label = "setCorner",
-                        )
-                        val container by animateColorAsState(
-                            targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                            label = "setColor",
-                        )
-                        val shape = RoundedCornerShape(corner)
-                        Surface(
-                            modifier = Modifier.size(44.dp).pickerPressable(shape) { selected = index },
-                            shape = shape,
-                            color = container,
-                        ) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                val cover = set.cover
-                                if (cover != null) {
-                                    Box(Modifier.size(28.dp)) { CustomEmojiView(cover, viewModel, false, false, 20.sp) }
-                                } else {
-                                    Text("🙂", fontSize = 22.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-                if (!premium) {
-                    Text(
-                        "Премиум-эмодзи доступны с Telegram Premium",
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-                Text(
-                    list.getOrNull(selected)?.title.orEmpty(),
-                    modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 2.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(46.dp),
-                    modifier = Modifier.fillMaxWidth().weight(1f).motionBlurVertical(),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    items(items, key = { it.id }) { pick ->
-                        Box(
-                            Modifier.size(46.dp).pickerPressable(RoundedCornerShape(16.dp)) {
-                                if (premium) onPick(pick.id, pick.emoji)
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(Modifier.size(34.dp)) { CustomEmojiView(pick.id, viewModel, fancy, fancy, 24.sp) }
+        }
+    }
+    if (groups.isEmpty() && !hasLeadingItems) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            Text(if (sets == null) "Загрузка…" else "Нет доступных наборов")
+        }
+    } else PickerSections(groups, 44.dp, modifier, leadingReactions = leadingReactions) { entry ->
+        val locked = entry.id != null && !premium
+        val picker = if (locked) Modifier
+        else if (onReaction != null && entry.id != null) {
+            Modifier.reactionChoice("ce:${entry.id}") { choose(entry, it) }
+        } else Modifier.pickerPressable(
+            RoundedCornerShape(14.dp),
+            onLongClick = if (entry.variants.isNotEmpty()) ({ variants = entry.variants }) else null,
+        ) { choose(entry) }
+        Box(Modifier.size(44.dp).then(picker), contentAlignment = Alignment.Center) {
+            if (entry.id == null) {
+                Text(entry.text, fontSize = 27.sp)
+                if (entry.variants.isNotEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding(3.dp)
+                    .size(4.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+            } else {
+                Box(Modifier.size(34.dp)) { CustomEmojiView(entry.id, repository, animated, animated, 24.sp) }
+                if (locked) Icon(Icons.Filled.Lock, tr("Нужен Telegram Premium"),
+                    modifier = Modifier.align(Alignment.BottomEnd).size(17.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape).padding(2.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (variants.isNotEmpty()) Dialog(onDismissRequest = { variants = emptyList() }) {
+        Surface(shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                variants.chunked(5).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        row.forEach { variant ->
+                            Box(Modifier.size(46.dp).pickerPressable(CircleShape) {
+                                variants = emptyList()
+                                choose(EmojiEntry(variant))
+                            }, contentAlignment = Alignment.Center) { Text(variant, fontSize = 25.sp) }
                         }
                     }
                 }

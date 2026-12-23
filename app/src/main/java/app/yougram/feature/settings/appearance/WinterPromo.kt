@@ -65,7 +65,7 @@ private const val WinterPromoKey = "winter_2026"
 
 /** Показывать ли экран зимнего ивента: пока ивент идёт и пользователь его ещё не закрывал. */
 fun shouldShowWinterPromo(context: Context): Boolean {
-    if (!WinterEvent.isActive()) return false
+    if (!WinterEvent.showSnow()) return false
     val prefs = context.getSharedPreferences("yougram_promo", Context.MODE_PRIVATE)
     return !prefs.getBoolean(WinterPromoKey, false)
 }

@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Archive
@@ -91,7 +92,7 @@ private val searchEntries = listOf(
     SearchEntry(SettingsPage.SharedFilters.title, null, Icons.Filled.VisibilityOff, SettingsPage.SharedFilters, "фильтр общие"),
     SearchEntry(SettingsPage.ShadowBan.title, null, Icons.Filled.VisibilityOff, SettingsPage.ShadowBan, "бан теневой"),
     SearchEntry("Контакты", "Ваши контакты Telegram", Icons.Filled.People, SettingsPage.Contacts, "контакты люди друзья телефонная книга"),
-    SearchEntry("Плагины", "Оформление, безопасность и т.д.", Icons.Filled.Extension, SettingsPage.Plugins, "плагин модуль расширение ygplugin"),
+    SearchEntry("Плагины", "Оформление, безопасность и т.д.", Icons.Filled.Extension, SettingsPage.PluginManager, "плагин модуль расширение ygplugin"),
     SearchEntry("Энергосбережение", "Экономия заряда", Icons.Filled.BatterySaver, SettingsPage.PowerSaving, "батарея заряд"),
     SearchEntry("Аккаунт", "Номер телефона, имя пользователя", Icons.Filled.Person, SettingsPage.Account, "телефон имя username профиль аватар"),
     SearchEntry("Безопасность", "Пин-код, отпечаток, кто видит ваши данные", Icons.Filled.Lock, SettingsPage.Privacy, "приватность видимость номер пароль пин код биометрия отпечаток двухфакторная безопасность конфиденциальность"),
@@ -103,12 +104,13 @@ private val searchEntries = listOf(
     SearchEntry("Создать группу", "Новая группа с участниками", Icons.Filled.Group, SettingsPage.CreateGroup, "создать группа чат участники новая"),
     SearchEntry("Создать канал", "Публичный или приватный", Icons.Filled.Campaign, SettingsPage.CreateChannel, "создать канал новый паблик подписчики"),
     SearchEntry("Мои публичные каналы", "Каналы и группы с адресом", Icons.Filled.Campaign, SettingsPage.PublicChats, "публичные каналы мои адрес username обсуждение"),
+    SearchEntry("Быстрая реакция", "Стикеры и реакции", Icons.Filled.EmojiEmotions, SettingsPage.Stickers, "двойной тап нажатие эмодзи стикеры"),
     SearchEntry("Эмодзи-статус", "Значок рядом с именем", Icons.Filled.EmojiEmotions, SettingsPage.EmojiStatus, "эмодзи статус premium премиум значок"),
-    SearchEntry("Паспорт", "Личные данные и документы", Icons.Filled.Badge, SettingsPage.Passport, "паспорт passport документы личные данные адрес удостоверение права"),
     SearchEntry("Цвета профиля и имени", "Цвет имени и фон профиля", Icons.Filled.Palette, SettingsPage.AccentColors, "цвет имени профиль фон акцент оформление premium премиум"),
     SearchEntry("Архивы", "Архивные чаты", Icons.Filled.Archive, SettingsPage.Archive, "архив архивные чаты"),
     SearchEntry("Уведомления", "Звуки, сигналы, бейджи", Icons.Filled.Notifications, SettingsPage.Notifications, "звук сигнал бейдж вибрация"),
-    SearchEntry("Данные и память", "Кэш, автозагрузка медиа", Icons.Filled.PieChart, SettingsPage.DataStorage, "кэш память автозагрузка медиа трафик"),
+    SearchEntry("Yougram Cloud", "Данные и память", Icons.Filled.Cloud, SettingsPage.DataStorage, "облако юграм клауд резервная копия восстановить фотобаннеры"),
+    SearchEntry("Данные и память", "Кэш, автозагрузка медиа", Icons.Filled.PieChart, SettingsPage.DataStorage, "очистить память очистка кэша кеш кэш автозагрузка медиа трафик"),
     SearchEntry("Язык", null, Icons.Filled.Language, SettingsPage.Language, "язык локализация"),
     SearchEntry(SettingsPage.Premium.title, null, Icons.Filled.Star, SettingsPage.Premium, "премиум premium"),
     SearchEntry(SettingsPage.Stars.title, null, Icons.Filled.Star, SettingsPage.Stars, "звёзды stars"),

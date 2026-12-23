@@ -2,6 +2,8 @@
 
 package app.yougram.feature.settings.general
 
+import app.yougram.core.ui.theme.selectionInk
+import app.yougram.core.ui.theme.selectionFill
 import app.yougram.core.i18n.tr
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
@@ -98,6 +100,7 @@ import app.yougram.core.ui.component.ChatWallpaper
 import app.yougram.core.ui.component.chatWallpaperFile
 import app.yougram.core.ui.component.saveChatWallpaper
 import app.yougram.core.ui.theme.Accents
+import app.yougram.core.ui.theme.messageColors
 import app.yougram.feature.settings.SettingsPage
 import app.yougram.feature.settings.component.ChoiceDialog
 import app.yougram.feature.settings.component.ConnectedChoiceGroup
@@ -147,6 +150,9 @@ fun ChatSettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<ChatDialog?>(null) }
+    val camera by settings.camera.collectAsState()
+    var startCameraDialog by remember { mutableStateOf(false) }
+    if (startCameraDialog) StartCameraDialog(settings) { startCameraDialog = false }
     fun update(transform: (ChatPrefs) -> ChatPrefs) = settings.updateChatPrefs(transform)
 
     val dark = theme.mode == ThemeMode.Dark || (theme.mode == ThemeMode.System && isSystemInDarkTheme())
@@ -165,6 +171,7 @@ fun ChatSettingsScreen(
 
     SettingsPageColumn(contentPadding) {
         if (show(2)) {
+        QuickReactionSettings(settings, (context.applicationContext as app.yougram.YougramApp).container.chatRepository)
         SectionLabel("Цвет блоков с сообщениями")
         SettingGroup {
             item {
@@ -243,38 +250,6 @@ fun ChatSettingsScreen(
             }
         }
 
-        SectionLabel("Кнопка поиска")
-        SettingGroup {
-            item {
-                SwitchRow(
-                    "Поиск в верхней панели",
-                    prefs.searchOnTop,
-                    { v -> update { it.copy(searchOnTop = v) } },
-                )
-            }
-        }
-        SettingsFootnote("Включено — кнопка поиска в верхней панели. Выключено — рядом с нижней панелью вкладок.")
-
-        SectionLabel("Быстрая реакция")
-        SettingGroup {
-            item {
-                SettingRow(
-                    title = "Реакция по двойному тапу",
-                    subtitle = if (prefs.doubleTapReaction.isEmpty()) "Выключена" else prefs.doubleTapReaction,
-                    belowFullWidth = true,
-                    below = {
-                        ConnectedChoiceGroup(
-                            options = listOf("", "❤️", "👍", "🔥", "😂", "😮", "😢", "👎"),
-                            selected = prefs.doubleTapReaction,
-                            label = { if (it.isEmpty()) "Выкл" else it },
-                            onSelect = { e -> update { it.copy(doubleTapReaction = e) } },
-                        )
-                    },
-                )
-            }
-        }
-        SettingsFootnote("Двойной тап по сообщению ставит эту реакцию, повторный снимает её. Если в чате она запрещена, ставится первая разрешённая.")
-
         SectionLabel("Истории")
         SettingGroup {
             item {
@@ -336,8 +311,7 @@ fun ChatSettingsScreen(
                 SettingRow(
                     "Стикеры и эмодзи",
                     subtitle = "Настройки стикеров, эмодзи и реакций",
-                    icon = Icons.Filled.EmojiEmotions,
-                    onClick = { Toast.makeText(context, tr("Скоро"), Toast.LENGTH_SHORT).show() },
+                    onClick = { onNavigate(SettingsPage.Stickers) },
                 )
             }
         }
@@ -383,6 +357,22 @@ fun ChatSettingsScreen(
                     "Пауза музыки при запуске медиа",
                     prefs.pauseMusicOnMedia,
                     { v -> update { it.copy(pauseMusicOnMedia = v) } },
+                )
+            }
+            item {
+                SettingRow(
+                    "Стартовая камера",
+                    value = camera.startCamera.label,
+                    subtitle = "С какой камеры начинать запись кружка",
+                    onClick = { startCameraDialog = true },
+                )
+            }
+            item {
+                SwitchRow(
+                    "Слайдер зума",
+                    camera.zoomSlider,
+                    { v -> settings.updateCamera { it.copy(zoomSlider = v) } },
+                    subtitle = "Показывать регулятор приближения под камерой видеосообщений.",
                 )
             }
             item {
@@ -544,22 +534,24 @@ private fun SliderRow(value: Int, range: IntRange, onChange: (Int) -> Unit) {
 /** Образец чата: размер текста, углы пузырей, обои и цвет имени меняются на глазах. */
 @Composable
 private fun ChatPreview(prefs: ChatPrefs) {
+    val incoming = MaterialTheme.colorScheme.messageColors(false, prefs)
+    val outgoing = MaterialTheme.colorScheme.messageColors(true, prefs)
     val nameColor = NameColors[prefs.nameColor.coerceIn(NameColors.indices)].second
     val shape = RoundedCornerShape(prefs.bubbleRadius.dp)
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = prefs.textSize.sp,
-        lineHeight = (prefs.textSize * 1.4f).sp,
+        lineHeight = (prefs.textSize * 1.5f).sp, fontWeight = FontWeight.Bold,
     )
     Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         if (prefs.wallpaper != 0L) ChatWallpaper(prefs.wallpaper, Modifier.matchParentSize())
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Surface(
                 shape = shape,
-                color = (if (prefs.otherBubbleColor != 0L) Color(prefs.otherBubbleColor) else MaterialTheme.colorScheme.surfaceContainerHigh).copy(alpha = prefs.bubbleOpacity / 100f),
-                contentColor = if (prefs.otherBubbleColor != 0L) (if (Color(prefs.otherBubbleColor).luminance() > 0.5f) Color.Black else Color.White) else MaterialTheme.colorScheme.onSurface,
+                color = incoming.background,
+                contentColor = incoming.text,
                 modifier = Modifier.align(Alignment.Start).widthIn(max = 280.dp),
             ) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
                     Row(Modifier.height(IntrinsicSize.Min)) {
                         Box(Modifier.width(3.dp).fillMaxHeight().background(nameColor))
                         Spacer(Modifier.width(8.dp))
@@ -569,30 +561,30 @@ private fun ChatPreview(prefs: ChatPrefs) {
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("Знаешь, который час?", style = textStyle)
-                    Text(
-                        "14:26",
-                        modifier = Modifier.align(Alignment.End),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("Знаешь, который час?", Modifier.weight(1f, fill = false), style = textStyle)
+                        Spacer(Modifier.width(6.dp))
+                        Text("14:26", fontSize = 13.sp, color = incoming.text.copy(alpha = .6f))
+                    }
                 }
             }
             Surface(
                 shape = shape,
-                color = (if (prefs.ownBubbleColor != 0L) Color(prefs.ownBubbleColor) else MaterialTheme.colorScheme.primaryContainer).copy(alpha = prefs.bubbleOpacity / 100f),
-                contentColor = if (prefs.ownBubbleColor != 0L) (if (Color(prefs.ownBubbleColor).luminance() > 0.5f) Color.Black else Color.White) else MaterialTheme.colorScheme.onPrimaryContainer,
+                color = outgoing.background,
+                contentColor = outgoing.text,
                 modifier = Modifier.align(Alignment.End),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    Text("В Токио утро 😎", style = textStyle)
-                    Spacer(Modifier.width(8.dp))
-                    Text("14:41", style = MaterialTheme.typography.labelSmall)
-                    Spacer(Modifier.width(2.dp))
-                    Icon(Icons.Filled.DoneAll, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Text("В Токио утро 😎", Modifier.weight(1f, fill = false), style = textStyle)
+                    Spacer(Modifier.width(6.dp))
+                    Text("14:41", fontSize = 13.sp, color = outgoing.text.copy(alpha = .6f))
+                    Spacer(Modifier.width(4.dp))
+                    app.yougram.feature.chat.ui.MessageReceipt(
+                        app.yougram.feature.chat.data.DeliveryState.Sent, true, outgoing.text,
+                    )
                 }
             }
         }
@@ -647,10 +639,10 @@ private fun ThemeCard(color: Color, emoji: String, selected: Boolean, onClick: (
             Spacer(Modifier.weight(1f))
             if (selected) {
                 Box(
-                    Modifier.size(26.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(scheme.primary),
+                    Modifier.size(26.dp).clip(MaterialShapes.Cookie6Sided.toShape()).background(scheme.selectionFill),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = scheme.selectionInk, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -726,15 +718,15 @@ private fun SwipeActionPicker(selected: SwipeAction, onSelect: (SwipeAction) -> 
                 }
             }
             Box(
-                Modifier.width(56.dp).fillMaxHeight().background(MaterialTheme.colorScheme.primary),
+                Modifier.width(56.dp).fillMaxHeight().background(MaterialTheme.colorScheme.selectionFill),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(selected.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+                Icon(selected.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.selectionInk)
             }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SwipeAction.entries.filter { it != SwipeAction.ChangeFolder }.forEach { action ->
+            SwipeAction.entries.forEach { action ->
                 val isSelected = action == selected
                 Text(
                     action.label,

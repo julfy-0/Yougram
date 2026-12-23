@@ -1,5 +1,15 @@
 package app.yougram.feature.groupadmin.ui
 
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import app.yougram.feature.main.ui.FolderChip
+import app.yougram.feature.settings.component.CheckSwitch
 import app.yougram.core.ui.motionBlurVertical
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -52,7 +62,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.runtime.Composable
@@ -136,13 +145,7 @@ fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit, chats: 
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            ConnectedChoiceGroup(
-                options = AdminTab.entries,
-                selected = state.tab,
-                label = { tr(it.title) },
-                onSelect = viewModel::selectTab,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            AdminFolderTabs(selected = state.tab, onSelect = viewModel::selectTab)
             val slideSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
             val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
             // Вкладки сменяются сдвигом по направлению переключения (вперёд — справа, назад — слева) с затуханием.
@@ -152,47 +155,47 @@ fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit, chats: 
                 transitionSpec = {
                     val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
                     (slideInHorizontally(slideSpec) { (it / 4) * dir } + fadeIn(fadeSpec)) togetherWith
-                        (slideOutHorizontally(slideSpec) { -(it / 4) * dir } + fadeOut(fadeSpec))
+                            (slideOutHorizontally(slideSpec) { -(it / 4) * dir } + fadeOut(fadeSpec))
                 },
                 label = "admin-tab",
             ) { tab ->
-            when (tab) {
-                AdminTab.LOG -> LogTab(state.log, state.logEnd, state.logLoadingMore, viewModel::loadMoreLog)
-                AdminTab.REQUESTS -> RequestsTab(
-                    items = state.requests,
-                    onProcess = viewModel::processRequest,
-                    onProcessAll = viewModel::processAllRequests,
-                )
-                AdminTab.LINKS -> LinksTab(
-                    active = state.links,
-                    revoked = state.revokedLinks,
-                    onRevoke = viewModel::revokeLink,
-                    onDelete = viewModel::deleteRevokedLink,
-                )
-                AdminTab.STATS -> StatsTab(state.statsLoaded, state.stats, state.statsError, state.graphs, viewModel::zoomGraph, viewModel.chatId)
-                AdminTab.BOOSTS -> BoostsTab(state.boostsLoaded, state.boosts, state.boostsError, state.boostBusy, viewModel::boostChat, viewModel::launchGiveaway)
-                AdminTab.LOOK -> ChannelLookTab(
-                    look = state.look,
-                    error = state.lookError,
-                    busy = state.lookBusy,
-                    colors = viewModel.appearanceColors,
-                    chats = chats,
-                    onApply = viewModel::applyLook,
-                )
-                AdminTab.SETTINGS -> SlowModeTab(
-                    loaded = state.slowModeLoaded,
-                    current = state.slowMode,
-                    steps = viewModel.slowModeSteps,
-                    autoDelete = state.autoDelete,
-                    autoDeleteSteps = viewModel.autoDeleteSteps,
-                    onSelect = viewModel::setSlowMode,
-                    onAutoDelete = viewModel::setAutoDelete,
-                    discussion = state.discussion,
-                    discussionBusy = state.discussionBusy,
-                    onPickDiscussion = viewModel::loadDiscussionOptions,
-                    onUnlinkDiscussion = viewModel::unlinkDiscussion,
-                )
-            }
+                when (tab) {
+                    AdminTab.LOG -> LogTab(state.log, state.logEnd, state.logLoadingMore, viewModel::loadMoreLog)
+                    AdminTab.REQUESTS -> RequestsTab(
+                        items = state.requests,
+                        onProcess = viewModel::processRequest,
+                        onProcessAll = viewModel::processAllRequests,
+                    )
+                    AdminTab.LINKS -> LinksTab(
+                        active = state.links,
+                        revoked = state.revokedLinks,
+                        onRevoke = viewModel::revokeLink,
+                        onDelete = viewModel::deleteRevokedLink,
+                    )
+                    AdminTab.STATS -> StatsTab(state.statsLoaded, state.stats, state.statsError, state.graphs, viewModel::zoomGraph, viewModel.chatId)
+                    AdminTab.BOOSTS -> BoostsTab(state.boostsLoaded, state.boosts, state.boostsError, state.boostBusy, viewModel::boostChat, viewModel::launchGiveaway)
+                    AdminTab.LOOK -> ChannelLookTab(
+                        look = state.look,
+                        error = state.lookError,
+                        busy = state.lookBusy,
+                        colors = viewModel.appearanceColors,
+                        chats = chats,
+                        onApply = viewModel::applyLook,
+                    )
+                    AdminTab.SETTINGS -> SlowModeTab(
+                        loaded = state.slowModeLoaded,
+                        current = state.slowMode,
+                        steps = viewModel.slowModeSteps,
+                        autoDelete = state.autoDelete,
+                        autoDeleteSteps = viewModel.autoDeleteSteps,
+                        onSelect = viewModel::setSlowMode,
+                        onAutoDelete = viewModel::setAutoDelete,
+                        discussion = state.discussion,
+                        discussionBusy = state.discussionBusy,
+                        onPickDiscussion = viewModel::loadDiscussionOptions,
+                        onUnlinkDiscussion = viewModel::unlinkDiscussion,
+                    )
+                }
             }
         }
     }
@@ -213,6 +216,42 @@ fun GroupAdminScreen(viewModel: GroupAdminViewModel, onBack: () -> Unit, chats: 
                 viewModel.createLink(name, lifetime, limit, requests)
             },
         )
+    }
+}
+
+/** Вкладки в стиле папок списка чатов: названия целиком, выбранная всегда докручивается в центр. */
+@Composable
+private fun AdminFolderTabs(selected: AdminTab, onSelect: (AdminTab) -> Unit) {
+    val scroll = rememberScrollState()
+    var viewport by remember { mutableIntStateOf(0) }
+    val centers = remember { mutableStateMapOf<AdminTab, Int>() }
+    val center = centers[selected]
+    LaunchedEffect(selected, center, viewport) {
+        if (center == null || viewport == 0) return@LaunchedEffect
+        scroll.animateScrollTo((center - viewport / 2).coerceAtLeast(0))
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .onSizeChanged { viewport = it.width }
+            .horizontalScroll(scroll)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AdminTab.entries.forEach { tab ->
+            FolderChip(
+                text = tab.title,
+                selected = tab == selected,
+                unread = 0,
+                first = tab == AdminTab.entries.first(),
+                last = tab == AdminTab.entries.last(),
+                modifier = Modifier.onGloballyPositioned {
+                    centers[tab] = it.positionInParent().x.toInt() + it.size.width / 2
+                },
+            ) { onSelect(tab) }
+        }
     }
 }
 
@@ -491,7 +530,7 @@ private fun CreateLinkDialog(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Одобрять заявки вручную", Modifier.weight(1f))
-                    Switch(checked = requests, onCheckedChange = { requests = it })
+                    CheckSwitch(checked = requests, onCheckedChange = { requests = it })
                 }
             }
         },
@@ -509,8 +548,8 @@ private fun formatNumber(v: Double): String =
 
 @Composable
 private fun StatsTab(loaded: Boolean, stats: ChatStatsResult?, error: String?, graphs: List<app.yougram.feature.groupadmin.data.StatGraph> = emptyList(),
-    onZoom: (suspend (app.yougram.feature.groupadmin.data.StatGraph, Long) -> app.yougram.feature.groupadmin.data.StatGraph?)? = null,
-    chatId: Long = 0L,
+                     onZoom: (suspend (app.yougram.feature.groupadmin.data.StatGraph, Long) -> app.yougram.feature.groupadmin.data.StatGraph?)? = null,
+                     chatId: Long = 0L,
 ) {
     val top = if (chatId != 0L) rememberTopContent(chatId) else null
     when {
@@ -519,7 +558,7 @@ private fun StatsTab(loaded: Boolean, stats: ChatStatsResult?, error: String?, g
         else -> LazyColumn(contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(2.dp), modifier = androidx.compose.ui.Modifier.motionBlurVertical()) {
             val boost = stats.boost
             val cards = stats.items.size + (if (boost != null) 1 else 0) + graphs.size +
-                (if (top?.messages?.isNotEmpty() == true) 1 else 0) + (if (top?.stories?.isNotEmpty() == true) 1 else 0)
+                    (if (top?.messages?.isNotEmpty() == true) 1 else 0) + (if (top?.stories?.isNotEmpty() == true) 1 else 0)
             var index = 0
             if (boost != null) {
                 val i = index++
@@ -877,7 +916,7 @@ private fun LaunchGiveawayDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     tr("Победителей: {0} · бустов: {1}", item.winners, item.boosts) +
-                        if (item.stars > 0) " · " + tr("{0} ⭐", item.stars) else "",
+                            if (item.stars > 0) " · " + tr("{0} ⭐", item.stars) else "",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -886,11 +925,11 @@ private fun LaunchGiveawayDialog(
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("Только новые подписчики", Modifier.weight(1f))
-                    Switch(checked = onlyNew, onCheckedChange = { onlyNew = it })
+                    CheckSwitch(checked = onlyNew, onCheckedChange = { onlyNew = it })
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("Показать победителей всем", Modifier.weight(1f))
-                    Switch(checked = publicWinners, onCheckedChange = { publicWinners = it })
+                    CheckSwitch(checked = publicWinners, onCheckedChange = { publicWinners = it })
                 }
                 OutlinedTextField(
                     value = prize, onValueChange = { prize = it.take(128) },

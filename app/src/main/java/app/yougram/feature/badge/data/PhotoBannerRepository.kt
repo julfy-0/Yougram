@@ -32,45 +32,90 @@ class PhotoBannerRepository(
     private val context: Context,
     /** Id своего аккаунта (ChatRepository.ownUserId). */
     val ownUserId: StateFlow<Long>,
+    /** true, если свой баннер — фото (SettingsRepository.banner.isPhoto). */
+    private val ownIsPhoto: () -> Boolean = { false },
 ) {
     private val _photos = MutableStateFlow<Map<Long, BannerPhoto>>(emptyMap())
     val photos: StateFlow<Map<Long, BannerPhoto>> = _photos.asStateFlow()
 
+    private val preferences = context.getSharedPreferences("yougram_cloud", Context.MODE_PRIVATE)
+    private val photoKey = "photos_" + cloud.accountKey
+    private val _showPhotos = MutableStateFlow(preferences.getBoolean(photoKey, false))
+    val showPhotos = _showPhotos.asStateFlow()
+
+    fun setShowPhotos(enabled: Boolean) {
+        preferences.edit().putBoolean(photoKey, enabled).apply()
+        _showPhotos.value = enabled
+        if (!enabled) {
+            checkedAt.clear()
+            _photos.update { it.filterKeys { id -> id == ownUserId.value } }
+        }
+    }
+
     private val checkedAt = ConcurrentHashMap<Long, Long>()
     private val limiter = Semaphore(3)
 
-    /** Подгружает (или освежает по ETag раз в [REFRESH_MS]) фото-баннер пользователя. */
+    private fun allowed(userId: Long): Boolean = _showPhotos.value || userId == ownUserId.value
+
+    /** Подгружает (или освежает по ETag раз в [REFRESH_MS]) фото-баннер пользователя. Своё фото грузится всегда. */
     fun request(userId: Long) {
-        if (userId <= 0L) return
+        if (userId <= 0L || !allowed(userId)) return
         val now = System.currentTimeMillis()
         val last = checkedAt[userId]
         if (last != null && now - last < REFRESH_MS) return
         checkedAt[userId] = now
         scope.launch {
             limiter.withPermit {
-                val file = runCatching { cloud.banner(userId) }.getOrNull()
-                put(userId, file)
+                if (!allowed(userId)) return@withPermit
+                // null при сбое сети: старое фото остаётся, а не пропадает.
+                val result = runCatching { cloud.banner(userId) }
+                if (result.isSuccess && allowed(userId)) put(userId, result.getOrNull())
             }
+        }
+    }
+
+    /**
+     * Синхронизация с сервером: вызывается при возврате в приложение и после входа.
+     * Сбрасывает троттлинг (следующий запрос идёт по ETag — 304, если фото не менялось)
+     * и сразу освежает своё фото, если оно есть.
+     */
+    fun sync() {
+        checkedAt.clear()
+        val me = ownUserId.value
+        if (me > 0L && ownIsPhoto()) request(me)
+    }
+
+    /** Следит за своим id и забирает своё фото, как только он стал известен. */
+    fun start() {
+        scope.launch {
+            ownUserId.collect { id -> if (id > 0L && ownIsPhoto()) request(id) }
         }
     }
 
     /** Загружает своё фото. true — сервер принял. */
     suspend fun upload(uri: Uri): Boolean {
         val file = prepare(uri) ?: return false
-        return runCatching {
-            cloud.putBanner(file)
+        return try {
+            val cached = cloud.putBanner(file)
             val me = cloud.myId()
             checkedAt[me] = System.currentTimeMillis()
-            put(me, file)
-        }.isSuccess
+            put(me, cached)
+            true
+        } catch (_: java.io.IOException) {
+            false
+        } finally {
+            file.delete()
+        }
     }
 
-    suspend fun remove() {
-        runCatching {
-            cloud.deleteBanner()
-            val me = cloud.myId()
-            _photos.update { it - me }
-        }
+    suspend fun remove(): Boolean = try {
+        val me = cloud.myId()
+        cloud.deleteBanner()
+        checkedAt.remove(me)
+        _photos.update { it - me }
+        true
+    } catch (_: java.io.IOException) {
+        false
     }
 
     private fun put(userId: Long, file: File?) {
@@ -97,7 +142,7 @@ class PhotoBannerRepository(
             if (h > src.height) { h = src.height; w = h * 4 / 5 }
             val cropped = Bitmap.createBitmap(src, (src.width - w) / 2, (src.height - h) / 2, w, h)
             var targetW = minOf(w, MAX_W)
-            val out = File(context.cacheDir, "banner_upload.jpg")
+            val out = File.createTempFile("banner_upload", ".jpg", context.cacheDir)
             while (true) {
                 val scaled = if (targetW < w) Bitmap.createScaledBitmap(cropped, targetW, targetW * 5 / 4, true) else cropped
                 var quality = 85
@@ -108,6 +153,10 @@ class PhotoBannerRepository(
                 if (out.length() <= 580 * 1024 || targetW <= 400) break
                 targetW = targetW * 8 / 10 // всё ещё велико — уменьшаем размер
             }
+            if (out.length() !in 1L..600L * 1024) {
+                out.delete()
+                return@runCatching null
+            }
             out
         }.getOrNull()
     }
@@ -115,6 +164,6 @@ class PhotoBannerRepository(
     private companion object {
         const val MAX_W = 1080
         const val MAX_H = MAX_W * 5 / 4
-        const val REFRESH_MS = 10 * 60 * 1000L
+        const val REFRESH_MS = 2 * 60 * 1000L
     }
 }

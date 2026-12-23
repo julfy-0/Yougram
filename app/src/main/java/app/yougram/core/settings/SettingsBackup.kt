@@ -2,6 +2,7 @@ package app.yougram.core.settings
 
 import android.content.Context
 import android.content.Intent
+import app.yougram.core.cloud.readBounded
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -27,7 +28,7 @@ object SettingsBackup {
      * Сервер без авторизации отдаёт копию любому, кто знает id, поэтому личное (yougram_message_notes,
      * yougram_hidden_chats, yougram_auto_reply) сюда тоже не входит — только оформление и поведение клиента.
      */
-    private val PREFS = listOf(
+    internal val PREFS = listOf(
         "yougram_settings", "yougram_plates", "yougram_themes", "yougram_wallpaper",
         "yougram_chat_plates", "yougram_i18n", "custom_app_icon", "yougram_plugins",
     )
@@ -38,15 +39,20 @@ object SettingsBackup {
         "fonts", "google_fonts", "chat_plates", "i18n",
     )
 
-    suspend fun export(context: Context, out: OutputStream) = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, out: OutputStream, cloud: Boolean = false) = withContext(Dispatchers.IO) {
         val root = context.filesDir
         ZipOutputStream(out).use { zip ->
             val prefsJson = JSONObject()
             for (name in PREFS) {
+                if (cloud && name != "yougram_settings") continue
                 val all = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
-                if (all.isEmpty()) continue
+                if (all.isEmpty() && !cloud) continue
                 val obj = JSONObject()
-                for ((k, v) in all) obj.put(k, typed(v, root.absolutePath) ?: continue)
+                for ((k, v) in all) {
+                    if (!backupAllowed(name, k, cloud)) continue
+                    val entry = typed(v, root.absolutePath) ?: continue
+                    if (!cloud || validCloudValue(k, entry.getString("t"), entry.get("v"))) obj.put(k, entry)
+                }
                 prefsJson.put(name, obj)
             }
             val manifest = JSONObject()
@@ -58,7 +64,7 @@ object SettingsBackup {
             zip.write(manifest.toString().toByteArray())
             zip.closeEntry()
 
-            for (name in FILES) {
+            if (!cloud) for (name in FILES) {
                 val f = File(root, name)
                 if (!f.exists()) continue
                 f.walkTopDown().filter { it.isFile }.forEach { file ->
@@ -71,18 +77,28 @@ object SettingsBackup {
     }
 
     /** Восстанавливает копию. После успеха нужно перезапустить приложение ([restart]). */
-    suspend fun import(context: Context, input: InputStream): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun import(context: Context, input: InputStream, cloud: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val root = context.filesDir.canonicalFile
             var manifest: JSONObject? = null
-            val staged = File(context.cacheDir, "restore").apply { deleteRecursively(); mkdirs() }
+            val staged = File(context.cacheDir, "restore")
+            if (!cloud) {
+                staged.deleteRecursively()
+                staged.mkdirs()
+            }
 
             ZipInputStream(input).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
+                    // Yougram writes manifest.json first. Never inflate cloud attachments.
+                    if (cloud) {
+                        require(e.name == MANIFEST) { "Неизвестный формат копии" }
+                        manifest = JSONObject(zip.readBounded(128 * 1024).decodeToString())
+                        break
+                    }
                     when {
                         e.name == MANIFEST -> manifest = JSONObject(zip.readBytes().decodeToString())
-                        e.name.startsWith("files/") && !e.isDirectory -> {
+                        !cloud && e.name.startsWith("files/") && !e.isDirectory -> {
                             val rel = e.name.removePrefix("files/")
                             require(FILES.any { rel == it || rel.startsWith("$it/") }) { "Лишний файл: $rel" }
                             val target = File(staged, rel).canonicalFile
@@ -97,21 +113,32 @@ object SettingsBackup {
             require(m.optInt("format") <= FORMAT) { "Копия сделана более новой версией приложения" }
 
             // Файлы: сначала всё распаковали во временную папку, только потом заменяем.
-            for (name in FILES) {
+            if (!cloud) for (name in FILES) {
                 val src = File(staged, name)
                 if (!src.exists()) continue
                 val dst = File(root, name)
                 dst.deleteRecursively()
                 src.copyRecursively(dst, overwrite = true)
             }
-            staged.deleteRecursively()
+            if (!cloud) staged.deleteRecursively()
 
             val prefs = m.optJSONObject("prefs") ?: JSONObject()
+            if (cloud) require(m.optInt("format") == FORMAT && prefs.optJSONObject("yougram_settings") != null) {
+                "Копия Yougram Cloud повреждена"
+            }
             for (name in PREFS) {
+                if (cloud && name != "yougram_settings") continue
                 val obj = prefs.optJSONObject(name) ?: continue
-                val edit = context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
+                val local = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+                val edit = local.edit()
+                // Никогда не стираем локальные секреты при восстановлении, в том числе из старого архива.
+                for (key in local.all.keys) if (backupAllowed(name, key, cloud)) edit.remove(key)
                 for (key in obj.keys()) {
+                    if (!backupAllowed(name, key, cloud)) continue
                     val t = obj.getJSONObject(key)
+                    if (cloud) require(validCloudValue(key, t.getString("t"), t.get("v"))) {
+                        "Некорректное значение в копии Yougram Cloud"
+                    }
                     when (t.getString("t")) {
                         "b" -> edit.putBoolean(key, t.getBoolean("v"))
                         "i" -> edit.putInt(key, t.getInt("v"))
@@ -124,7 +151,7 @@ object SettingsBackup {
                         }
                     }
                 }
-                edit.commit() // синхронно: дальше перезапуск процесса
+                check(edit.commit()) { "Не удалось записать настройки" }
             }
         }
     }

@@ -10,17 +10,18 @@ import kotlinx.coroutines.flow.asStateFlow
  * Открыть их можно только из «Настроек клиента» (с кодом приложения или биометрией, если они включены).
  * Хранится локально на устройстве; в Telegram ничего не отправляется.
  */
-class HiddenChatsStore private constructor(context: Context) {
+class HiddenChatsStore(context: Context, account: String) {
+    private val key = "ids:$account"
     private val prefs = context.applicationContext.getSharedPreferences("yougram_hidden_chats", Context.MODE_PRIVATE)
 
     private val _ids = MutableStateFlow(read())
     val ids: StateFlow<Set<Long>> = _ids.asStateFlow()
 
     private fun read(): Set<Long> =
-        prefs.getStringSet(KEY, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+        prefs.getStringSet(key, emptySet()).orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
 
     private fun write(set: Set<Long>) {
-        prefs.edit().putStringSet(KEY, set.map { it.toString() }.toSet()).apply()
+        prefs.edit().putStringSet(key, set.map { it.toString() }.toSet()).apply()
         _ids.value = set
     }
 
@@ -31,13 +32,16 @@ class HiddenChatsStore private constructor(context: Context) {
     fun unhide(chatId: Long) = write(_ids.value - chatId)
 
     companion object {
-        private const val KEY = "ids"
-
-        @Volatile private var instance: HiddenChatsStore? = null
-
-        fun get(context: Context): HiddenChatsStore =
-            instance ?: synchronized(this) {
-                instance ?: HiddenChatsStore(context.applicationContext).also { instance = it }
+        // The legacy list has no owner. Preserve its protection for existing accounts only.
+        fun migrate(context: Context, accounts: List<String>) {
+            val prefs = context.applicationContext.getSharedPreferences("yougram_hidden_chats", Context.MODE_PRIVATE)
+            val old = prefs.getStringSet("ids", null) ?: return
+            if (accounts.isEmpty()) return
+            val editor = prefs.edit()
+            accounts.forEach { id ->
+                if (!prefs.contains("ids:$id")) editor.putStringSet("ids:$id", old.toSet())
             }
+            editor.remove("ids").apply()
+        }
     }
 }

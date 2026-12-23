@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#101427">
+<title>Скачать Yougram {{version}} для Android · SlimChat</title>
+<meta name="description" content="Yougram {{version}} — неофициальный клиент Telegram. Скачайте APK для Android 10 и новее, ARM64.">
+<link rel="icon" href="/you/app/yougram/icon.png">
+<style>
+@font-face{font-family:Nunito;src:url(/you/home/nunito.woff2) format("woff2");font-weight:200 1000;font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;color:#f6f7ff;background:radial-gradient(ellipse at 50% 0%,#282851 0%,transparent 68%),#101427;font:16px/1.5 Nunito,system-ui,sans-serif;min-height:100vh}
+main{width:min(100%,520px);margin:auto;padding:clamp(36px,8vh,92px) 22px 40px;text-align:center}
+.logo{margin:auto;display:grid;place-items:center;width:104px;height:104px;background:white;border-radius:30%;box-shadow:0 12px 54px #586de638;overflow:hidden}
+.logo img{width:204px;height:204px;transform:translate(-50px,-50px)}
+h1{font-size:clamp(40px,10vw,54px);font-weight:900;margin:18px 0 2px;letter-spacing:-.04em;line-height:1.15}
+p{margin:0;color:#c0c6df}
+.version{margin:22px 0 14px;font-weight:700;font-size:15px}
+.download{display:flex;align-items:center;justify-content:center;gap:12px;padding:17px;border-radius:40px;background:#b8c5ff;color:#121e4c;font-size:20px;font-weight:900;text-decoration:none;transition:background .16s,transform .16s}
+.download:hover{background:#d2daff}
+.download:active{transform:scale(.98)}
+:focus-visible{outline:3px solid white;outline-offset:5px}
+.size{font-size:14px;color:#aab2d1;margin-top:10px}
+.install{max-width:380px;margin:17px auto 0;font-size:15px}
+strong{color:#e0e5ff}
+section{text-align:left;margin-top:32px;padding:22px 24px;background:#ffffff0b;border-radius:26px}
+h2{font-size:19px;margin:0 0 8px}
+section p+p{margin-top:12px}
+details{margin-top:20px;text-align:left}
+summary{font-size:15px;font-weight:700;color:#bac8ff;cursor:pointer;text-align:center}
+code{display:block;overflow-wrap:anywhere;user-select:all;line-height:1.6;margin:10px 0;color:#d4dbfb;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<div class="logo"><img alt="" src="/you/app/yougram/icon.png"></div>
+<h1>Yougram</h1>
+<p>Неофициальный клиент Telegram</p>
+<div class="version">{{version}} &nbsp;·&nbsp; Android 10+ &nbsp;·&nbsp; ARM64</div>
+<a class="download" href="/you/app/yougram/{{apk}}" download>
+<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3q0 2 2 2h12q2 0 2-2v-3"/></svg>
+Скачать APK</a>
+<p class="size">{{size}} МБ &nbsp;·&nbsp; Сборка {{code}}</p>
+<p class="install">Сборка SlimChat устанавливается рядом с Yougram. При первом запуске войдите в Telegram заново.</p>
+<section>
+<h2>Что нового в {{version}}</h2>
+<p><strong>Список чатов.</strong> Выровняли заголовок «Чаты» и папки по краю списка. Кнопки «Прочитать всё», поиска и блокировки теперь одного размера. У чатов без звука счётчик серый, а в углу аватарки виден перечёркнутый колокольчик.</p>
+<p><strong>Переписка.</strong> Время и галочки помещаются рядом с текстом, когда для них хватает места. Разделитель показывает, где начинаются непрочитанные сообщения.</p>
+<p><strong>Навигация.</strong> Убрали прямоугольную подсветку при нажатии на вкладки и исправили обрезание счётчика. Если размытие отключено из-за производительности, включите «Улучшенный интерфейс» в разделе «Внешний вид и чаты» → «Тема».</p>
+<p><strong>Меню сообщения.</strong> Удерживайте сообщение, чтобы открыть доступные реакции, перевести текст или выделить фрагмент для цитаты.</p>
+<p><strong>Массовые действия.</strong> Нажмите «Выбрать», чтобы переслать или удалить до 100 сообщений за раз.</p>
+<p><strong>Отправка.</strong> Удерживайте кнопку отправки, чтобы отправить сообщение без звука, запланировать его или настроить предпросмотр ссылки.</p>
+</section>
+<details><summary>Контрольная сумма SHA-256</summary><code>{{sha}}</code></details>
+</main>
+</body>
+</html>

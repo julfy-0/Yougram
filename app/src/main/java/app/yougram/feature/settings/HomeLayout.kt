@@ -12,7 +12,7 @@ object HomeLayout {
         HomeSection("Yougram", listOf("appearance", "client", "contacts")),
         HomeSection("Аккаунт и защита", listOf("account", "security", "devices")),
         HomeSection("Чаты", listOf("create", "archive", "notifications")),
-        HomeSection("Система", listOf("system")),
+        HomeSection("Система", listOf("storage", "system")),
         HomeSection("Telegram", listOf("telegram")),
     )
 
@@ -41,7 +41,7 @@ object HomeLayout {
 
     /** Убирает неизвестные и повторяющиеся вкладки; вкладки, которых нет в раскладке (новые), добавляет в конец. */
     /** Куда вставлять новые вкладки в уже сохранённой раскладке: перед указанной вкладкой. */
-    private val Anchors = mapOf("contacts" to "account")
+    private val Anchors = mapOf("contacts" to "account", "storage" to "system")
 
     fun normalize(layout: List<HomeSection>, allIds: List<String>): List<HomeSection> {
         val known = allIds.toSet()

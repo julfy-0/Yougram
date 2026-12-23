@@ -9,4 +9,5 @@ data class ScheduledItem(
     /** Unix-время отправки (сек); 0, если сообщение уйдёт, когда собеседник будет в сети. */
     val sendDate: Int,
     val whenOnline: Boolean,
+    val repeatPeriod: Int = 0,
 )

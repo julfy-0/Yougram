@@ -132,8 +132,8 @@ fun MusicLocalScreen(repository: ChatRepository, contentPadding: PaddingValues) 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 MusicActionButton(
-                    text = tr("Из Telegram"), icon = Icons.Filled.Refresh, tonal = true,
-                    onClick = MusicPlayer::reloadTelegram, modifier = Modifier.weight(1f),
+                    text = tr("С сервера"), icon = Icons.Filled.Refresh, tonal = true,
+                    onClick = MusicPlayer::reloadStore, modifier = Modifier.weight(1f),
                 )
                 MusicActionButton(
                     text = tr("Случайный"), icon = Icons.Filled.Shuffle, tonal = true,

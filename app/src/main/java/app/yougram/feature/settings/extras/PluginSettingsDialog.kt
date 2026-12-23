@@ -43,7 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.TopAppBarDefaults
 import app.yougram.core.ui.component.Button
-import androidx.compose.material3.Text as M3Text
+import app.yougram.core.i18n.UiText as M3Text
 import app.yougram.core.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf

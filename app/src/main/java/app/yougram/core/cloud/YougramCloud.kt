@@ -19,6 +19,7 @@ class YougramCloud(
     private val telegram: TelegramClient,
     private val context: Context,
 ) {
+    internal val accountKey get() = telegram.accountDirName
     private val client get() = telegram.client
     private val bannerDir = File(context.cacheDir, "cloud_banners").apply { mkdirs() }
 
@@ -31,16 +32,19 @@ class YougramCloud(
 
     // ------------------------------------------------------------ баннеры
 
-    suspend fun putBanner(jpeg: File) {
+    suspend fun putBanner(jpeg: File): File = withContext(Dispatchers.IO) {
+        require(jpeg.length() in 1..MAX_BANNER_BYTES.toLong())
         val uid = myId()
         val resp = http("PUT", "/banner", uid, jpeg.readBytes(), "image/jpeg")
-        if (resp.code != 200) throw IOException("banner ${resp.code}: ${resp.text()}")
+        if (resp.code !in 200..299) throw IOException("banner ${resp.code}")
+        File(bannerDir, "$uid.etag").delete()
         jpeg.copyTo(File(bannerDir, "$uid.jpg"), overwrite = true)
     }
 
     suspend fun deleteBanner() {
         val uid = myId()
-        http("DELETE", "/banner", uid)
+        val code = http("DELETE", "/banner", uid).code
+        if (code !in 200..299 && code != 404) throw IOException("banner $code")
         File(bannerDir, "$uid.jpg").delete()
         File(bannerDir, "$uid.etag").delete()
     }
@@ -54,10 +58,20 @@ class YougramCloud(
         try {
             when (conn.responseCode) {
                 200 -> {
-                    val tmp = File(bannerDir, "$userId.tmp")
-                    conn.inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
-                    tmp.renameTo(file)
-                    conn.getHeaderField("ETag")?.let { etagFile.writeText(it) }
+                    val bytes = conn.inputStream.use { it.readBounded(MAX_BANNER_BYTES) }
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    if (bounds.outMimeType != "image/jpeg" || bounds.outWidth !in 1..4096 || bounds.outHeight !in 1..4096) {
+                        throw IOException("Некорректное изображение")
+                    }
+                    val tmp = File.createTempFile("photo", ".tmp", bannerDir)
+                    try {
+                        tmp.writeBytes(bytes)
+                        if (!tmp.renameTo(file)) throw IOException("Не удалось сохранить фото")
+                    } finally {
+                        tmp.delete()
+                    }
+                    conn.getHeaderField("ETag")?.let { etagFile.writeText(it) } ?: etagFile.delete()
                     file
                 }
                 304 -> file
@@ -75,11 +89,10 @@ class YougramCloud(
 
     suspend fun uploadSettings() {
         val uid = myId()
-        val tmp = File(context.cacheDir, "cloud-settings.zip")
-        tmp.outputStream().use { SettingsBackup.export(context, it) }
-        val resp = http("PUT", "/settings", uid, tmp.readBytes(), "application/zip")
-        tmp.delete()
-        if (resp.code != 200) throw IOException("settings ${resp.code}: ${resp.text()}")
+        val data = java.io.ByteArrayOutputStream()
+        SettingsBackup.export(context, data, cloud = true)
+        val resp = http("PUT", "/settings", uid, data.toByteArray(), "application/zip")
+        if (resp.code !in 200..299) throw IOException("Yougram Cloud (HTTP ${resp.code})")
     }
 
     /** Скачивает и применяет копию. После успеха — SettingsBackup.restart(context). */
@@ -87,15 +100,16 @@ class YougramCloud(
         val resp = http("GET", "/settings", myId())
         if (resp.code == 404) error("В облаке нет копии")
         if (resp.code != 200) error("Ошибка сервера ${resp.code}")
-        resp.bytes.inputStream().use { SettingsBackup.import(context, it).getOrThrow() }
+        resp.bytes.inputStream().use { SettingsBackup.import(context, it, cloud = true).getOrThrow() }
     }
 
     // ------------------------------------------------------------ http
 
-    private class Resp(val code: Int, val bytes: ByteArray) { fun text() = bytes.decodeToString() }
+    private class Resp(val code: Int, val bytes: ByteArray)
 
     private fun open(method: String, path: String): HttpURLConnection =
         (URL(BASE_URL + path).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = method
             connectTimeout = 15_000
             readTimeout = 60_000
@@ -116,14 +130,17 @@ class YougramCloud(
                 conn.outputStream.use { it.write(body) }
             }
             val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            Resp(code, stream?.use { it.readBytes() } ?: ByteArray(0))
+            val bytes = if (method == "GET" && code == 200) {
+                conn.inputStream.use { it.readBounded(2 * 1024 * 1024) }
+            } else ByteArray(0)
+            Resp(code, bytes)
         } finally {
             conn.disconnect()
         }
     }
 
     companion object {
+        private const val MAX_BANNER_BYTES = 600 * 1024
         const val BASE_URL = "https://yougram-cloud.sdc9930222.workers.dev"
     }
 }

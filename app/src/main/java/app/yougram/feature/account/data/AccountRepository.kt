@@ -55,7 +55,9 @@ data class AccountInfo(
     val bio: String,
     val personalChatId: Long,
     val personalChatTitle: String?,
-)
+) {
+    override fun toString(): String = "[redacted]"
+}
 
 data class SessionItem(
     val id: Long,
@@ -63,7 +65,9 @@ data class SessionItem(
     val subtitle: String,
     val lastActive: Int,
     val current: Boolean,
-)
+) {
+    override fun toString(): String = "[redacted]"
+}
 
 /** Порядок значений — порядок строк на экране «Конфиденциальность». [premium] — менять может только Premium. */
 enum class PrivacyKey(val title: String, val premium: Boolean = false) {
@@ -383,13 +387,13 @@ class AccountRepository(
 
     suspend fun loadStorage(): StorageInfo {
         val s = client.getStorageStatisticsFast().getOrThrow()
-        return StorageInfo(filesBytes = s.filesSize, databaseBytes = s.databaseSize)
+        return StorageInfo(filesBytes = s.filesSize, databaseBytes = s.databaseSize + s.languagePackDatabaseSize + s.logSize)
     }
 
     /**
      * Удаляет с устройства сохранённые переписки (сообщения и список чатов в базе TDLib) и освобождает место.
      * На сервере ничего не удаляется. Клиент TDLib перезапускается дважды: без базы сообщений (TDLib стирает их)
-     * и снова в обычном режиме со сжатием db.sqlite. Возвращает false, если перезапуск сделать нельзя.
+     * и снова в обычном режиме. Возвращает false, если перезапуск сделать нельзя.
      */
     fun clearLocalChats(): Boolean {
         val manager = accountManager ?: return false

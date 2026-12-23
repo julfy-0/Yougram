@@ -53,7 +53,7 @@ suspend fun saveChatWallpaper(context: Context, uri: Uri): Boolean = withContext
 @Composable
 fun ChatWallpaper(version: Long, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val store = remember { WallpaperStore.get(context) }
+    val store = app.yougram.core.ui.wallpaper.LocalWallpaperStore.current ?: remember { WallpaperStore.get(context) }
     val config by store.config.collectAsState()
     val legacyFirst = config.kind == WallpaperKind.None || (config.kind == WallpaperKind.Topo && !config.chosen)
     if (!(legacyFirst && version != 0L) && config.kind != WallpaperKind.None) {

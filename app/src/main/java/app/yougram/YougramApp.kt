@@ -5,6 +5,7 @@ import app.yougram.core.di.AppContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,14 +35,21 @@ class YougramApp : Application() {
         // Служебный процесс перезапуска не должен поднимать TDLib: база аккаунта занята основным процессом.
         if (getProcessName().endsWith(":restart")) return
         app.yougram.feature.splash.ui.HalloweenEvent.init(this)
+        app.yougram.feature.splash.ui.WinterEvent.init(this)
         val first = AppContainer(this)
         mutableContainer = MutableStateFlow(first)
         containerState = mutableContainer.asStateFlow()
         first.accountManager.onReload = ::reloadContainer
         first.start()
+        // Автокопия настроек: слушает изменения и пишет .zip; облако берём у текущего контейнера (меняется со сменой аккаунта).
+        app.yougram.core.settings.AutoBackup.start(this) { container.cloud }
         app.yougram.feature.update.UpdateCheckWorker.schedule(this)
         app.yougram.feature.update.UpdatePoller.start(this)
         app.yougram.feature.widget.WidgetUpdater.start(this)
+    }
+
+    private companion object {
+        const val UI_DETACH_MS = 500L
     }
 
     /**
@@ -54,11 +62,21 @@ class YougramApp : Application() {
                 val old = mutableContainer.value
                 val sameDir = old.telegram.accountDirName == old.accountManager.activeAccountId.value
                 // Та же папка TDLib (выход из единственного аккаунта) — старый клиент должен закрыться раньше нового.
+                // Звонки завершаем, пока старый клиент ещё открыт и экран смотрит на старый контейнер.
+                runCatching { old.callManager.shutdown() }
+                runCatching { old.groupCallEngine.leave() }
+                // Таймеры и запросы плагинов старого аккаунта гасим до выгрузки их библиотек в fresh.start().
+                runCatching { old.pluginApi.stopAll() }
                 if (sameDir) old.shutdown()
                 val fresh = AppContainer(this@YougramApp, old)
                 fresh.start()
                 mutableContainer.value = fresh
-                if (!sameDir) old.shutdown()
+                if (!sameDir) {
+                    // Compose переключится только на следующем кадре. Пока старые экраны и ViewModel живы,
+                    // закрытие клиента даёт им ошибку запроса, которая может уронить процесс.
+                    delay(UI_DETACH_MS)
+                    old.shutdown()
+                }
             }
         }
     }

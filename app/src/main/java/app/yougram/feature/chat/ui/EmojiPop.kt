@@ -47,7 +47,7 @@ internal fun PopIn(index: Int, enabled: Boolean, content: @Composable () -> Unit
 class PopEmoji(val text: AnnotatedString, val inline: Map<String, InlineTextContent>)
 
 private fun isEmojiBase(cp: Int): Boolean =
-    cp in 0x1F300..0x1FAFF || cp in 0x2600..0x27BF || cp == 0x2B50 || cp == 0x2B55 || cp == 0x2B1B || cp == 0x2B1C ||
+    cp in 0x1F000..0x1FAFF || cp in 0x2600..0x27BF || cp == 0x2B50 || cp == 0x2B55 || cp == 0x2B1B || cp == 0x2B1C ||
             cp == 0x231A || cp == 0x231B || cp in 0x23E9..0x23F3 || cp in 0x23F8..0x23FA
 
 /** Диапазоны обычных (unicode) эмодзи в тексте: с модификаторами, ZWJ-последовательностями и флагами. */

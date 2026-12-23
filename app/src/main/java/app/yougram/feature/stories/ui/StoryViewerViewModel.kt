@@ -99,7 +99,7 @@ class StoryViewerViewModel(
                 if (key == null) return@collectLatest
                 val (chatId, id) = key
                 if (load(chatId, id) != null) repo.view(chatId, id)
-                launch { peekNext()?.let { (c, s) -> load(c, s) } }
+                launch { peekNext()?.let { (c, s) -> load(c, s, preload = true) } }
                 try {
                     awaitCancellation()
                 } finally {
@@ -122,13 +122,19 @@ class StoryViewerViewModel(
         return Pos(u, s)
     }
 
-    private suspend fun load(chatId: Long, id: Int): StoryItem? {
+    private suspend fun load(chatId: Long, id: Int, preload: Boolean = false): StoryItem? {
         val key = "$chatId:$id"
         items.value[key]?.let { return it }
-        return runCatching { repo.loadItem(chatId, id) }
-            .onSuccess { item -> items.update { it + (key to item) } }
-            .onFailure { failed.update { it + key } }
-            .getOrNull()
+        val item = try {
+            repo.loadItem(chatId, id, preload)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (item != null) items.update { it + (key to item) }
+        else if (!preload) failed.update { it + key }
+        return item
     }
 
     private fun firstUnread(ref: StoryRef): Int =

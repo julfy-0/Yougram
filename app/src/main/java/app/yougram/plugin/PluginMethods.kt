@@ -66,12 +66,19 @@ object PluginMethods {
         "td_call" to null,
         "td_methods" to null,
         "td_describe" to null,
+        // ---- API 2.5: медиа, журнал, режим разработчика ----
+        "send_video" to PluginPermission.CHAT_SEND,
+        "send_audio" to PluginPermission.CHAT_SEND,
+        "send_voice" to PluginPermission.CHAT_SEND,
+        "send_video_note" to PluginPermission.CHAT_SEND,
+        "log" to null,
+        "reload_self" to null,
     )
 
     /** Методы, меняющие что-то в Telegram: на них действует лимит частоты, чтобы плагин не устроил флуд. */
     val THROTTLED: Set<String> = setOf(
         "send_message", "send_photo", "send_document", "forward_message",
         "edit_message", "delete_message", "react", "pin_message",
-        "send_sticker", "send_animation", "send_album", "set_profile", "set_profile_photo",
+        "send_sticker", "send_animation", "send_album", "send_video", "send_audio", "send_voice", "send_video_note", "set_profile", "set_profile_photo",
     )
 }

@@ -46,8 +46,8 @@ private val BareDomainPattern = Regex(
 private val EmailPattern = Regex(
     """(?<![\p{L}\p{N}_.@+%-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![\p{L}\p{N}@-])""",
 )
-// @username: 5–32 символа, начинается с буквы. Не трогаем адреса почты (user@host) и куски ссылок.
-private val MentionPattern = Regex("""(?<![\p{L}\p{N}_@./])@([A-Za-z][A-Za-z0-9_]{3,31})(?![A-Za-z0-9_])""")
+// Учитываем короткие коллекционные имена. Не трогаем адреса почты (user@host) и куски ссылок.
+internal val MentionPattern = Regex("""(?<![\p{L}\p{N}_@./])@([A-Za-z][A-Za-z0-9_]{0,31})(?![A-Za-z0-9_])""")
 // #тег: буквы, цифры и «_», не чисто из цифр; не трогаем якоря внутри ссылок (…/page#top) и слова вида a#b.
 private val HashtagPattern = Regex("""(?<![\p{L}\p{N}_&/#])#([\p{L}\p{N}_]{1,64})(?![\p{L}\p{N}_])""")
 private val SchemePattern = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -74,9 +74,9 @@ fun normalizeUrl(raw: String): String {
 fun isWebUrl(url: String): Boolean =
     url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
 
-/** Ссылки Telegram лучше отдавать системе: их откроет само приложение Telegram. */
+/** Ссылки Telegram разбираем внутри клиента, в том числе при выключенном браузере. */
 fun isTelegramUrl(url: String): Boolean {
-    if (url.startsWith("tg:", ignoreCase = true) || url.startsWith("telegrampassport:", ignoreCase = true)) return true
+    if (url.startsWith("tg:", ignoreCase = true)) return true
     val host = runCatching { Uri.parse(url).host }.getOrNull()?.lowercase() ?: return false
     return host == "t.me" || host.endsWith(".t.me") || host == "telegram.me" || host == "telegram.dog"
 }
@@ -103,6 +103,13 @@ private data class TokenKey(val text: String, val emojis: List<CustomEmojiSpan>,
 // Разбор текста — три-четыре regex по всему сообщению; на прокрутке повторять его для уже виденных
 // сообщений незачем.
 private val tokenCache = android.util.LruCache<TokenKey, List<LinkToken>>(512)
+
+internal fun previewUrls(text: String): List<String> =
+    tokenize(text, emptyList(), emptyList())
+        .filter { !it.mention && !it.hashtag && !it.value.startsWith("mailto:") }
+        .map { normalizeUrl(it.value) }
+        .filter(::isWebUrl)
+        .distinct()
 
 private fun tokenize(text: String, emojis: List<CustomEmojiSpan>, links: List<LinkSpan>): List<LinkToken> {
     val key = TokenKey(text, emojis, links)
@@ -167,13 +174,15 @@ private fun tokenize(text: String, emojis: List<CustomEmojiSpan>, links: List<Li
     return tokens
 }
 
+internal const val LINK_TARGET = "yougram.link"
+
 /** Текст сообщения, в котором ссылки и @юзернеймы подсвечены и кликабельны. */
 @Composable
 fun rememberLinkified(
     text: String,
     linkColor: Color,
     onOpen: (String) -> Unit,
-    onMention: (String) -> Unit = {},
+    onMention: (String) -> Unit = LocalOpenUsername.current,
     onHashtag: (String) -> Unit = LocalOpenHashtag.current,
     emojis: List<CustomEmojiSpan> = emptyList(),
     links: List<LinkSpan> = emptyList(),
@@ -214,6 +223,9 @@ fun rememberLinkified(
                             linkInteractionListener = { currentOpen(t.value) },
                         ),
                     ) { append(text.substring(t.start, t.end)) }
+                }
+                if (!t.hashtag && t.emojiId == 0L) {
+                    addStringAnnotation(LINK_TARGET, if (t.mention) "@${t.value}" else t.value, t.start, t.end)
                 }
                 cursor = t.end
             }

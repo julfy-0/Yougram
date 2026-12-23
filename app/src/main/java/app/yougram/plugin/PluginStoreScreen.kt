@@ -2,10 +2,18 @@
 
 package app.yougram.feature.settings.extras
 
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import app.yougram.core.ui.lazyItemAppear
 import app.yougram.core.ui.motionBlurHorizontal
 import app.yougram.core.ui.motionBlurVertical
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -142,27 +150,69 @@ object PluginStoreSearch {
     /** Выбранная категория и список доступных категорий: показываются в верхней панели главного экрана. */
     var category by mutableStateOf<String?>(null)
     var categories by mutableStateOf<List<String>>(emptyList())
+
+    /** Быстрый фильтр поверх категории: все / установленные / с обновлением. */
+    var filter by mutableStateOf(StoreFilter.All)
+
+    /** Порядок списка «Все плагины». */
+    var sort by mutableStateOf(StoreSort.Name)
+
+    /** Сколько фильтров отличается от значений по умолчанию (для значка на кнопке). */
+    fun activeFilters(): Int =
+        (if (filter != StoreFilter.All) 1 else 0) + (if (category != null) 1 else 0) + (if (sort != StoreSort.Name) 1 else 0)
+
+    fun resetFilters() {
+        filter = StoreFilter.All
+        category = null
+        sort = StoreSort.Name
+    }
+}
+
+enum class StoreFilter { All, Installed, Updates }
+
+enum class StoreSort(val title: String) {
+    Name("По названию"),
+    Rating("По рейтингу"),
+    Newest("Сначала новые"),
 }
 
 /** Высота строки поиска и ряда категорий в верхней панели магазина. */
 val PluginStoreSearchHeight = 64.dp
 val PluginStoreChipsHeight = 48.dp
 
-/** Поиск и категории магазина плагинов — содержимое верхней панели (под заголовком). */
+/** Поиск и одна кнопка «Фильтры» — содержимое верхней панели (под вкладками). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PluginStoreTopBar() {
     val query = PluginStoreSearch.query
-    val categories = PluginStoreSearch.categories
-    val category = PluginStoreSearch.category
-    Column(Modifier.fillMaxWidth()) {
+    var open by remember { mutableStateOf(false) }
+    val active = PluginStoreSearch.activeFilters()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         TextField(
             value = query,
             onValueChange = { PluginStoreSearch.query = it },
             placeholder = { Text("Поиск плагинов") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                { IconButton(onClick = { PluginStoreSearch.query = "" }) { Icon(Icons.Filled.Close, contentDescription = tr("Очистить")) } }
-            } else null,
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { PluginStoreSearch.query = "" }) { Icon(Icons.Filled.Close, contentDescription = tr("Очистить")) }
+                    }
+                    // Фильтры внутри поля поиска; активные подсвечены и посчитаны.
+                    IconButton(onClick = { open = true }) {
+                        BadgedBox(badge = { if (active > 0) Badge { Text(active.toString()) } }) {
+                            Icon(
+                                Icons.Filled.FilterList, contentDescription = tr("Фильтры"),
+                                tint = if (active > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
             singleLine = true,
             shape = CircleShape,
             colors = TextFieldDefaults.colors(
@@ -171,20 +221,67 @@ fun PluginStoreTopBar() {
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
             ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.weight(1f),
         )
-        if (categories.size > 1) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().height(PluginStoreChipsHeight).motionBlurHorizontal(),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                item { CategoryChip(tr("Все"), category == null) { PluginStoreSearch.category = null } }
-                items(categories) { c ->
-                    CategoryChip(c, category == c) { PluginStoreSearch.category = if (category == c) null else c }
+    }
+    if (open) PluginStoreFiltersSheet(onDismiss = { open = false })
+}
+
+/** Все фильтры магазина в одном окне: статус, категория, сортировка (включая «Сначала новые»). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PluginStoreFiltersSheet(onDismiss: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val categories = PluginStoreSearch.categories
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+        containerColor = scheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Фильтры", style = MaterialTheme.typography.headlineSmallEmphasized, modifier = Modifier.weight(1f))
+                TextButton(onClick = { PluginStoreSearch.resetFilters() }, enabled = PluginStoreSearch.activeFilters() > 0) { Text("Сбросить") }
+            }
+            FilterGroup("Показывать") {
+                listOf(
+                    StoreFilter.All to "Все",
+                    StoreFilter.Installed to "Установленные",
+                    StoreFilter.Updates to "С обновлением",
+                ).forEach { (f, title) ->
+                    CategoryChip(tr(title), PluginStoreSearch.filter == f) { PluginStoreSearch.filter = f }
                 }
             }
+            if (categories.isNotEmpty()) {
+                FilterGroup("Категория") {
+                    CategoryChip(tr("Все"), PluginStoreSearch.category == null) { PluginStoreSearch.category = null }
+                    categories.forEach { c ->
+                        CategoryChip(c, PluginStoreSearch.category == c) { PluginStoreSearch.category = if (PluginStoreSearch.category == c) null else c }
+                    }
+                }
+            }
+            FilterGroup("Сортировка") {
+                StoreSort.entries.forEach { o ->
+                    CategoryChip(tr(o.title), PluginStoreSearch.sort == o) { PluginStoreSearch.sort = o }
+                }
+            }
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 52.dp)) {
+                Text("Показать результаты")
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterGroup(title: String, chips: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = MaterialTheme.colorScheme.primary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { chips() }
         }
     }
 }
@@ -213,11 +310,19 @@ fun PluginStoreScreen(manager: NativePluginManager, contentPadding: PaddingValue
     val progress = remember { mutableStateMapOf<String, Float>() }
     var ratings by remember { mutableStateOf<Map<String, PluginRating>>(emptyMap()) }
 
+    var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(reload) {
-        catalog = Catalog.Loading
-        catalog = runCatching { PluginStore.fetchCatalog() }
-            .fold({ Catalog.Ready(it) }, { Catalog.Failed(it.message ?: tr("Не удалось загрузить каталог")) })
-        ratings = runCatching { PluginFeedback.fetchRatings() }.getOrDefault(emptyMap())
+        // Повторная загрузка не стирает список: он остаётся на экране, сверху крутится индикатор.
+        val had = catalog is Catalog.Ready
+        if (had) refreshing = true else catalog = Catalog.Loading
+        runCatching { PluginStore.fetchCatalog() }
+            .onSuccess { catalog = Catalog.Ready(it) }
+            .onFailure { e ->
+                if (had) Toast.makeText(context, tr("Не удалось обновить каталог"), Toast.LENGTH_SHORT).show()
+                else catalog = Catalog.Failed(e.message ?: tr("Не удалось загрузить каталог"))
+            }
+        ratings = runCatching { PluginFeedback.fetchRatings() }.getOrDefault(ratings)
+        refreshing = false
     }
 
     fun report(result: Result<*>, name: String) {
@@ -226,9 +331,9 @@ fun PluginStoreScreen(manager: NativePluginManager, contentPadding: PaddingValue
             .onFailure { Toast.makeText(context, tr("Ошибка плагина: {0}", it.message), Toast.LENGTH_LONG).show() }
     }
 
-    fun install(plugin: StorePlugin) {
+    suspend fun installNow(plugin: StorePlugin) {
         if (plugin.id in progress) return
-        scope.launch {
+        run {
             progress[plugin.id] = 0f
             var file: File? = null
             try {
@@ -252,24 +357,58 @@ fun PluginStoreScreen(manager: NativePluginManager, contentPadding: PaddingValue
         }
     }
 
+    fun install(plugin: StorePlugin) {
+        scope.launch { installNow(plugin) }
+    }
+
     val items = (catalog as? Catalog.Ready)?.items.orEmpty()
     val categories = items.map { it.category }.distinct()
     LaunchedEffect(categories) {
         PluginStoreSearch.categories = categories
         if (PluginStoreSearch.category?.let { it !in categories } == true) PluginStoreSearch.category = null
     }
+    val installedVersions = installed.associate { it.manifest.id to it.manifest.version }
+    fun hasUpdate(p: StorePlugin) = installedVersions[p.id]?.let { PluginStore.isNewer(p.version, it) } == true
+    val filter = PluginStoreSearch.filter
+    val sort = PluginStoreSearch.sort
     val filtered = items.filter { p ->
         (category == null || p.category == category) &&
-                (query.isBlank() || p.name.contains(query, true) || p.description.contains(query, true) || p.author.contains(query, true))
+            when (filter) {
+                StoreFilter.All -> true
+                StoreFilter.Installed -> p.id in installedVersions
+                StoreFilter.Updates -> hasUpdate(p)
+            } &&
+            (query.isBlank() || p.name.contains(query, true) || p.description.contains(query, true) ||
+                p.author.contains(query, true) || p.developer.contains(query, true) || p.category.contains(query, true))
     }
     // «Новые»: свежие сверху (по полю added, иначе по порядку в каталоге); «Все»: по алфавиту.
     val visible = if (newOnly) {
         filtered.sortedWith(compareByDescending<StorePlugin> { it.added }.thenByDescending { items.indexOf(it) })
-    } else filtered.sortedBy { it.name.lowercase() }
-    val updates = if (newOnly) emptyList() else visible.filter { p -> installed.firstOrNull { it.manifest.id == p.id }?.let { PluginStore.isNewer(p.version, it.manifest.version) } == true }
+    } else when (sort) {
+        StoreSort.Name -> filtered.sortedBy { it.name.lowercase() }
+        StoreSort.Rating -> filtered.sortedWith(
+            compareByDescending<StorePlugin> { ratings[it.id]?.avg ?: 0.0 }.thenByDescending { ratings[it.id]?.count ?: 0 }.thenBy { it.name.lowercase() },
+        )
+        StoreSort.Newest -> filtered.sortedWith(compareByDescending<StorePlugin> { it.added }.thenByDescending { items.indexOf(it) })
+    }
+    val updates = if (newOnly) emptyList() else visible.filter(::hasUpdate)
     val rest = visible - updates.toSet()
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val pullState = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { if (!refreshing) reload++ },
+        state = pullState,
+        modifier = Modifier.fillMaxSize(),
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = pullState,
+                isRefreshing = refreshing,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = contentPadding.calculateTopPadding()),
+            )
+        },
+    ) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().motionBlurVertical(),
@@ -307,19 +446,54 @@ fun PluginStoreScreen(manager: NativePluginManager, contentPadding: PaddingValue
             is Catalog.Ready -> {
                 if (visible.isEmpty()) {
                     item("empty") {
-                        Box(Modifier.animateItem()) { EmptyStore(if (items.isEmpty()) "Пока ничего нет" else "Ничего не найдено") }
+                        Box(Modifier.animateItem()) { EmptyStore(
+                            when {
+                                items.isEmpty() -> "Пока ничего нет"
+                                filter == StoreFilter.Updates && query.isBlank() && category == null -> "Все плагины обновлены"
+                                filter == StoreFilter.Installed && query.isBlank() && category == null -> "Пока ничего не установлено"
+                                else -> "Ничего не найдено"
+                            },
+                        ) }
                     }
                 }
                 if (updates.isNotEmpty()) {
-                    item("h-upd") { Box(Modifier.animateItem()) { StoreHeader(tr("Обновления")) } }
-                    storeGroup(listState, updates, installed.associate { it.manifest.id to it.manifest.version }, progress, ratings, { details = it }, ::install, { pendingDelete = it })
+                    item("h-upd") {
+                        Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { StoreHeader(tr("Обновления") + " · ${updates.size}") }
+                            FilledTonalButton(
+                                onClick = {
+                                    // Обновляем по очереди; если плагин просит подтверждения, ждём ответа в диалоге.
+                                    scope.launch {
+                                        for (p in updates) {
+                                            installNow(p)
+                                            while (pending != null) delay(300)
+                                        }
+                                    }
+                                },
+                                enabled = progress.isEmpty(),
+                                contentPadding = PaddingValues(horizontal = 14.dp),
+                                modifier = Modifier.padding(top = 8.dp, end = 4.dp).heightIn(min = 36.dp),
+                            ) {
+                                Icon(Icons.Filled.SystemUpdateAlt, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Обновить все", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    storeGroup(listState, updates, installedVersions, progress, ratings, { details = it }, ::install, { pendingDelete = it })
                 }
                 if (rest.isNotEmpty()) {
-                    item("h-all") { Box(Modifier.animateItem()) { StoreHeader(if (newOnly) tr("Новые поступления") else if (updates.isEmpty()) tr("Все плагины") else tr("Остальные")) } }
-                    storeGroup(listState, rest, installed.associate { it.manifest.id to it.manifest.version }, progress, ratings, { details = it }, ::install, { pendingDelete = it })
+                    item("h-all") {
+                        Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                            val title = if (newOnly) tr("Новые поступления") else if (updates.isEmpty()) tr("Все плагины") else tr("Остальные")
+                            Box(Modifier.weight(1f)) { StoreHeader("$title · ${rest.size}") }
+                        }
+                    }
+                    storeGroup(listState, rest, installedVersions, progress, ratings, { details = it }, ::install, { pendingDelete = it })
                 }
             }
         }
+    }
     }
 
     details?.let { p ->
@@ -375,32 +549,7 @@ internal fun EmptyStore(
     message: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Filled.Extension,
 ) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = 96.dp, bottom = 32.dp, start = 32.dp, end = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        Box(
-            Modifier
-                .size(120.dp)
-                .clip(MaterialShapes.Cookie12Sided.toShape())
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                modifier = Modifier.size(52.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-        }
-        Text(
-            message,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-    }
+    app.yougram.core.ui.component.EmptyPanel(icon, message, Modifier.padding(vertical = 16.dp))
 }
 
 @Composable
@@ -552,7 +701,18 @@ private fun StoreCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    // 3 ряд: оценка, вес
+                    // Короткое описание: сразу понятно, что делает плагин, не открывая карточку.
+                    if (plugin.description.isNotBlank()) {
+                        Text(
+                            plugin.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                        )
+                    }
+                    // 3 ряд: оценка, вес, статус установки
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         rating?.let {
                             Icon(
@@ -578,6 +738,22 @@ private fun StoreCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
+                        }
+                        if (installedVersion != null) {
+                            val outdated = PluginStore.isNewer(plugin.version, installedVersion)
+                            Surface(
+                                shape = CircleShape,
+                                color = if (outdated) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.padding(start = 8.dp),
+                            ) {
+                                Text(
+                                    if (outdated) tr("Есть v{0}", plugin.version) else tr("Установлен"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (outdated) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
@@ -1068,6 +1244,7 @@ private fun PluginDetailsSheet(
     val scheme = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
         containerColor = scheme.surfaceContainerLow,
     ) {
@@ -1123,6 +1300,15 @@ private fun PluginDetailsSheet(
             progress?.let { v ->
                 if (v < 0f) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
                 else LinearWavyProgressIndicator(progress = { v }, modifier = Modifier.fillMaxWidth())
+            }
+            if (installedVersion != null && progress == null) {
+                Text(
+                    if (PluginStore.isNewer(plugin.version, installedVersion)) tr("Установлена v{0}, доступна v{1}", installedVersion, plugin.version)
+                    else tr("Установлена v{0}", installedVersion),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
             }
             val aboutText = plugin.longDescription.ifBlank { plugin.description }
             if (aboutText.isNotBlank()) {
